@@ -6,6 +6,7 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-07 — `tools/fork_up.sh` and `tools/fork_hub.sh`: run the fork copy inside a macOS `sandbox-exec` write-guard protecting the live hub folders.
 - 2026-12-07 — `hub schedule run <id> [--anyway]`: run one active or paused job by hand (in a fork copy too, guarding live hub folder references unless `--anyway`).
 - 2026-12-07 — dry schedule in a fork copy (`st["copy"]["dry_schedule"]`): due slots only count `dry_runs` and `dry_last` without running commands, pre-checks or waking sessions.
 - 2026-12-07 — `tools/fork_copy.py`: import the whole live hub storage and schedule into an isolated fork copy without extensions or outgoing MCPs.
