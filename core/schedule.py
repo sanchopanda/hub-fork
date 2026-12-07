@@ -20,6 +20,7 @@ than once in 5 minutes).
 """
 import datetime
 import hashlib
+import os
 import re
 from core.zones import zone
 
@@ -586,7 +587,7 @@ def _by(data):
 
 
 def apply(st, ev, data, ctx):
-    """schedule.set / applied / remove_requested / retarget / due / ended. ctx: new_message, hub."""
+    """schedule.set / applied / remove_requested / retarget / due / ended / run_now. ctx: new_message, hub."""
     if ev["type"] in FACTS:   # schedule.milestone_removed: the removal itself was folded with its notice or run (_drop)
         return
     jobs = st.setdefault("schedule", {})
@@ -600,6 +601,8 @@ def apply(st, ev, data, ctx):
     job = jobs.get(ev.get("entity"))
     if job is None:
         raise Rejected(T("core.schedule.no_job", "no such job"))
+    if kind == "schedule.run_now":
+        return _run_now(st, job, ev, data, ctx)
     if kind == "schedule.due":
         slot = data.get("slot")
         if not isinstance(slot, (int, float)) or slot <= (job.get("last_slot") or 0) or slot > ev["ts"] + 60:
@@ -645,6 +648,39 @@ def dry(st):
 def _dry_fire(job, ev):
     job["dry_runs"] = job.get("dry_runs", 0) + 1
     job["dry_last"] = ev["ts"]
+
+
+def _run_now(st, job, ev, data, ctx):
+    if data.get("owner") is not True or data.get("session") or data.get("sender"):
+        raise Rejected(T("core.schedule.run_now_owner", "only the owner runs a job by hand"))
+    if job.get("state") not in ("active", "paused"):
+        raise Rejected(T("core.schedule.run_now_state",
+                         "the job is {state}: only an active or paused job runs by hand").format(state=job.get("state")))
+    _fire(st, job, ev, {**data, "slot": int(ev["ts"]), "manual": True}, ctx)
+
+
+def live_refs(job, live_root, home):
+    """Paths inside live_root mentioned in job's command, check or prompt (absolute, ~/… and $HOME/… forms)."""
+    if not isinstance(job, dict) or not live_root:
+        return []
+    root = live_root.rstrip("/\\")
+    home_clean = (home or "").rstrip("/\\")
+    prefixes = []
+    if home_clean and root.startswith(home_clean + "/"):
+        rel = root[len(home_clean) + 1:]
+        if rel:
+            prefixes.extend((f"${{HOME}}/{rel}", f"$HOME/{rel}", f"~/{rel}"))
+    prefixes.append(root)
+    pat = re.compile(r"(?:" + "|".join(re.escape(p) for p in prefixes) + r")(?:/[^\s;&|<>()`'\"]*)?")
+    found = []
+    for field in ("command", "check", "prompt"):
+        val = job.get(field)
+        if isinstance(val, str) and val:
+            for m in pat.finditer(val):
+                token = m.group(0).rstrip(".,:)]}")
+                if token not in found:
+                    found.append(token)
+    return found
 
 
 def _fire(st, job, ev, data, ctx):

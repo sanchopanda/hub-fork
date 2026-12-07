@@ -1429,6 +1429,21 @@ def schedule_cmd(rest):
         seq = put("schedule.remove_requested", rest[1])
         if seq and seq not in REJECTED and (current().get("schedule", {}).get(rest[1]) or {}).get("state") == "removed":
             print(i18n.t("cli.schedule.rm_done", id=rest[1]))   # the hub used to read "accepted" as "not done" (06.10)
+    elif sub == "run":
+        ap.add_argument("id")
+        ap.add_argument("--anyway", action="store_true")
+        a = ap.parse_args(rest[1:])
+        st = current()
+        copy_mark = st.get("copy") if isinstance(st.get("copy"), dict) else None
+        job = (st.get("schedule") or {}).get(a.id)
+        if copy_mark and job and not a.anyway:
+            refs = schedule.live_refs(job, copy_mark.get("of") or "", os.path.expanduser("~"))
+            if refs:
+                print(i18n.t("cli.schedule.run_live", id=a.id, paths=", ".join(refs)), file=sys.stderr)
+                sys.exit(2)
+        seq = put("schedule.run_now", a.id)
+        if seq not in REJECTED:
+            print(i18n.t("cli.schedule.run_done", id=a.id))
     elif sub == "retarget" and len(rest) == 3:
         put("schedule.retarget", rest[1], {"session": rest[2]})
     elif sub == "apply":

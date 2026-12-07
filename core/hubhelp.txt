@@ -662,6 +662,11 @@ hub schedule rm <id>
 @ session, hub, owner — setter, recipient, hub, owner
 ! a one-time job has already fired — nothing to remove
 
+hub schedule run <id> [--anyway]
+: run one job by hand now (in a dry copy too)
+--anyway  in a copy, run even if the job names paths in the live hub folder
+@ owner
+
 hub schedule retarget <id> <session>
 : give a job to another session
 @ session, hub, owner — setter, recipient, hub, owner
