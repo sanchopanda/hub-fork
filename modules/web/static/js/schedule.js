@@ -135,6 +135,7 @@ function jobRow(j, js = [j], key = `${j.state}:${j.id}`) {
   if (j.command) body.append(el("code", null, j.command));
   else if (text.trim() !== title.textContent) body.append(el("p", "full", text));
   if (j.check) body.append(el("code", null, t("web.schedule.precheck", { check: j.check })));
+  if (j.dry_runs) body.append(el("p", "why muted", t("web.schedule.dry", { n: j.dry_runs, at: j.dry_last ? dhm(j.dry_last) : "—" })));
   if (j.state === "paused") body.append(el("p", "why", t("web.schedule.paused_why", { why: j.paused_why || t("web.schedule.on_pause") })));
   if (j.state === "expired" && j.until) body.append(el("p", "why", t("web.schedule.expired_at", { date: dhm(j.until) })));
   else if (!live) body.append(el("p", "why muted", j.label));

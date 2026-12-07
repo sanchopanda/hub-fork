@@ -753,7 +753,8 @@ def schedule_view(st, now=None):
     for j in st.get("schedule", {}).values():
         out.append({**{k: j.get(k) for k in ("id", "session", "by", "state", "kind", "prompt", "runs", "skipped",
                                               "last_run", "since", "created", "until", "paused_why", "command",
-                                              "last_exit", "check", "quiet", "last_check", "wait")},
+                                              "last_exit", "check", "quiet", "last_check", "wait", "dry_runs",
+                                              "dry_last")},
                     # why it is paused: the core's phrases in it in the reader's language (schedule.py keeps the marks)
                     "paused_why": coretext.human(coretext.got(j, "paused_why")),
                     "when": schedule.when_text(j, tz), "next": schedule.next_due(j, now, tz),

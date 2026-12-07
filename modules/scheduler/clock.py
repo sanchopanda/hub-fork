@@ -102,7 +102,7 @@ class Clock:
                 self.launch(job, now)  # the core decided "launch" — execute, no more than once
             if job["state"] != "active":
                 continue
-            if slot is not None and job.get("check"):
+            if slot is not None and job.get("check") and not schedule.dry(st):
                 # pre-check — before the slot: its code and output go in the same schedule.due; one per job at a time
                 if job["id"] not in self.running and (job["id"], slot) not in self.sent and not dark:
                     self.check(job, slot, now, st)

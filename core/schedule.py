@@ -636,6 +636,45 @@ CHECK_BROKEN = T("core.schedule.check_broken", "The precheck `{check}` failed ({
                  "it yourself and fix it (hub schedule add --id {id} … --check)")
 
 
+def dry(st):
+    """Whether schedule jobs in this hub run dry (a fork copy with dry_schedule: True)."""
+    copy_mark = st.get("copy") if isinstance(st, dict) else None
+    return isinstance(copy_mark, dict) and copy_mark.get("dry_schedule") is True
+
+
+def _dry_fire(job, ev):
+    job["dry_runs"] = job.get("dry_runs", 0) + 1
+    job["dry_last"] = ev["ts"]
+
+
+def _fire(st, job, ev, data, ctx):
+    tz = st["owner"]["tz"]
+    job["last_run"] = ev["ts"]
+    if job.get("check") and "exit" in data:
+        job["last_check"] = data["exit"]
+        _streak(job, data["exit"], ev["ts"])
+    if job.get("command"):
+        job["runs"] = job.get("runs", 0) + 1
+        job["run_slot"] = data["slot"]  # the clock (modules/scheduler) runs it, reports schedule.ran
+    elif job.get("check") and data.get("exit") == 0:
+        job["quiet"] = job.get("quiet", 0) + 1   # precheck: nothing new — do not wake the session
+    elif job.get("system") and _broken(data.get("exit")) and job.get("broken_told") == job["check"]:
+        # a system job's check (core/system.py) is the core's code: the session cannot fix it, so it hears of
+        # this broken check once, not on every tick (the page shows it, core/system.stops_view)
+        job["quiet"] = job.get("quiet", 0) + 1
+    elif (queued := _queued(st, job)) is None:
+        job["runs"] = job.get("runs", 0) + 1
+        _wake(st, job, ev, data["slot"], ctx, _check_note(job, data, st))
+        _told(job, data)
+    elif job.get("system") and _broken(data.get("exit")):
+        coretext.append(queued, _check_note(job, data, st))   # the earlier run still waits: it carries the news
+        _told(job, data)
+    elif job.get("check") and data.get("exit") == CHECK_NEW:
+        # the previous one is still queued, and the check found news (and marked it seen) — append it
+        # there, do not lose it
+        coretext.append(queued, _check_note(job, data, st, more_at=_local(ev["ts"], tz).strftime("%H:%M")))
+
+
 def move(st, job, event, ev, data, ctx):
     entity = {"job": job, "req": data, "now": ev["ts"], "slot": data.get("slot")}
     to, todo, why = decide(SCHEDULE, job["state"], event, checker(st, entity))
@@ -652,30 +691,7 @@ def move(st, job, event, ev, data, ctx):
         if act in ("fire", "skip", "orphan"):
             job["last_slot"] = data["slot"]
         if act == "fire":
-            job["last_run"] = ev["ts"]
-            if job.get("check") and "exit" in data:
-                job["last_check"] = data["exit"]
-                _streak(job, data["exit"], ev["ts"])
-            if job.get("command"):
-                job["runs"] = job.get("runs", 0) + 1
-                job["run_slot"] = data["slot"]  # the clock (modules/scheduler) runs it, reports schedule.ran
-            elif job.get("check") and data.get("exit") == 0:
-                job["quiet"] = job.get("quiet", 0) + 1   # precheck: nothing new — do not wake the session
-            elif job.get("system") and _broken(data.get("exit")) and job.get("broken_told") == job["check"]:
-                # a system job's check (core/system.py) is the core's code: the session cannot fix it, so it hears of
-                # this broken check once, not on every tick (the page shows it, core/system.stops_view)
-                job["quiet"] = job.get("quiet", 0) + 1
-            elif (queued := _queued(st, job)) is None:
-                job["runs"] = job.get("runs", 0) + 1
-                _wake(st, job, ev, data["slot"], ctx, _check_note(job, data, st))
-                _told(job, data)
-            elif job.get("system") and _broken(data.get("exit")):
-                coretext.append(queued, _check_note(job, data, st))   # the earlier run still waits: it carries the news
-                _told(job, data)
-            elif job.get("check") and data.get("exit") == CHECK_NEW:
-                # the previous one is still queued, and the check found news (and marked it seen) — append it
-                # there, do not lose it
-                coretext.append(queued, _check_note(job, data, st, more_at=_local(ev["ts"], tz).strftime("%H:%M")))
+            _dry_fire(job, ev) if dry(st) and not data.get("manual") else _fire(st, job, ev, data, ctx)
         elif act == "skip":
             job["skipped"] = job.get("skipped", 0) + 1
         elif act == "orphan":
@@ -958,7 +974,11 @@ def state_text(job, now, tz, lang=None):
     fmt = lambda ts: _local(ts, tz).strftime("%d.%m %H:%M")  # noqa: E731
     if job["state"] == "active":
         nd = next_due(job, now, tz)
-        return tr("core.schedule.state_next", at=fmt(nd)) if nd else tr("core.schedule.state_never")
+        nxt = tr("core.schedule.state_next", at=fmt(nd)) if nd else tr("core.schedule.state_never")
+        if job.get("dry_runs"):
+            return tr("core.schedule.state_dry", next=nxt, n=job["dry_runs"],
+                      at=fmt(job["dry_last"]) if job.get("dry_last") else "—")
+        return nxt
     if job["state"] == "paused":
         return tr("core.schedule.state_paused", why=coretext.human(coretext.got(job, "paused_why"),
                                                                   lang or i18n.current()) or "")

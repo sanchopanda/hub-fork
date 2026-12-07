@@ -6,6 +6,7 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-07 — dry schedule in a fork copy (`st["copy"]["dry_schedule"]`): due slots only count `dry_runs` and `dry_last` without running commands, pre-checks or waking sessions.
 - 2026-12-07 — `tools/fork_copy.py`: import the whole live hub storage and schedule into an isolated fork copy without extensions or outgoing MCPs.
 - 2026-12-07 — started from icons8/hub v1.13.0 (de97a60).
 
