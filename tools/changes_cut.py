@@ -31,7 +31,7 @@ from tools import public_language  # noqa: E402
 
 SESSIONS = forms.SESSION_SECTIONS   # both headings: a file of any live tag has the earlier one
 CYRILLIC = public_language.CYRILLIC   # the ratchet's own definition: what it would count, the cut must not leave
-DATE = re.compile(r"^## (\d{4}-\d{2}-\d{2})\s*$")
+DATE = re.compile(r"^(?:## (\d{4}-\d{2}-\d{2})|## (Fork))\s*$")
 DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 HISTORY = "docs/CHANGES-history-ru.md"
 
@@ -57,7 +57,7 @@ def parse(text, strict=True):
     for line in (text or "").splitlines():
         m = DATE.match(line)
         if m:
-            block = {"date": m.group(1), "owner": [], "sessions": []}
+            block = {"date": m.group(1) or m.group(2), "owner": [], "sessions": []}
             blocks.append(block)
             items, last = block["owner"], None
         elif line.startswith("## "):
