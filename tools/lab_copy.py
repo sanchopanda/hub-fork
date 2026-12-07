@@ -35,9 +35,10 @@ def remap_ids(text, ids):
     return text
 
 
-def prepare(state, now, ids, src_state=None, lab_state=None):
-    """The lab state: sessions asleep (except the hub), conversations from scratch, the schedule paused, the queue cleared;
-    session folders inside the live hub (hub-home, sandbox, workspaces) are the same in the lab."""
+def prepare(state, now, ids, src_state=None, lab_state=None, pause_jobs=True):
+    """The lab state: sessions asleep (except the hub), conversations from scratch, the schedule paused (unless
+    pause_jobs is False), the queue cleared; session folders inside the live hub (hub-home, sandbox, workspaces) are
+    the same in the lab."""
     live_root = os.path.realpath(src_state) + os.sep if src_state else None
     for s in state["sessions"].values():
         cwd = os.path.realpath(s.get("cwd") or "")
@@ -56,9 +57,10 @@ def prepare(state, now, ids, src_state=None, lab_state=None):
     for m in state["messages"].values():
         if m["state"] in ("queued", "typing"):
             m["state"], m["reason"] = "failed", "lab: the live hub's queue is not carried over"
-    for j in (state.get("schedule") or {}).values():
-        if j.get("state") == "active":
-            j["state"], j["paused_why"] = "paused", "lab: live jobs do not run twice"
+    if pause_jobs:
+        for j in (state.get("schedule") or {}).values():
+            if j.get("state") == "active":
+                j["state"], j["paused_why"] = "paused", "lab: live jobs do not run twice"
     return state
 
 

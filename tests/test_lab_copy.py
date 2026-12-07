@@ -128,6 +128,12 @@ class LabCopy(unittest.TestCase):
         with self.assertRaises(SystemExit):
             lab_copy.main(self.live, self.cfg, self.lab, self.lab_cfg)
 
+    def test_prepare_can_keep_jobs_active(self):
+        st = journal.load_state(self.live)
+        st = lab_copy.prepare(st, 5000, {}, self.live, self.lab, pause_jobs=False)
+        self.assertEqual(st["schedule"]["ses-weekly"]["state"], "active")
+        self.assertIsNone(st["schedule"]["ses-weekly"].get("paused_why"))
+
 
 if __name__ == "__main__":
     unittest.main()
