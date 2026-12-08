@@ -52,7 +52,8 @@ export function plate(provider, row, now) {
     level = "ok";
   } else text = `${name} · ${t("web.limbar.none")}`;
   if (old) text += ` · ${old}`;
-  return { text, title: [...lines, err].filter(Boolean).join("\n"), level, stale: !!old || !!err };
+  const short = text.startsWith(name) ? text.slice(name.length).replace(/^ · | /, "") : text;   // the same without the engine's name (the model window)
+  return { text, short, title: [...lines, err].filter(Boolean).join("\n"), level, stale: !!old || !!err };
 }
 
 // the strip at the top of the sidebar: one plate per engine, whether or not it has said anything yet

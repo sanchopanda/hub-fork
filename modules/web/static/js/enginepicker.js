@@ -5,7 +5,8 @@
 import { el } from "./dom.js";
 import { banner, post } from "./api.js";
 import { t } from "./i18n.js";
-import { render } from "./state.js";
+import { S, render } from "./state.js";
+import { plate } from "./limbar.js";
 
 const NAMES = { claude: "Claude", codex: "Codex", agy: "Antigravity", opencode: "OpenCode" };
 const ORDER = ["claude", "codex", "agy", "opencode"];
@@ -64,9 +65,16 @@ export function openEnginePicker(s) {
     providers.replaceChildren();
     for (const p of ORDER) {
       const c = data?.[p], dead = c && !c.ok && !c.models.length;
-      const b = choice(providers, providerName(p), pick.provider === p, () => { pick.provider = p; pick.model = ""; if (!levelsOf().includes(pick.effort)) pick.effort = ""; draw(); }, dead ? c.error : "");
+      const cell = el("div", "eng-prov");
+      providers.append(cell);
+      const b = choice(cell, providerName(p), pick.provider === p, () => { pick.provider = p; pick.model = ""; if (!levelsOf().includes(pick.effort)) pick.effort = ""; draw(); }, dead ? c.error : "");
       b.disabled = !!dead;
       if (dead) b.classList.add("off");
+      const lim = plate(p, S.snap?.provider_limits?.[p], Date.now() / 1000);   // the engine's limit under it
+      const cap = el("div", "eng-lim", lim.short);
+      cap.dataset.level = lim.level;
+      if (lim.title) cap.title = lim.title;
+      cell.append(cap);
     }
     models.replaceChildren();
     choice(models, t("web.engines.model_default"), !pick.model, () => { pick.model = ""; draw(); });

@@ -11537,6 +11537,24 @@ class PageInChrome(test_web.WebTest):
         sets = [(e["data"]["model"], e["data"].get("effort")) for e in self.spooled() if e["type"] == "session.model_set"]
         self.assertEqual(sets, [("agy/gemini-4-neon", "low")])
 
+    def test_the_model_window_shows_each_providers_limit_under_it(self):
+        self.seed_engine_catalogs()
+        now = time.time()
+        self.ev("account.limits", None, status="allowed", windows={"five_hour": {"used": 0.62, "resets": now + 7800}})
+        self.ev("session.requested", "a", session_id="s-a", cwd="/w", channel="cli", owner=True)
+        self.ev("session.started", "a", session_id="s-a")
+        self.ev("session.info", "a", model="claude-opus-5-5")
+        caps = ("JSON.stringify([...document.querySelectorAll('.eng-dlg .eng-prov')].map((c) => [c.querySelector('.eng-opt').textContent, "
+                "c.querySelector('.eng-lim').textContent]))")
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a"}, {"until": "document.querySelector('.stat-mod .menu-btn')"},
+                        {"eval": "(document.querySelector('.stat-mod .menu-btn').click(), 1)"}, {"sleep": 300},
+                        {"eval": "(document.querySelector('.stat-mod .menu [role=menuitem]').click(), 1)"},
+                        {"until": "document.querySelectorAll('.eng-dlg .eng-prov').length === 4", "ms": 8000}, {"eval": caps})
+        rows = dict(json.loads(got[-1]["eval"]))
+        self.assertRegex(rows["Claude"], r"^62% · resets .+ \(in 2 h 10 min\)$")
+        self.assertEqual(rows["Codex"], "no data yet")
+        self.assertEqual(rows["OpenCode"], "no data yet")
+
     def test_the_limits_plates_show_each_engine(self):
         # the strip at the top of the sidebar: one plate per engine — percent and reset where it has windows, tokens of the day
         # for the one billed by tokens, "no data yet" for one that has said nothing

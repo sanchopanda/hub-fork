@@ -6,6 +6,7 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-08 — the model window shows each provider's limit under its name (the same reading as the sidebar plate, "no data yet" for an engine that has said nothing).
 - 2026-12-08 — limit plates: at the top of the sidebar one plate per engine (Claude, Codex, Antigravity, OpenCode) — the share used and when the window resets ("Claude 62% · resets 09:00 (in 2 h 10 min)"), OpenCode's tokens of the day, an age when the reading is old, "—" after a reset. Only shown: no warning, no action at a threshold. Reload the page after the update.
 - 2026-12-08 — `hub limits [--json]` prints each engine's limit used and its reset; the page's snapshot carries the same board (`provider_limits`) for the plates of the next step.
 - 2026-12-08 — OpenCode is billed by tokens, not by a window: the board counts its model turns' tokens by the owner's local day and week (`st["provider_spend"]`, 14 days kept), nothing is asked of the engine.
