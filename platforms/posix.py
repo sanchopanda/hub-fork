@@ -327,6 +327,11 @@ def terminate_session(popen, tree):
     popen.terminate()
 
 
+def interrupt_process(popen):
+    """Interrupt the process like Ctrl+C (an engine that has no interrupt message of its own: agy ends its turn)."""
+    popen.send_signal(signal.SIGINT)
+
+
 LINUX = sys.platform.startswith("linux")
 APP_OS = "mac" if sys.platform == "darwin" else "linux"   # the app's name of this OS (core/appmove.py)
 CASE_BLIND = sys.platform == "darwin"   # the default file system (APFS) ignores case: .ENV is .env (hooks/repo_rules.py)

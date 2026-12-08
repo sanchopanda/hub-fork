@@ -475,6 +475,11 @@ def terminate_session(popen, tree):
     tree.terminate() if tree else popen.terminate()
 
 
+def interrupt_process(popen):
+    """There is no Ctrl+C for a process without a console here: it is ended (its next message raises it again)."""
+    popen.terminate()
+
+
 def oom_first(pid, score):
     """There is no victim order under memory pressure (Linux's oom_score_adj) here: unchanged."""
 

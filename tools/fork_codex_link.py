@@ -9,6 +9,9 @@ would be knocked out by the first refresh of the other. The sign-in file is neve
 import os
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # run as a script from tools/
+import platforms  # noqa: E402
+
 
 def link(state_dir: str, shared_home: str | None = None) -> str:
     """Make <state>/codex-home/auth.json a symlink to <shared>/auth.json; returns what happened:
@@ -20,7 +23,7 @@ def link(state_dir: str, shared_home: str | None = None) -> str:
         return "kept"
     if not os.path.isfile(shared):
         return "missing"
-    os.makedirs(home, mode=0o700, exist_ok=True)
+    platforms.current.makedirs_private(home)
     os.symlink(shared, target)
     return "linked"
 

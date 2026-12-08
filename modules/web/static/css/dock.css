@@ -458,7 +458,7 @@ a.card-ref { text-decoration: underline dotted 1px; text-underline-offset: 3px; 
 .eng-label { color: var(--muted-foreground); font-size: var(--text-sm); padding-block: 6px; }
 .eng-choices, .eng-models { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .eng-models { max-height: 220px; overflow-y: auto; }
-.eng-opt { min-height: 30px; padding: 0 var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: transparent; color: var(--foreground); cursor: pointer; font: inherit; }
+.eng-opt { min-height: 30px; padding: 0 var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); background: transparent; color: var(--foreground); cursor: pointer; font: inherit; }
 .eng-opt:hover { background: var(--accent); }
 .eng-opt.on { background: var(--primary); color: var(--primary-foreground); border-color: transparent; }
 .eng-opt.off, .eng-opt:disabled { opacity: 0.45; cursor: not-allowed; }

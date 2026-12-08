@@ -22,7 +22,6 @@ import collections
 import json
 import os
 import re
-import signal
 import subprocess
 import sys
 import time
@@ -328,7 +327,7 @@ class AgyHost(StreamHost):
         if proc.open:
             proc.interrupted = True
             try:
-                proc.popen.send_signal(signal.SIGINT)
+                platforms.current.interrupt_process(proc.popen)
             except OSError:
                 pass
         return "interrupted"
