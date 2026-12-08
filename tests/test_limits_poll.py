@@ -2,7 +2,9 @@
 import tests  # noqa: F401 — don't see the machine's settings
 import os
 import subprocess
+import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -30,8 +32,8 @@ class Poll(unittest.TestCase):
         self.calls = []
 
     def hub(self, with_agy=True):
-        stream = StreamHost(self.state, claude=("true",))
-        hosts = {"stream": stream, **({"agy": StreamHost(self.state, claude=("true",))} if with_agy else {})}
+        stream = StreamHost(self.state, claude=(sys.executable, "-c", "pass"))
+        hosts = {"stream": stream, **({"agy": StreamHost(self.state, claude=(sys.executable, "-c", "pass"))} if with_agy else {})}
         hub = Hub(self.state, EngineRouter(hosts, "stream", alias={"claude": "stream"}),
                   registry_dir=os.path.join(self.state, "registry"))
         hub.start()
@@ -47,12 +49,13 @@ class Poll(unittest.TestCase):
             time.sleep(0.03)
         self.fail("not reached")
 
-    def runner(self, out=AGY, code=0, delay=0.0, boom=None):
+    def runner(self, out=AGY, code=0, gate=None, boom=None):
         def run(argv, *a, **kw):
             if argv[0] != "/x/agy":   # the hub's own git and the like: really run
                 return REAL_RUN(argv, *a, **kw)
             self.calls.append(argv)
-            time.sleep(delay)
+            if gate is not None:
+                gate.wait(10)
             if boom:
                 raise boom
             return Done(out, code)
@@ -69,15 +72,16 @@ class Poll(unittest.TestCase):
         self.assertEqual(self.calls[0], ["/x/agy", "usage"])
 
     def test_not_again_within_the_interval_and_not_in_parallel(self):
+        gate = threading.Event()
         with mock.patch("core.enginecatalog.binary", return_value="/x/agy"), \
-                mock.patch.object(subprocess, "run", self.runner(delay=0.5)):
+                mock.patch.object(subprocess, "run", self.runner(gate=gate)):
             hub = self.hub()
-            end = time.time() + 1.2
-            while time.time() < end:
+            for _ in range(40):   # the first read is held: no second one starts beside it
                 hub.tick()
-                time.sleep(0.03)
+                time.sleep(0.02)
+            gate.set()
             self.until(hub, lambda: self.board(hub).get("windows"))
-            for _ in range(20):
+            for _ in range(20):   # read: the interval holds the next one back
                 hub.tick()
         self.assertEqual(len(self.calls), 1)
 
