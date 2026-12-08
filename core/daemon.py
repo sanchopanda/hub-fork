@@ -20,7 +20,7 @@ import uuid
 
 import platforms
 from core import admit, appwatch, askexpired, board, budget, busd, busstate, catalog, codexslot, configwatch, coretext, corewrite, cutout, delegations, executors, forms, i18n, journal, limitresume, lock, limitsboard, mcplogin, \
-    mcpwatch, minihub, modrun, modstate, modules, news, oldlayout, owner, parking, profcap, profiles, providers, redact, reducer, restart, specmode, spool, \
+    mcpwatch, minihub, modrun, modstate, modules, news, oldlayout, owner, parking, profcap, profiles, providers, redact, reducer, restart, schedule, specmode, spool, \
     statemark, system, taskrec, workspace, zones
 from core import machines, ownclaude, questions, runjobs
 from core.machines import LIVE
@@ -1794,6 +1794,7 @@ class Hub:
         (git — up to 30 s per call, host.kill — up to 20 s): the snapshot is written after the tick, and the tick must not eat the time
         hub-up gives the core to stop."""
         self.corewrite.new_pass()   # the budget of modules with core.write — per tick pass
+        quiet = schedule.dry(self.state)   # a fork copy: the core starts no work of its own (COPY_SKIPS)
         for step in (self.beat, self.observe, self.check_starting, self.check_mcp, self.mcp_login_tick, self.modules.tick,
                      self.providers_tick, self.fire_timers,
                      self.restart,
@@ -1815,6 +1816,8 @@ class Hub:
                      self.record_kept):
             if self.stopping:
                 return
+            if quiet and getattr(step, "__name__", "") in COPY_SKIPS:
+                continue
             self.check_slept()   # before every step: a sleep inside the previous one (git, a module) is known before the next judges a term
             step()
 
@@ -3331,7 +3334,10 @@ class Hub:
 
     def fire_timers(self):
         now = self.clock()
+        quiet = schedule.dry(self.state)
         for deadline, mid, attempt in reducer.pending_timers(self.state, now):
+            if quiet and (mid.startswith("d") or mid.startswith(schedule.TIMER)):
+                continue   # a fork copy: no reminder of an imported task, no term of an imported job — only owner-driven timers
             # a turn the network cut continues only when the API answers again (core/netprobe.py)
             if deadline <= now and (not mid.startswith(reducer.NET_TIMER) or self._net_up_for(mid)):
                 self.record("timer.fired", mid, {"attempt": attempt, "n": attempt})
@@ -3395,6 +3401,13 @@ def claude_present(cmd):
     ext = os.path.splitext(platforms.current.CLAUDE_EXE)[1]
     tries = [cmd] + ([cmd + ext] if ext and not os.path.splitext(cmd)[1] else [])
     return any(os.path.isfile(p) and os.access(p, os.X_OK) for p in tries)
+
+
+# steps of the tick that start work or touch the world without the owner asking: a fork copy (core/schedule.dry) skips them —
+# reminders to wake sessions, executors' queues and clean-ups in the owner's repositories, git of the folders. What the owner asks
+# for (messages, `hub task run`, a session's turn) is not here
+COPY_SKIPS = frozenset({"revive_asks", "resume_cut", "forward_folders", "check_merged", "retire_executors",
+                        "clean_worktrees", "prune_due", "compact_idle"})
 
 
 def native_hosts(state_dir):

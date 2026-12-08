@@ -72,6 +72,7 @@ export HUB_NO_OFFICIAL_MARKETPLACE=1
 export HUB_NO_REPORT=1
 export HUB_NO_STATS=1
 
-PROFILE="(version 1)(allow default)(deny file-write* (subpath \"$LIVE_STATE_REAL\") (subpath \"$LIVE_CONFIG_REAL\"))"
+# writes under the home folder are refused except for the copy and its engines (tools/fork_guard.py); the personal hub stays denied
+PROFILE="$("$FORK_PYTHON" "$REPO/tools/fork_guard.py" "$FORK_STATE" "$FORK_CONFIG" "$FORK_LIVE_STATE" "$FORK_LIVE_CONFIG")"
 
 exec sandbox-exec -p "$PROFILE" "$FORK_PYTHON" "$REPO/bin/hub-up" --only hubd,web,files,scheduler "$@"

@@ -712,6 +712,10 @@ def _fire(st, job, ev, data, ctx):
 
 
 def move(st, job, event, ev, data, ctx):
+    if dry(st) and not data.get("manual"):
+        # a fork copy does not wake anyone on its own: a due slot only counts, and the notes the clock would send to a session
+        # (the job's session is gone — "decide whom to hand it to", an unknown outcome, a term) are not sent either
+        ctx = {**ctx, "new_message": lambda *a, **k: None}
     entity = {"job": job, "req": data, "now": ev["ts"], "slot": data.get("slot")}
     to, todo, why = decide(SCHEDULE, job["state"], event, checker(st, entity))
     if to is None:
