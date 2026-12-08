@@ -8,9 +8,24 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 : "${FORK_WEB_PORT:=8801}"
 : "${FORK_FILES_PORT:=8802}"
 : "${FORK_PYTHON:=python3.12}"
-: "${FORK_CODEX_BIN:=$HOME/.local/bin/codex}"
 : "${FORK_LIVE_STATE:=$HOME/.hub-personal}"
 : "${FORK_LIVE_CONFIG:=$HOME/.config/hub-personal}"
+
+# The copy needs a codex binary that honours its own CODEX_HOME. A wrapper that pins CODEX_HOME (the machine's own
+# ~/.local/bin/codex does) would send the copy to the personal sign-in, so the first real binary wins and a wrapper is refused.
+is_wrapper() { head -c 2 "$1" | grep -q '^#!' && grep -q 'CODEX_HOME=' "$1"; }
+if [ -z "${FORK_CODEX_BIN:-}" ]; then
+    for cand in /opt/homebrew/bin/codex /usr/local/bin/codex "$HOME/.local/bin/codex"; do
+        if [ -x "$cand" ] && ! is_wrapper "$cand"; then
+            FORK_CODEX_BIN="$cand"
+            break
+        fi
+    done
+fi
+if [ -z "${FORK_CODEX_BIN:-}" ] || is_wrapper "$FORK_CODEX_BIN"; then
+    echo "fork_up.sh: no codex binary that leaves CODEX_HOME alone (a wrapper that sets CODEX_HOME would use the personal sign-in) — set FORK_CODEX_BIN to the real binary." >&2
+    exit 1
+fi
 
 if ! command -v sandbox-exec >/dev/null 2>&1; then
     echo "fork_up.sh: sandbox-exec not found — refusing to start the copy without the macOS write-guard sandbox." >&2
@@ -28,6 +43,13 @@ LIVE_STATE_REAL="$("$FORK_PYTHON" -c 'import os, sys; print(os.path.realpath(sys
 LIVE_CONFIG_REAL="$("$FORK_PYTHON" -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$FORK_LIVE_CONFIG")"
 
 mkdir -p "$FORK_STATE/logs" "$FORK_CONFIG"
+# The copy's Codex sign-in is a symlink to the machine's ~/.codex/auth.json (one file, as in the personal hub): no login step.
+"$FORK_PYTHON" "$REPO/tools/fork_codex_link.py" "$FORK_STATE" >&2
+
+# The copy is its own hub: nothing that names the calling session (or the hub that runs it) may leak in. A leaked
+# HUB_TREE would let the caller's hub kill the copy when that session ends; a leaked HUB_SESSION makes commands speak as it.
+unset HUB_SESSION HUB_TREE HUB_AGENT_FILE HUB_ACCOUNT HUB_UP_CORE HUB_UP_CHILD HUB_NESTED_FLAGS HUB_NESTED_DENY \
+      HUB_SERVICE_INTERACTIVE
 
 export HUB_STATE_DIR="$FORK_STATE"
 export HUB_CONFIG_DIR="$FORK_CONFIG"

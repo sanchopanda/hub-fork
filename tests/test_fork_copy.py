@@ -88,6 +88,7 @@ class ForkCopy(unittest.TestCase):
         j.append("schedule.set", "site-watch",
                  {"every": "5m", "command": os.path.join(self.live, "project-a", "deploy", "site-watch.sh"), **OWNER},
                  ts=106.0)
+        j.append("schedule.due", "site-watch", {"slot": 300.0}, ts=300.0)   # a launch decided, not finished
         with open(jpath, "ab") as f:
             f.write(b'{"seq":999,"type":"TORN')
 
@@ -133,6 +134,11 @@ class ForkCopy(unittest.TestCase):
         self.assertEqual(self.st["schedule"]["site-watch"]["state"], "active")
         self.assertEqual(self.st["copy"]["dry_schedule"], True)
         self.assertEqual(self.st["copy"]["of"], os.path.realpath(self.live))
+
+    def test_no_launch_is_in_flight_in_the_copy(self):
+        job = self.st["schedule"]["site-watch"]
+        self.assertTrue(job["run_slot"])
+        self.assertEqual(job["ran_slot"], job["run_slot"])
 
     def test_extension_jobs_are_removed(self):
         self.assertEqual(self.st["schedule"]["antigravity-sweep"]["state"], "removed")

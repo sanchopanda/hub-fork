@@ -22,11 +22,7 @@
 
 Работа остановлена ровно на **Task 5, Step 4** плана `docs/superpowers/plans/2026-12-07-hub-fork-stage1-copy.md` (копия ещё **не запущена**, `~/.hub-fork` и `~/.config/hub-fork` уже созданы и готовы к старту):
 
-1. **Шаг 4 (действие владельца):** попросить владельца войти в Codex отдельно для копии (одноразовый refresh-токен, нельзя делить с личным хабом):
-   ```bash
-   CODEX_HOME=$HOME/.hub-fork/codex-home $HOME/.local/bin/codex login
-   ```
-   *(Если владелец решит проверить старт без входа в Codex — центральный хаб покажет ошибку входа, остальное продолжит работать, см. Review Focus п. 3 в плане).*
+1. **Шаг 4 (снят, 08.12):** вход в Codex для копии не нужен. `~/.local/bin/codex` — обёртка с `CODEX_HOME=~/.codex`, поэтому вход владельца ушёл в `~/.codex`. `tools/fork_up.sh` делает `~/.hub-fork/codex-home/auth.json` симлинком на `~/.codex/auth.json` (один файл, как у личного хаба) и берёт `/opt/homebrew/bin/codex`, не обёртку.
 2. **Шаг 5:** запустить копию в песочнице в фоне:
    ```bash
    nohup ~/code/hub-fork/tools/fork_up.sh > ~/.hub-fork/logs/hub-up.log 2>&1 &

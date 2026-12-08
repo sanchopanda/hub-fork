@@ -353,6 +353,12 @@ def main(src_state: str, src_cfg_dir: str, dst_state: str, dst_cfg_dir: str, *,
             job["since"] = now
             removed_jobs.append(jid)
 
+    # a launch the live hub had decided but not finished (run_slot without ran_slot) would be executed by the copy's clock:
+    # nothing may be in flight in a copy
+    for job in (state.get("schedule") or {}).values():
+        if job.get("run_slot"):
+            job["ran_slot"] = job["started_slot"] = job["run_slot"]
+
     state["copy"] = {"of": live_real, "made": now, "dry_schedule": True}
 
     j = journal.Journal(dst_journal)

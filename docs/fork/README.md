@@ -9,7 +9,7 @@
 - Имя экземпляра: `fork` (`~/.hub-fork/instance.json`, ветки исполнителей `task/@fork/...`)
 - Страница копии: `http://127.0.0.1:8801` (заголовок `Fork copy`)
 - Сервер файлов: `http://127.0.0.1:8802`
-- Вход Codex копии: `~/.hub-fork/codex-home` (отдельный от личного хаба)
+- Вход Codex копии: `~/.hub-fork/codex-home/auth.json` — симлинк на `~/.codex/auth.json` (тот же файл, что у личного хаба и терминала)
 
 ## Защита личного хаба
 
@@ -32,11 +32,9 @@ python3.12 tools/fork_copy.py ~/.hub-personal ~/.config/hub-personal ~/.hub-fork
 
 ## Вход в Codex для копии
 
-Токен обновления Codex одноразовый, поэтому у копии свой вход (общий файл выбил бы личный хаб):
+Входить не нужно. `tools/fork_up.sh` сам делает `~/.hub-fork/codex-home/auth.json` симлинком на `~/.codex/auth.json` (`tools/fork_codex_link.py`), если файла там нет. Токен обновления Codex одноразовый, поэтому делится именно **файл**, а не копия токена: обновлённый ключ пишется в тот же файл, и копии не расходятся (так же устроен личный хаб).
 
-```bash
-CODEX_HOME=$HOME/.hub-fork/codex-home $HOME/.local/bin/codex login
-```
+Не используйте `~/.local/bin/codex` для копии: это обёртка, она жёстко ставит `CODEX_HOME=~/.codex`. `fork_up.sh` берёт настоящий бинарь (`/opt/homebrew/bin/codex`) и отказывается от обёртки. Вход в `~/.codex` — как обычно, `codex login` в терминале.
 
 ## Запуск копии
 

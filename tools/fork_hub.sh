@@ -8,9 +8,25 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 : "${FORK_WEB_PORT:=8801}"
 : "${FORK_FILES_PORT:=8802}"
 : "${FORK_PYTHON:=python3.12}"
-: "${FORK_CODEX_BIN:=$HOME/.local/bin/codex}"
 : "${FORK_LIVE_STATE:=$HOME/.hub-personal}"
 : "${FORK_LIVE_CONFIG:=$HOME/.config/hub-personal}"
+
+# Same rule as fork_up.sh: not a wrapper that pins CODEX_HOME (it would send the copy to the personal sign-in).
+is_wrapper() { head -c 2 "$1" | grep -q '^#!' && grep -q 'CODEX_HOME=' "$1"; }
+if [ -z "${FORK_CODEX_BIN:-}" ]; then
+    for cand in /opt/homebrew/bin/codex /usr/local/bin/codex "$HOME/.local/bin/codex"; do
+        if [ -x "$cand" ] && ! is_wrapper "$cand"; then
+            FORK_CODEX_BIN="$cand"
+            break
+        fi
+    done
+fi
+FORK_CODEX_BIN="${FORK_CODEX_BIN:-codex}"
+
+# The copy is its own hub: nothing that names the calling session (or the hub that runs it) may leak in. A leaked
+# HUB_TREE would let the caller's hub kill the copy when that session ends; a leaked HUB_SESSION makes commands speak as it.
+unset HUB_SESSION HUB_TREE HUB_AGENT_FILE HUB_ACCOUNT HUB_UP_CORE HUB_UP_CHILD HUB_NESTED_FLAGS HUB_NESTED_DENY \
+      HUB_SERVICE_INTERACTIVE
 
 export HUB_STATE_DIR="$FORK_STATE"
 export HUB_CONFIG_DIR="$FORK_CONFIG"
