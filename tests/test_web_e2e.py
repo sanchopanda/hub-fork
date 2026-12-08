@@ -24539,7 +24539,7 @@ class Languages(PageInChrome):
             "GitHub", "Chrome", "Git", "git", "hub", "JSON", "API", "CLI", "URL", "Bash", "ls", "Esc", "Enter", "Shift",
             "Cmd", "Ctrl", "Tab", "Alt", "PR", "MR", "OK", "ID", "Wi", "Fi", "macOS", "Linux", "Windows", "iPhone",
             "Mac", "PWA", "HTTP", "HTTPS", "localhost", "tailnet", "Tailscale", "LAN", "Jira", "Teams", "SVG", "PNG",
-            "UTC", "GMT", "AM", "PM", "zz", "alpha", "beta", "sid", "Handy", "Whisper", "Codex", "Anthropic",
+            "UTC", "GMT", "AM", "PM", "zz", "alpha", "beta", "sid", "Handy", "Whisper", "Codex", "Anthropic", "Antigravity", "OpenCode",
             "flow", "usage", "daily",
             # month names in dates (toLocaleString in English for the pseudo-language): the browser, not the catalog
             "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"}

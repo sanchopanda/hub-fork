@@ -13,7 +13,7 @@ const GROUPS = { gemini: "Gemini", "3p": "Claude/GPT" };
 function when(ts) {
   const d = new Date(ts * 1000), now = new Date();
   if (d.toDateString() === now.toDateString()) return t("web.limits.at_time", { time: time(ts) });
-  return clock(ts, locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return clock(ts, locale, { day: "numeric", month: "short" });
 }
 function left(ts, now) {
   const mins = Math.max(0, Math.round((ts - now) / 60));
