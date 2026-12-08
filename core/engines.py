@@ -1,0 +1,120 @@
+"""The engines the hub drives and how a session's model choice is written: provider, model and effort.
+
+Fork stage 2. This is the one place of the core that knows the names of the engines (claude, codex, agy, opencode).
+The rest of the core asks `caps(provider)` for what an engine can do and `provider_of(model)` for who a session runs on;
+it does not compare the engine's name (docs/fork/warm-sessions-research.md §5).
+
+A choice is three fields — `provider`, `model`, `effort` — and travels as a model string with the provider in front of
+it, as before: `opus` (claude has no prefix), `codex/<id>`, `agy/<id>`, `opencode/<provider>/<id>`. Old strings written
+by the extensions of the personal hub (`claude-agy-gemini-4-hydrogen-high`, `claude-deepseek`…) are read as the choice they
+meant (`parse`), so an old journal replays as it is. No I/O here: pure functions over strings and a table of data.
+"""
+from collections import namedtuple
+
+PROVIDERS = ("claude", "codex", "agy", "opencode")
+DEFAULT_PROVIDER = "claude"
+
+Choice = namedtuple("Choice", "provider model effort")
+EMPTY = Choice("", "", "")   # nothing chosen: the session inherits (from whoever raised it, then the hub)
+
+Capabilities = namedtuple("Capabilities", "limits_source resume model_change steer deny_style mcp_style hooks efforts "
+                                          "shared_server prewarm")
+# Data only. limits_source: where the engine's limits come from; resume: how a conversation is continued; model_change:
+# what a change of model inside the engine costs; steer: whether a message can join a running turn; deny_style: how
+# bans are put; mcp_style: how MCP servers are attached; hooks: how the core's hooks are called; efforts: the levels
+# the page may offer (a model may have fewer: the catalog says); shared_server: one daemon of the engine for all its
+# sessions (else a process per session); prewarm: what starting early may do without spending tokens.
+CAPS = {
+    "claude": Capabilities(limits_source="claude-usage", resume="flag", model_change="restart-resume", steer=True,
+                           deny_style="disallowed-tools", mcp_style="config-file", hooks="settings",
+                           efforts=("low", "medium", "high", "xhigh", "max"), shared_server=False, prewarm="resume"),
+    "codex": Capabilities(limits_source="rate-limits", resume="thread", model_change="per-turn", steer=True,
+                          deny_style="rules", mcp_style="thread-config", hooks="app-server",
+                          efforts=("low", "medium", "high", "xhigh", "max", "ultra"), shared_server=False,
+                          prewarm="resume"),
+    "agy": Capabilities(limits_source="usage-command", resume="conversation", model_change="restart-resume",
+                        steer=False, deny_style="pre-tool-hook", mcp_style="agy-config", hooks="pre-tool",
+                        efforts=("low", "medium", "high"), shared_server=False, prewarm="resume"),
+    "opencode": Capabilities(limits_source="token-spend", resume="session-id", model_change="per-message", steer=False,
+                             deny_style="permissions", mcp_style="server-config", hooks="none", efforts=(),
+                             shared_server=True, prewarm="server"),
+}
+
+AGY_EFFORTS = ("low", "medium", "high", "xhigh")   # the suffix of an agy model id: `gemini-4-neon-high`
+AGY_ALIASES = {"hydrogen": "gemini-4-hydrogen-high"}   # `claude-agy-hydrogen` of the old extension
+# Old `claude-<name>` strings of the extensions that put another model behind Claude Code's address -> OpenCode ids.
+LEGACY_OPENCODE = {
+    "claude-deepseek": "deepseek/deepseek-v4-pro",
+    "claude-kimi": "openrouter/~moonshotai/kimi-latest",
+    "claude-qwen": "lmstudio/qwen/qwen3-coder-30b",
+}
+
+
+def caps(provider):
+    """The capability passport of an engine; an unknown name is an error with the list of the known ones."""
+    try:
+        return CAPS[provider]
+    except KeyError:
+        raise KeyError(f"unknown provider {provider!r}: one of {', '.join(PROVIDERS)}") from None
+
+
+def split_agy(model_id):
+    """`gemini-4-neon-high` -> ("gemini-4-neon", "high"); xhigh is shown as high (it hangs more and costs more); an id
+    without a level suffix (an orchestrator) -> (id, "")."""
+    head, _, tail = str(model_id).rpartition("-")
+    if head and tail in AGY_EFFORTS:
+        return head, "high" if tail == "xhigh" else tail
+    return str(model_id), ""
+
+
+def agy_id(model, effort):
+    """The id `agy --model` takes: the model and its level back together; a model with no levels goes as it is."""
+    return f"{model}-{effort}" if model and effort else model
+
+
+def parse(text):
+    """Any model string — the new form or an old one — as a Choice. Empty: nothing chosen. A string no rule knows is
+    Claude's (its models are `opus`, `sonnet`, a full `claude-…` id): the host refuses what the engine lacks."""
+    text = str(text or "").strip()
+    if not text or text == "default":
+        return EMPTY
+    for provider in ("codex", "agy", "opencode"):
+        if text.startswith(provider + "/"):
+            model = text[len(provider) + 1:]
+            if provider == "agy":   # an id with its level: the page and the CLI may give either form
+                model, effort = split_agy(model)
+                return Choice(provider, model, effort)
+            return Choice(provider, model, "")
+    if text in LEGACY_OPENCODE:
+        return Choice("opencode", LEGACY_OPENCODE[text], "")
+    if text == "claude-agy":
+        return Choice("agy", "", "")
+    if text.startswith("claude-agy-"):
+        rest = text[len("claude-agy-"):]
+        model, effort = split_agy(AGY_ALIASES.get(rest, rest))
+        return Choice("agy", model, effort)
+    return Choice(DEFAULT_PROVIDER, text, "")
+
+
+def dump(choice):
+    """The canonical model string of a Choice: Claude's name as it is, the others behind their provider. The effort is
+    its own field and is not in the string."""
+    provider, model = choice.provider or DEFAULT_PROVIDER, choice.model
+    if not model:
+        return "" if provider == DEFAULT_PROVIDER else provider + "/"
+    return model if provider == DEFAULT_PROVIDER else f"{provider}/{model}"
+
+
+def provider_of(text):
+    """Who a model string runs on: its provider, "" when nothing is chosen (the hub's default decides)."""
+    return parse(text).provider
+
+
+def normalize(text, effort=""):
+    """(canonical model string, effort) for any input. The effort carried by an old string (`…-high`) is used when none
+    is given; an effort the provider does not have is dropped."""
+    choice = parse(text)
+    level = effort or choice.effort
+    if choice.provider and level not in caps(choice.provider).efforts:
+        level = ""
+    return dump(choice._replace(effort=level)), level
