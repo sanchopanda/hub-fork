@@ -92,6 +92,48 @@ def note(st, provider, windows, ts, *, spend=None, error=None):
     return new
 
 
+SPEND_KEEP = 14   # days of daily totals kept
+
+
+def note_spend(st, sess, data, ts):
+    """A turn's tokens into the spend of an engine billed by tokens (its passport: limits_source token-spend); any other
+    session's turn is not counted here. The day is the owner's local day."""
+    host = ((sess or {}).get("info") or {}).get("host")
+    if host not in engines.PROVIDERS or engines.caps(host).limits_source != "token-spend" or not data.get("turns"):
+        return
+    from core import owner
+    day = owner._local(ts, (st.get("owner") or {}).get("tz") or "UTC").strftime("%Y-%m-%d")
+    spent = st.setdefault("provider_spend", {}).setdefault(host, {})
+    tin, tout = spent.get(day, [0, 0])
+    spent[day] = [tin + int(data.get("tokens_in") or 0), tout + int(data.get("tokens_out") or 0)]
+    for old in sorted(spent)[:-SPEND_KEEP]:
+        del spent[old]
+    note(st, host, (st.get("provider_limits") or {}).get(host, {}).get("windows") or [], ts)   # the row's ts: it said something
+
+
+def spend_of(st, provider, now):
+    """{"day": {"in","out"}, "week": {…}} of a provider billed by tokens: the owner's local today and the last seven local
+    days, today included; None for an engine that is not billed by tokens or has nothing counted."""
+    spent = (st.get("provider_spend") or {}).get(provider)
+    if not spent:
+        return None
+    from core import owner
+    import datetime
+    tz = (st.get("owner") or {}).get("tz") or "UTC"
+    today = owner._local(now, tz).date()
+    out = {"day": {"in": 0, "out": 0}, "week": {"in": 0, "out": 0}}
+    for day, (tin, tout) in spent.items():
+        try:
+            age = (today - datetime.date.fromisoformat(day)).days
+        except ValueError:
+            continue
+        for key, span in (("day", 0), ("week", 6)):
+            if 0 <= age <= span:
+                out[key]["in"] += tin
+                out[key]["out"] += tout
+    return out
+
+
 def view(st, now):
     """The four providers' rows for the snapshot: a provider with nothing yet has an empty row; `age` is seconds since the
     engine last said it (None — never)."""
@@ -99,7 +141,8 @@ def view(st, now):
     out = {}
     for provider in engines.PROVIDERS:
         r = board.get(provider) or row(provider, [], None)
-        out[provider] = {**r, "age": int(now - r["ts"]) if r.get("ts") else None}
+        out[provider] = {**r, "spend": spend_of(st, provider, now) or r.get("spend"),
+                         "age": int(now - r["ts"]) if r.get("ts") else None}
     return out
 
 

@@ -1128,6 +1128,7 @@ def _apply(st, ev, actions):
             delegations.asked_back(st, st["sessions"][ev["entity"]],
                                    {**data, "is_error": True} if hook_refused(data) else data)
         _handoff_result(st, ev, data, actions, ctx)
+        limitsboard.note_spend(st, st["sessions"].get(ev.get("entity")), data, ev["ts"])   # for showing (core/limitsboard.py)
         if isinstance(data.get("context"), int) and ev.get("entity") in st["sessions"]:
             # conversation length is the context of the last model call: the core compacts a long conversation by it (compact_idle)
             st["sessions"][ev["entity"]]["context"] = data["context"]

@@ -114,3 +114,53 @@ class OnlyForShowing(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Spend(unittest.TestCase):
+    def folded(self, host="opencode", model="opencode/deepseek/deepseek-v4-pro"):
+        f = Fold()
+        f.ev("session.requested", "oc", cwd="/w", session_id="s-oc", model=model, **OWNER)
+        f.ev("session.started", "oc", session_id="s-oc")
+        f.ev("session.info", "oc", host=host, model="x")
+        return f
+
+    def turn(self, f, ts, tin, tout, turns=1):
+        f.seq += 1
+        f.st, _, why = reducer.reduce(f.st, {"seq": f.seq, "ts": ts, "type": "turn.result", "entity": "oc",
+                                             "data": {"text": "ok", "turns": turns, "tokens_in": tin, "tokens_out": tout}})
+        return why
+
+    def test_turns_of_the_token_billed_engine_are_counted_by_the_owners_day(self):
+        f = self.folded()
+        f.st["owner"]["tz"] = "UTC"
+        day = 1796745600   # 2026-12-08T16:00:00Z
+        self.turn(f, day, 1000, 10)
+        self.turn(f, day + 60, 500, 5)
+        self.turn(f, day - 86400, 200, 2)         # yesterday
+        self.turn(f, day - 8 * 86400, 900, 9)     # eight days ago: out of the week
+        spend = limitsboard.view(f.st, day + 120)["opencode"]["spend"]
+        self.assertEqual(spend["day"], {"in": 1500, "out": 15})
+        self.assertEqual(spend["week"], {"in": 1700, "out": 17})
+
+    def test_the_day_follows_the_owners_timezone(self):
+        f = self.folded()
+        f.st["owner"]["tz"] = "Europe/Moscow"
+        self.turn(f, 1796687000, 100, 1)   # 2026-12-07T23:23:20Z = 02:23 on the 8th in Moscow
+        now = 1796687000 + 3600
+        self.assertEqual(limitsboard.view(f.st, now)["opencode"]["spend"]["day"], {"in": 100, "out": 1})
+        self.assertEqual(limitsboard.view(f.st, now + 86400)["opencode"]["spend"]["day"], {"in": 0, "out": 0})
+
+    def test_other_engines_and_commands_are_not_counted(self):
+        f = self.folded(host="agy", model="agy/gemini-4-neon")
+        self.turn(f, 1796745600, 1000, 10)
+        self.assertIsNone(limitsboard.view(f.st, 1796745700)["opencode"]["spend"])
+        g = self.folded()
+        self.turn(g, 1796745600, 1000, 10, turns=0)   # a command's answer, not a model turn
+        self.assertIsNone(limitsboard.view(g.st, 1796745700)["opencode"]["spend"])
+
+    def test_old_days_are_dropped(self):
+        f = self.folded()
+        f.st["owner"]["tz"] = "UTC"
+        for n in range(20):
+            self.turn(f, 1796745600 + n * 86400, 10, 1)
+        self.assertLessEqual(len(f.st["provider_spend"]["opencode"]), limitsboard.SPEND_KEEP)
