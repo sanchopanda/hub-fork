@@ -26,7 +26,7 @@ FORK_CODEX_BIN="${FORK_CODEX_BIN:-codex}"
 # The copy is its own hub: nothing that names the calling session (or the hub that runs it) may leak in. A leaked
 # HUB_TREE would let the caller's hub kill the copy when that session ends; a leaked HUB_SESSION makes commands speak as it.
 unset HUB_SESSION HUB_TREE HUB_AGENT_FILE HUB_ACCOUNT HUB_UP_CORE HUB_UP_CHILD HUB_NESTED_FLAGS HUB_NESTED_DENY \
-      HUB_SERVICE_INTERACTIVE
+      HUB_OWNER_CLAUDE_CONFIG_DIR HUB_SERVICE_INTERACTIVE CLAUDE_CODE_OAUTH_TOKEN
 
 export HUB_STATE_DIR="$FORK_STATE"
 export HUB_CONFIG_DIR="$FORK_CONFIG"
