@@ -107,7 +107,7 @@ class Agy(unittest.TestCase):
             h.type("a", "[hub:m1] one", message="m1")
             h.type("a", "[hub:m2] two", message="m2")
             self.logged(want=1)
-            time.sleep(0.3)
+            time.sleep(0.3)  # portable: a negative check needs a window — the second message must not arrive
             self.assertEqual(len([x for x in self.logged() if "read" in x]), 1)   # the second is held back
             got = self.facts(h, lambda f: sum(x[0] == "turn.result" for x in f) == 2)
         self.assertEqual([x[2].get("marker") for x in got if x[0] == "turn.started"], ["m1", "m2"])
@@ -169,7 +169,7 @@ class Agy(unittest.TestCase):
         self.assertTrue(result["is_error"])
         self.assertIn("not signed in", result["text"])
         self.assertNotIn("\n", result["text"])
-        time.sleep(0.5)
+        time.sleep(0.5)  # portable: a negative check needs a window — no second process may start
         self.assertEqual(len([x for x in self.logged() if "argv" in x]), 1)   # the host did not start it again
 
     def test_quota_is_one_line_with_the_reset(self):
@@ -218,7 +218,9 @@ class Agy(unittest.TestCase):
             h = self.host()
             self.spawn(h)
             h.type("a", "[hub:m1] long", message="m1")
-            time.sleep(0.5)
+            end = time.time() + 10
+            while not any('read' in x for x in self.logged()) and time.time() < end:   # the turn is running
+                time.sleep(0.05)
             self.assertEqual(h.interrupt("a"), "interrupted")
             got = self.facts(h, lambda f: any(x[0] == "turn.result" for x in f))
         self.assertEqual(next(x for x in got if x[0] == "turn.result")[2]["text"], "Antigravity: interrupted")
