@@ -133,7 +133,8 @@ def pinned(data, codex=False):
     flag."""
     from core.catalog import EFFORTS, MODELS, known_model
     out = {k: str(data[k]) for k in ("model", "effort") if data.get(k)}
-    if "model" in out and not known_model(out["model"], codex):
+    from core import engines
+    if "model" in out and engines.parse(out["model"]).provider in engines.GATED and not known_model(out["model"], codex):
         raise Rejected((BAD_MODEL_CODEX if codex else BAD_MODEL).format(models=", ".join(MODELS)))
     if "effort" in out and out["effort"] not in EFFORTS:
         raise Rejected(BAD_EFFORT.format(efforts=", ".join(EFFORTS)))

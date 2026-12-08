@@ -10,7 +10,7 @@ import os
 import re
 import traceback
 
-from core import (appcode, appwatch, askexpired, backbone, board, budget, busstate, catalog, chain, chats, codeedits, configwatch, coretext, corewrite, delegations, deputies, deputyroute, executors, gitaccess, guards, hubrun, identity, journal, layout,
+from core import (appcode, appwatch, askexpired, backbone, board, budget, busstate, catalog, chain, chats, codeedits, configwatch, coretext, corewrite, delegations, deputies, deputyroute, engines, executors, gitaccess, guards, hubrun, identity, journal, layout,
                   langdata, i18n, lessons, liaison, forms, limitresume, mcpwatch, minihub, modelrule, modprompt, modrun, modstate, news, owner, parking, pathmap, profcap, questions, redact, refusals, restart, schedule, specmode, system,
                   tools)
 from core.coretext import T
@@ -2353,15 +2353,26 @@ def _session_event(st, ev, data, actions):
         _setter(st, sess, data, name, T("core.reducer.model_who",
                                         "the owner, the hub or the session itself sets the model"), itself=True)
         model = str(data.get("model") or "")
-        if model != "default" and not known_model(model, catalog.codex_state(st)):
+        choice = engines.parse(model)
+        # the older gate judges claude and codex strings; the other providers' are the command's and the host's to refuse
+        # (an old journal's `claude-agy-…` is a provider's string too: replay must not refuse what it once accepted)
+        if model != "default" and choice.provider in engines.GATED and not known_model(model, catalog.codex_state(st)):
             if catalog.codex_state(st):   # the Codex host: its form (`hub session model` gives real ids itself)
                 raise Rejected(MODEL_BAD_CODEX.format(models=", ".join(MODELS)))
             raise Rejected(T("core.reducer.model_bad", "the model is one of {models}, a full id claude-… or default")
                            .format(models=", ".join(MODELS)))
+        asked = str(data.get("effort") or "")
+        if asked and asked not in engines.caps(choice.provider or engines.DEFAULT_PROVIDER).efforts:
+            raise Rejected(T("core.reducer.model_effort_bad", "the level {level} is not one of {levels} of {provider}")
+                           .format(level=asked, provider=choice.provider or engines.DEFAULT_PROVIDER,
+                                   levels=", ".join(engines.caps(choice.provider or engines.DEFAULT_PROVIDER).efforts)
+                                   or "—"))
         if model == "default":
             sess.pop("model", None)
         else:
-            sess["model"] = model
+            sess["model"], level = engines.normalize(model, asked)   # one form in the state, whatever the old string was
+            if level:   # the level the string or the command carried (an agy id ends with it)
+                sess["effort"] = level
         _respawn(sess)
         return
     if kind == "session.minihub_set":

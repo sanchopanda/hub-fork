@@ -2064,12 +2064,16 @@ def main(argv):
         if not os.path.isdir(path):
             sys.exit(i18n.t("cli.session.cwd_missing", path=path))
         put("session.cwd_set", rest[1], {"cwd": path})
-    elif cmd == "session" and rest[:1] == ["model"] and len(rest) in (2, 3):
-        # session model: `hub session model <name> <model>`; from a session for itself, `hub session model <model>`
-        name, model = (rest[1], rest[2]) if len(rest) == 3 else (ME, rest[1])
+    elif cmd == "session" and rest[:1] == ["model"] and len(rest) in (2, 3, 4, 5):
+        # session model: `hub session model <name> <provider>/<model> [--effort <level>]`; from a session for itself,
+        # `hub session model <provider>/<model>`. The provider is claude, codex, agy or opencode (core/engines.py)
+        effort, words = value_of(rest[1:], "--effort")
+        if len(words) not in (1, 2):
+            sys.exit(usage(["session", "model"]))
+        name, model = (words[0], words[1]) if len(words) == 2 else (ME, words[0])
         if not name:
             sys.exit(i18n.t("cli.session.model_whom"))
-        put("session.model_set", name, {"model": codex_model(model)})
+        put("session.model_set", name, {"model": codex_model(model), **({"effort": effort} if effort else {})})
     elif cmd == "session" and rest[:1] == ["parallel"] and len(rest) == 3:
         # own executor count of a specialist or direction (owner, hub, agent-dev): 0 means "self" with the old event
         # session.solo_set (an old core after a rollback knows it), a number >= 1 and default use session.parallel_set

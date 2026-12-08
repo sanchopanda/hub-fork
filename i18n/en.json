@@ -3830,6 +3830,7 @@
  "core.reducer.minihub_result": "a mini-hub executor: the result goes to {boss}, not to the owner",
  "core.reducer.model_bad": "the model is one of {models}, a full id claude-… or default",
  "core.reducer.model_bad_codex": "the model is codex/<id> — a model of the hub's Codex (its list: the page's model menu) — or default; only where the hub runs Claude sessions too (not entirely on Codex) — also one of {models} or a full id claude-…",
+ "core.reducer.model_effort_bad": "the level {level} is not one of {levels} of {provider}",
  "core.reducer.model_who": "the owner, the hub or the session itself sets the model",
  "core.reducer.module_refused": "module {mod}: {reason}",
  "core.reducer.needs_owner_who": "the watchdog sets the mark, not a session",

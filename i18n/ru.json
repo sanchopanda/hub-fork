@@ -3906,6 +3906,7 @@
  "core.reducer.minihub_result": "исполнитель мини-хаба: итог — {boss}, не владельцу",
  "core.reducer.model_bad": "модель — одна из {models}, полный id claude-… или default",
  "core.reducer.model_bad_codex": "модель — codex/<id>, модель Codex хаба (список — в меню модели на странице), или default; только где у хаба есть и сессии Claude (не целиком на Codex) — ещё одна из {models} или полный id claude-…",
+ "core.reducer.model_effort_bad": "уровень {level} не из допустимых {levels} у {provider}",
  "core.reducer.model_who": "модель ставит владелец, хаб или сама сессия",
  "core.reducer.module_refused": "модуль {mod}: {reason}",
  "core.reducer.needs_owner_who": "метку ставит сторож, не сессия",

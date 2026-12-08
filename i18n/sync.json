@@ -61814,6 +61814,7 @@
   "core.reducer.minihub_result": "b8ad4daf11d8",
   "core.reducer.model_bad": "89796f83fe3e",
   "core.reducer.model_bad_codex": "f3d19bed35c7",
+  "core.reducer.model_effort_bad": "95c427bf5dbe",
   "core.reducer.model_who": "b9bea1d1acaa",
   "core.reducer.module_refused": "11dc5360cb7c",
   "core.reducer.needs_owner_who": "2dac86c9b051",

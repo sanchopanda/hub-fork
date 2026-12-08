@@ -10,7 +10,7 @@ import time
 import unicodedata
 import uuid
 from core import appwatch, budget, coretext, corewrite, deputies, deputyroute, executors, flow, forms, hubrun, i18n, journal, minihub, modprompt, reducer, schedule, tools
-from core import langdata, limitresume, machines, mcpwatch, owner, parking, questions, refusals, specmode, system
+from core import engines, langdata, limitresume, machines, mcpwatch, owner, parking, questions, refusals, specmode, system
 # getattr: a process of v1.4.0 ("Files" during the update's self-check) imports this file with its own core.machines
 # in memory, without these names (tests/test_old_page_server)
 ENDED = getattr(machines, "ENDED", ("done", "archived"))
@@ -531,6 +531,8 @@ class Reader:
                                                         "model",     # its own model (hub session model), otherwise none
                                                         "effort",    # its own reasoning level (hub session effort)
                                                         "pid")},
+                             # who the session's own model runs on (core/engines.py; "" — the hub's default decides)
+                             "provider": engines.provider_of(s.get("model")),
                              # what the page and the clients read from the session's info; the rest (the built-in command
                              # list, plugins, cwd, MCP — hundreds of KB for the whole fleet) stays in the state
                              "info": {k: v for k, v in (s.get("info") or {}).items() if k in INFO_SHOWN} if s.get("info") else s.get("info"),

@@ -7,7 +7,7 @@ import os
 import re
 import time
 
-from core import catalog
+from core import catalog, engines
 from core.catalog import EFFORTS
 
 MODELS = list(catalog.MODELS)
@@ -67,6 +67,8 @@ def codex_name(model, cfg, state_dir=None, host=None):
     a malformed one never. Until model/list is read — a bare id as typed, the core checks the form. A Claude hub — as
     typed. host: whether the hub has the Codex host (the core's mark codex.host; None — by hub.json and HUB_CODEX)."""
     cfg = cfg or {}
+    if model not in ("", "default") and engines.parse(model).provider not in engines.GATED:   # agy, opencode
+        return engines.normalize(model)[0], None
     if not (catalog.codex_host(cfg) if host is None else host) or model in ("", "default"):
         return model, None
     own = (cfg.get("codex") or {}).get("model") if isinstance(cfg.get("codex"), dict) else None

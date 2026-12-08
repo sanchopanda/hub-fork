@@ -82,12 +82,16 @@ hub session effort [<name>] <low|medium|high|xhigh|max|default>
 $ hub session effort maps high
 ! an executor's model and effort are set when it is raised: hub task run … --work risky
 
-hub session model [<name>] <opus|sonnet|fable|haiku|claude-…|codex/<id>|default>
-: the session's model; default — from settings again
+hub session model [<name>] <opus|sonnet|fable|haiku|claude-…|codex/<id>|agy/<id>|opencode/<provider>/<id>|default> [--effort <level>]
+: the session's model: provider/model and the level; default — from settings again
   An idle one is restarted with its conversation. Without a name — for yourself.
+  The provider is claude (no prefix), codex, agy or opencode. A provider alone (agy) is its default model.
   A hub on Codex: codex/<id> of its model list (the page's model menu); a bare listed id becomes codex/<id>.
+  The level must be one of the provider's: claude low…max, codex up to ultra, agy low, medium, high.
+--effort E  the level for the provider (claude low…max, codex up to ultra, agy low, medium, high)
 @ owner, hub, self
 $ hub session model maps sonnet
+$ hub session model maps agy/gemini-4-neon --effort high
 
 hub session cwd <name> <folder>
 : the session's folder moved: same session and conversation — in the new folder

@@ -40,6 +40,10 @@ CAPS = {
                              shared_server=True, prewarm="server"),
 }
 
+# the providers whose model strings the core's older gate (catalog.known_model) judges; a string of any other provider is
+# accepted by the core and refused, if at all, by the command that sets it (the hub knows which engines it has) or the host
+GATED = ("claude", "codex")
+
 AGY_EFFORTS = ("low", "medium", "high", "xhigh")   # the suffix of an agy model id: `gemini-4-neon-high`
 AGY_ALIASES = {"hydrogen": "gemini-4-hydrogen-high"}   # `claude-agy-hydrogen` of the old extension
 # Old `claude-<name>` strings of the extensions that put another model behind Claude Code's address -> OpenCode ids.
@@ -85,6 +89,8 @@ def parse(text):
                 model, effort = split_agy(model)
                 return Choice(provider, model, effort)
             return Choice(provider, model, "")
+    if text in PROVIDERS:   # a provider alone: its default model
+        return Choice(text, "", "")
     if text in LEGACY_OPENCODE:
         return Choice("opencode", LEGACY_OPENCODE[text], "")
     if text == "claude-agy":
