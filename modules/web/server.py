@@ -1241,7 +1241,9 @@ class Web:
                 return 400, self.t("web.srv.parallel_range", max=minihub.OWN_MAX)
             return self.put_decided(ev[0], name, ev[1])
         if path == "/api/session/model":  # model choice under the input field (the model can be changed for any session)
-            return self.put_decided("session.model_set", name, {"model": str(body.get("model") or "")})
+            # provider, model and effort: the model string carries the provider (core/engines.py), the level is its own field
+            return self.put_decided("session.model_set", name, {"model": str(body.get("model") or ""),
+                                                                **({"effort": str(body["effort"])} if body.get("effort") else {})})
         if path == "/api/interrupt":
             return self.act_decided("session.interrupt_requested", name, {}, {"*": "web.srv.session_idle"})
         if path == "/api/session/stop":   # "Stop executor": its process tree is killed now, it sleeps with the conversation
@@ -3202,6 +3204,10 @@ class Web:
                 if self.path == "/api/secrets":   # Settings -> Secrets: the vault without values (modules/web/secretsweb.py)
                     from modules.web import secretsweb
                     return self.send(200, json.dumps(secretsweb.status(web, self), ensure_ascii=False))
+                if self.path == "/api/engines":   # the model picker: each engine's models and levels (core/enginecatalog.py)
+                    from core import enginecatalog
+                    return self.send(200, json.dumps(enginecatalog.read_all(web.state_dir), ensure_ascii=False),
+                                     cache="no-cache")
                 if self.path in ("/", "/index.html"):
                     if self.headers.get("Accept-Language"):   # a person's browser; a probe of the port (hub instance) sends none
                         web.came(i18n.negotiate(self.headers["Accept-Language"]))

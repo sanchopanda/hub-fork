@@ -167,6 +167,8 @@
  "cli.chats.going": "the answer to {inbox} goes out in the owner's name ({out}) — the outcome comes as a message",
  "cli.critic.no_codex_login": "this hub has no Codex sign-in of its own (its Claude sign-in is its own too): {cmd} codex login",
  "cli.doctor.codex_copied": "the same sign-in as another hub's ({command}) — a copied folder: the first token refresh of either breaks the other's; sign in again here: {cmd} codex login",
+ "cli.engines.bad": "{provider}: {error} (the list is {age} s old, {count} models)",
+ "cli.engines.ok": "{provider}: {count} models, levels: {levels}",
  "cli.instance.app_not_yet": "A second hub next to the app's hub is not supported yet",
  "cli.instance.bad_name": "{name} is not a name for a hub: 2–16 Latin letters, digits and dashes, a letter first; not a word the hub's own commands use (core, telegram, codex, open…)",
  "cli.instance.claude_next": "Its own Claude Code sign-in: open its page and press «Sign in to Claude», or run {command} setup",

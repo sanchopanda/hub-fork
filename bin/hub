@@ -2662,6 +2662,18 @@ def main(argv):
             sys.exit(code)
         from modules.accounts import accounts
         sys.exit(accounts.main(rest, st, put, ME or OUTSIDER, catalog.config_path(STATE), state_dir=STATE))
+    elif cmd == "engines" and len(rest) <= 1 and set(rest) <= {"--json"}:   # the models of each engine (core/enginecatalog.py)
+        from core import enginecatalog
+        got = enginecatalog.read_all(STATE)
+        if rest:
+            print(json_text(got))
+        for provider, cat in ([] if rest else got.items()):
+            head = i18n.t("cli.engines.ok" if cat["ok"] else "cli.engines.bad", provider=provider, count=len(cat["models"]),
+                          levels=", ".join(cat["efforts"]) or "—", error=cat["error"], age=cat["age"] if cat["age"] is not None else "—")
+            print(head)
+            for m in cat["models"]:
+                print(f"  {m['id']}" + (f"  — {m['label']}" if m["label"] != m["id"] else "") +
+                      (f"  [{', '.join(m['efforts'])}]" if m["efforts"] else ""))
     elif cmd == "conduit" and cutout_present("conduit"):  # spare Claude account from conduit (modules/conduit); on/off by the owner or the hub
         from modules.conduit import conduit
         if rest[:1] in (["on"], ["off"], ["token"], ["watch"]) and (ME or OUTSIDER) and (current()["sessions"].get(ME or "") or {}).get("kind") != "hub":

@@ -169,6 +169,8 @@
  "cli.chats.going": "ответ на {inbox} уходит от имени владельца ({out}) — итог придёт сообщением",
  "cli.critic.no_codex_login": "у этого хаба нет своего входа Codex (вход Claude у него тоже свой): {cmd} codex login",
  "cli.doctor.codex_copied": "тот же вход, что у другого хаба ({command}), — скопированная папка: первое обновление токена у одного ломает вход другому; войдите здесь заново: {cmd} codex login",
+ "cli.engines.bad": "{provider}: {error} (списку {age} с, моделей {count})",
+ "cli.engines.ok": "{provider}: моделей {count}, уровни: {levels}",
  "cli.instance.app_not_yet": "Второй хаб рядом с хабом-приложением пока не поддерживается",
  "cli.instance.bad_name": "{name} не годится в имя хаба: 2–16 латинских букв, цифр и дефисов, первой — буква; не слово, которое заняли команды хаба (core, telegram, codex, open…)",
  "cli.instance.claude_next": "Свой вход в Claude Code: откройте его страницу и нажмите «Войти в Claude» или запустите {command} setup",

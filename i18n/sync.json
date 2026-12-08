@@ -59204,6 +59204,8 @@
   "cli.doctor.what_proxy": "da48f742481f",
   "cli.doctor.what_settings": "aeda63a77ff2",
   "cli.doctor.what_update": "d9aa61a454de",
+  "cli.engines.bad": "605e1d5276b8",
+  "cli.engines.ok": "c9c95fa395e2",
   "cli.export.busy": "e941f50b4c5d",
   "cli.export.changing": "838daa23af6a",
   "cli.export.config_broken": "5fbd41683e94",
