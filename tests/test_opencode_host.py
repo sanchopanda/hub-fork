@@ -212,6 +212,18 @@ class Opencode(unittest.TestCase):
         self.assertIsInstance(host, EngineRouter)
         self.assertEqual(host.key_for("claude-deepseek"), "opencode")
 
+    def test_modules_may_change_the_input_text(self):
+        # StreamHost.mod_input keeps the modules that changed the text on the session's row (the live copy hit its absence)
+        h = self.host()
+        self.spawn(h)
+        h.modules = object()   # after the launch: only the input point is under test
+        with mock.patch("core.modprompt.text", return_value=("[hub:m1] changed", ["m"])), \
+                mock.patch("core.modprompt.fact") as fact:
+            h.type("a", "[hub:m1] one", message="m1")
+        fact.assert_called_once()
+        self.facts(h, lambda f: any(x[0] == "turn.result" for x in f))
+        self.assertEqual(self.posts("/prompt_async")[0]["body"]["parts"][0]["text"], "[hub:m1] changed")
+
     def test_problem_line(self):
         self.assertEqual(problem(""), "OpenCode: the turn failed without a text")
         self.assertNotIn("\n", problem("a\nb"))

@@ -149,6 +149,7 @@ class Session:
         self.texts, self.tokens, self.began = [], [0, 0], 0.0
         self.error = None              # the turn's error line, when the engine reported one
         self.last_user = None
+        self.input_mods = []           # the modules that changed this session's input text (StreamHost.mod_input)
 
 
 class OpencodeHost(StreamHost):
