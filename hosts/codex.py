@@ -70,6 +70,7 @@ from hosts import (codex_cmds, codex_items, codex_liaison, codex_life, codex_lim
 from hosts.codex_items import TOOL_NAMES, answer as _answer, tool as _tool, tool_result as _tool_result  # noqa: F401
 from hosts.codex_set import CONFIG, KEEP_TABLES, write_config  # noqa: F401 — their place is codex_set
 from hosts.common import existing_cwd
+from hosts.router import EngineRouter
 from hosts.streamjson import OOM_SESSION, RELEASED, SKILLS, SKILLS_CODEX, StreamHost, StreamProcess, _clip, _close, _result_text
 
 PREFIX = "codex/"
@@ -865,95 +866,19 @@ class CodexHost(StreamHost):
         return codex_life.resumable(self, name, sess)
 
 
-class MuxHost:
-    """Two hosts under one: a session on a codex/… model — CodexHost, the others claude (StreamHost). A model change is a
-    new process on the other host (the conversation does not move: each has its own)."""
+class MuxHost(EngineRouter):
+    """Claude's stream host and Codex under one: the two-engine router (hosts/router.py). A session on a codex/… model —
+    CodexHost, the others claude (StreamHost). A model change is a new process on the other host (the conversation does not
+    move: each has its own)."""
     codex_models = True
 
     def __init__(self, stream, codex):
-        object.__setattr__(self, "stream", stream)
-        object.__setattr__(self, "codex", codex)
-        object.__setattr__(self, "where", {})   # session name -> "stream" | "codex"
-        object.__setattr__(self, "held", [])    # Codex lines read after the poll moment (stamped): to the next poll
-        if isinstance(getattr(stream, "env_missing", None), dict):   # one record for hubd (host.done without),
-            codex.env_missing = stream.env_missing                    # whichever half launched it
+        super().__init__({"stream": stream, "codex": codex}, "stream", alias={"claude": "stream"})
 
-    def __getattr__(self, attr):
-        return getattr(self.stream, attr)
+    @property
+    def stream(self):
+        return self.hosts["stream"]
 
-    def __setattr__(self, attr, value):   # hubd plugs in modules, tool_flags, session_env — into both
-        setattr(self.stream, attr, value)
-        setattr(self.codex, attr, value)
-
-    def host_of(self, name):
-        return self.where.get(name)
-
-    def prepare_codex(self, home):   # the Codex account pool's folders are the Codex half's (CodexHost.prepare_codex)
-        return self.codex.prepare_codex(home)
-
-    def _h(self, name):
-        return self.codex if self.where.get(name) == "codex" else self.stream
-
-    def spawn(self, name, session_id, **kw):
-        to = "codex" if is_codex(kw.get("model")) and not kw.get("liaison") else "stream"
-        was, old = self.where.get(name), self._h(name)
-        proc = old.procs.get(name)
-        if was and was != to and proc is not None and not proc.leaving:
-            # a model change normally comes after release (the spawn waits for the exit, leaving); a live one is stopped here.
-            # A leaving one finishes in its host's thread: its host.done release comes through stamped below
-            old.kill(name)
-            old.procs.pop(name, None)
-        self.where[name] = to
-        if to == "codex":
-            return self.codex.spawn(name, session_id, **kw)
-        return self.stream.spawn(name, session_id, **kw)
-
-    def alive(self, name):
-        return self._h(name).alive(name)
-
-    def info(self, name):
-        return self._h(name).info(name)
-
-    def leaving(self, name, session_id=None):
-        """A released process of this session on either host (daemon.wait_release reads it from the class)."""
-        return self.stream.leaving(name, session_id) or self.codex.leaving(name, session_id)
-
-    def liaison_settings(self):
-        return self.stream.liaison_settings()   # the liaison always goes to claude (spawn above)
-
-    def sessions(self):
-        return self.stream.sessions() + self.codex.sessions()
-
-    def stamped(self):
-        """One poll moment for both: the stream host is polled first, so its moment is the earlier one; Codex lines read
-        after it wait for the next poll — daemon.collect takes the mailbox hooks up to the moment, and a hook before a
-        line must not come after it."""
-        until, lines = self.stream.stamped()
-        _, more = self.codex.stamped()
-        lines = sorted(self.held + lines + more, key=lambda f: f[0])
-        object.__setattr__(self, "held", [f for f in lines if f[0] > until])
-        return until, [f for f in lines if f[0] <= until]
-
-    def poll(self):
-        return [f[1:] for f in self.stamped()[1]]
-
-    def reap(self, pid, session_id):
-        # each host knows only its own processes (claude: the session id in the command line, Codex: the tree marker)
-        return self.stream.reap(pid, session_id) or self.codex.reap(pid, session_id)
-
-    def resumable(self, name, sess):
-        # as spawn routes: a codex/… model goes to Codex, the liaison always to claude
-        return self.codex.resumable(name, sess) if is_codex(sess.get("model")) and not sess.get("liaison") else None
-
-    def shutdown(self, wait=8.0, final=False):
-        self.stream.shutdown(wait, final)
-        self.codex.shutdown(wait, final)
-
-    def kill_server(self):
-        self.stream.kill_server()
-        self.codex.kill_server()
-
-
-for _do in ("type", "respond", "recap", "compact", "interrupt", "release", "kill", "end_tree", "mcp_status",
-            "mcp_reconnect", "mcp_login", "mcp_callback", "mcp_login_poll"):
-    setattr(MuxHost, _do, (lambda do: lambda self, name, *a, **kw: getattr(self._h(name), do)(name, *a, **kw))(_do))
+    @property
+    def codex(self):
+        return self.hosts["codex"]
