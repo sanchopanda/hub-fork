@@ -265,7 +265,7 @@ class AgyHost(StreamHost):
         facts = [("turn.stopped", name, {}),
                  ("turn.result", name, {"text": text[:journal.TEXT_MAX], "subtype": "success" if ok else "error_during_execution",
                                         "is_error": not ok,
-                                        "duration_ms": int(float(ev.get("duration_seconds") or 0) * 1000), "turns": 1,
+                                        "duration_ms": int((self.clock() - proc.started) * 1000), "turns": 1,   # agy's duration is cumulative
                                         "cost_usd": None, "tokens_in": used["input_tokens"],
                                         "tokens_out": used["output_tokens"],
                                         **({"context": usage["input_tokens"]} if usage.get("input_tokens") else {})})]

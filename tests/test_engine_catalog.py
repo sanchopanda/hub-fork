@@ -4,6 +4,8 @@ import os
 import stat
 import subprocess
 import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
@@ -106,6 +108,40 @@ class Cache(unittest.TestCase):
         got = enginecatalog.read("agy", self.state, now=1, run=self.run_ok("Fetching available models...\n"))
         self.assertFalse(got["ok"])
         self.assertIn("signed in", got["error"])
+
+    def test_the_page_gets_the_old_list_at_once_and_the_engine_is_read_again_behind_it(self):
+        enginecatalog.read("opencode", self.state, now=1000, run=self.run_ok(OPENCODE_OUT))
+        release, started = threading.Event(), threading.Event()
+
+        def slow(argv, timeout=0):
+            started.set()
+            release.wait(10)
+            return 0, "deepseek/deepseek-v4-pro\n"
+        got = enginecatalog.read("opencode", self.state, now=5000, run=slow, stale_ok=True)
+        self.assertEqual((got["ok"], len(got["models"]), got["age"]), (True, 4, 4000))   # the old list, not waited for
+        self.assertTrue(started.wait(5))
+        self.assertEqual(len(enginecatalog.read("opencode", self.state, now=5001, run=slow, stale_ok=True)["models"]), 4)
+        release.set()
+        end = time.time() + 5
+        while time.time() < end and len(enginecatalog.read("opencode", self.state, now=5002)["models"]) != 1:
+            time.sleep(0.05)
+        self.assertEqual([m["id"] for m in enginecatalog.read("opencode", self.state, now=5002)["models"]],
+                         ["deepseek/deepseek-v4-pro"])
+
+    def test_the_engines_are_read_side_by_side(self):
+        running, peak, lock = [0], [0], threading.Lock()
+
+        def source(state_dir, run):
+            with lock:
+                running[0] += 1
+                peak[0] = max(peak[0], running[0])
+            time.sleep(0.2)
+            with lock:
+                running[0] -= 1
+            return [], "off"
+        with mock.patch.dict(enginecatalog.SOURCES, {p: source for p in enginecatalog.SOURCES}):
+            enginecatalog.read_all(self.state, now=1)
+        self.assertGreater(peak[0], 1)
 
     def test_claude_is_the_constant_list(self):
         got = enginecatalog.read("claude", self.state, now=1)

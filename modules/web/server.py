@@ -3206,7 +3206,7 @@ class Web:
                     return self.send(200, json.dumps(secretsweb.status(web, self), ensure_ascii=False))
                 if self.path == "/api/engines":   # the model picker: each engine's models and levels (core/enginecatalog.py)
                     from core import enginecatalog
-                    return self.send(200, json.dumps(enginecatalog.read_all(web.state_dir), ensure_ascii=False),
+                    return self.send(200, json.dumps(enginecatalog.read_all(web.state_dir, stale_ok=True), ensure_ascii=False),
                                      cache="no-cache")
                 if self.path in ("/", "/index.html"):
                     if self.headers.get("Accept-Language"):   # a person's browser; a probe of the port (hub instance) sends none

@@ -13,6 +13,7 @@ import json
 import os
 import shutil
 import subprocess
+import threading
 import time
 
 from core import engines
@@ -129,11 +130,30 @@ def _cached(state_dir, provider):
         return None, None
 
 
-def read(provider, state_dir, now=None, run=_run):
-    """The catalog of one engine (see the module doc). `now` and `run` are for tests."""
+_refreshing = set()
+_refresh_lock = threading.Lock()
+
+
+def _refresh(provider, state_dir, now, run):
+    try:
+        read(provider, state_dir, now, run)
+    finally:
+        with _refresh_lock:
+            _refreshing.discard((provider, state_dir))
+
+
+def read(provider, state_dir, now=None, run=_run, stale_ok=False):
+    """The catalog of one engine (see the module doc). `now` and `run` are for tests. stale_ok: an expired list is given at
+    once (with its age) and read again in the background — the page does not wait for an engine to answer."""
     now = time.time() if now is None else now
     models, ts = _cached(state_dir, provider)
     if models is not None and now - ts < TTL:
+        return {"provider": provider, "models": models, "ok": True, "error": None, "age": int(now - ts)}
+    if models is not None and stale_ok:
+        with _refresh_lock:
+            if (provider, state_dir) not in _refreshing:
+                _refreshing.add((provider, state_dir))
+                threading.Thread(target=_refresh, args=(provider, state_dir, now, run), daemon=True).start()
         return {"provider": provider, "models": models, "ok": True, "error": None, "age": int(now - ts)}
     fresh, error = _from_engine(provider, state_dir, run)
     if fresh is not None:
@@ -150,6 +170,16 @@ def read(provider, state_dir, now=None, run=_run):
             "age": int(now - ts) if ts else None}
 
 
-def read_all(state_dir, now=None, run=_run):
-    """{provider: catalog} for the four engines; the efforts of the engine (its passport) are given too."""
-    return {p: {**read(p, state_dir, now, run), "efforts": list(engines.caps(p).efforts)} for p in engines.PROVIDERS}
+def read_all(state_dir, now=None, run=_run, stale_ok=False):
+    """{provider: catalog} for the four engines, read side by side (each engine's own command takes its time); the
+    efforts of the engine (its passport) are given too."""
+    out = {}
+
+    def one(provider):
+        out[provider] = {**read(provider, state_dir, now, run, stale_ok), "efforts": list(engines.caps(provider).efforts)}
+    threads = [threading.Thread(target=one, args=(p,)) for p in engines.PROVIDERS]
+    for th in threads:
+        th.start()
+    for th in threads:
+        th.join()
+    return {p: out[p] for p in engines.PROVIDERS}
