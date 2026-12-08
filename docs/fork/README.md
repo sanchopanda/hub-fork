@@ -12,12 +12,12 @@
 ## Входы движков (ничего не копируется)
 
 - Codex: `~/.hub-fork/codex-home/auth.json` — симлинк на `~/.codex/auth.json` (`tools/fork_codex_link.py` создаёт его при запуске). Бинарь — `/opt/homebrew/bin/codex`, не обёртка `~/.local/bin/codex`.
-- Claude: папка `~/.claude-work` (`FORK_CLAUDE_CONFIG_DIR=$HOME/.claude-work`, слово владельца), токен пула и conduit не нужны.
+- Claude: долгий токен владельца (`claude setup-token`) лежит в секретах хаба под именем `fork-claude-token`. Если секрет есть, `fork_up.sh` перезапускает себя через `hub secret exec` и передаёт токен копии как `CLAUDE_CODE_OAUTH_TOKEN`; папка Claude у копии — `~/.hub-fork/claude-home`. Значение нигде не печатается и не пишется. Секрета нет — вход Claude у копии не настроен (ответ «Not logged in»). Имя секрета меняет `FORK_CLAUDE_SECRET`; `FORK_CLAUDE_CONFIG_DIR` задаёт папку Claude вручную. `~/.claude-work` форк не трогает.
 - agy: обычный вход `agy` (`~/.gemini`). OpenCode: обычные входы (`~/.local/share/opencode`, `~/.config/opencode`).
 
 ## Защита
 
-1. Копия запускается только через `tools/fork_up.sh`, под `sandbox-exec`. Профиль строит `tools/fork_guard.py`: **запись под домашней папкой запрещена**, кроме `~/.hub-fork`, временных папок и того, что нужно входам движков (`~/.claude-work`, `~/.claude.json`, `~/.codex/auth.json`, `~/.gemini`, папки OpenCode, кэши). Личный хаб закрыт всегда. Остальное открывается намеренно через `FORK_WRITE_ALLOW` (пути через двоеточие). Чтение не ограничено, сеть не режется.
+1. Копия запускается только через `tools/fork_up.sh`, под `sandbox-exec`. Профиль строит `tools/fork_guard.py`: **запись под домашней папкой запрещена**, кроме `~/.hub-fork`, временных папок и того, что нужно входам движков (`~/.claude-work` — если папку Claude задали вручную, `~/.claude.json`, `~/.codex/auth.json`, `~/.gemini`, папки OpenCode, кэши). Личный хаб закрыт всегда. Остальное открывается намеренно через `FORK_WRITE_ALLOW` (пути через двоеточие). Чтение не ограничено, сеть не режется.
 2. Копия помечена `copy` в состоянии: расписание идёт «вхолостую», ядро не начинает работу само — ни напоминаний об задачах, ни пробуждений, ни уборки рабочих папок (`daemon.COPY_SKIPS`). Работает только то, о чём просит владелец.
 3. Не поднимаются `telegram`, `tailnet`, `bus-relay`, `update`, `cloudflare`, расширения и модули; MCP нет; браузеров нет.
 4. Окружение вызывающей сессии не просачивается: `fork_up.sh` снимает `HUB_SESSION`, `HUB_TREE`, `HUB_OWNER_CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN` и подобное.
@@ -40,7 +40,7 @@ python3.12 tools/fork_new.py ~/.hub-fork ~/.hub-fork/config
 
 ```bash
 cd ~/code/hub-fork
-FORK_CLAUDE_CONFIG_DIR=$HOME/.claude-work tools/fork_up.sh > ~/.hub-fork/logs/hub-up.log 2>&1
+tools/fork_up.sh > ~/.hub-fork/logs/hub-up.log 2>&1
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8801/
 ```
 

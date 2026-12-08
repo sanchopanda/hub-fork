@@ -11,6 +11,14 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # Claude Code's folder of the copy (optional): set — exported as CLAUDE_CONFIG_DIR of the copy; not set — Claude Code takes
 # its usual sign-in. The copy runs on the engines' own sign-ins (claude, codex, agy, opencode), nothing is copied from them.
 : "${FORK_CLAUDE_CONFIG_DIR:=}"
+# Claude's long-lived token of the owner (`claude setup-token`) is a secret of the hub's vault under this name: when it is
+# there, the script runs itself again under `hub secret exec`, which puts it into CLAUDE_CODE_OAUTH_TOKEN of the copy (the
+# value is never printed or written anywhere here). Without it Claude is left alone: the copy has no Claude sign-in.
+: "${FORK_CLAUDE_SECRET:=fork-claude-token}"
+if [ "${FORK_SECRET_DONE:-}" != 1 ] && command -v hub >/dev/null 2>&1 \
+        && hub secret list 2>/dev/null | grep -qw -- "$FORK_CLAUDE_SECRET"; then
+    FORK_SECRET_DONE=1 exec hub secret exec --env "CLAUDE_CODE_OAUTH_TOKEN=$FORK_CLAUDE_SECRET" -- "$0" "$@"
+fi
 : "${FORK_LIVE_STATE:=$HOME/.hub-personal}"
 : "${FORK_LIVE_CONFIG:=$HOME/.config/hub-personal}"
 
@@ -52,10 +60,17 @@ mkdir -p "$FORK_STATE/logs" "$FORK_CONFIG"
 unset HUB_SESSION HUB_TREE HUB_AGENT_FILE HUB_ACCOUNT HUB_UP_CORE HUB_UP_CHILD HUB_NESTED_FLAGS HUB_NESTED_DENY \
       HUB_OWNER_CLAUDE_CONFIG_DIR HUB_SERVICE_INTERACTIVE
 
-# the calling session's own Claude token must not become the copy's sign-in
-unset CLAUDE_CODE_OAUTH_TOKEN
+# the calling session's own Claude token must not become the copy's sign-in; only the secret above does
+if [ "${FORK_SECRET_DONE:-}" != 1 ]; then
+    unset CLAUDE_CODE_OAUTH_TOKEN
+fi
+unset FORK_SECRET_DONE
 if [ -n "$FORK_CLAUDE_CONFIG_DIR" ]; then
     export CLAUDE_CONFIG_DIR="$FORK_CLAUDE_CONFIG_DIR"
+elif [ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" ]; then
+    # with the token Claude needs a folder of its own to write in, inside the copy (the sandbox allows nothing else)
+    mkdir -p "$FORK_STATE/claude-home"
+    export CLAUDE_CONFIG_DIR="$FORK_STATE/claude-home"
 else
     unset CLAUDE_CONFIG_DIR
 fi
@@ -72,5 +87,11 @@ export HUB_NO_STATS=1
 
 # writes under the home folder are refused except for the copy and its engines (tools/fork_guard.py); the personal hub stays denied
 PROFILE="$("$FORK_PYTHON" "$REPO/tools/fork_guard.py" "$FORK_STATE" "$FORK_CONFIG" "$FORK_LIVE_STATE" "$FORK_LIVE_CONFIG")"
+
+if [ -n "${FORK_UP_DRY_RUN:-}" ]; then   # tests: what the copy would get, not started
+    dry_token="${CLAUDE_CODE_OAUTH_TOKEN:-}"
+    echo "token_length=${#dry_token} config=${CLAUDE_CONFIG_DIR:-}"
+    exit 0
+fi
 
 exec sandbox-exec -p "$PROFILE" "$FORK_PYTHON" "$REPO/bin/hub-up" --only hubd,web,files,scheduler "$@"
