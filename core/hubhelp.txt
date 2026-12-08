@@ -1134,11 +1134,19 @@ hub conduit [on|off]
 > modules.conduit.conduit:USAGE
 
 hub engines [--json]
-: the engines this hub drives and the models each lists: claude, codex, agy, opencode
+: the four engines and the models each lists
   Each engine's own list (agy models, opencode models, Codex's model/list), cached for five minutes; an engine that does not answer says why.
 --json  the whole catalog as JSON
 @ anyone
 $ hub engines
+
+hub limits [--json]
+: each engine's limit used, and when it resets
+  The hub's board for showing (the page's plates show the same): the windows each engine reports, an age when the data is old,
+  and for OpenCode (billed by tokens) the tokens of today and of the week. Nothing is done at a threshold.
+--json  the board as JSON
+@ anyone
+$ hub limits
 
 hub codex [status|login|logout]
 : the hub on Codex (hub.json "host": "codex"): sign-in

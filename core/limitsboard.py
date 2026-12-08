@@ -134,15 +134,16 @@ def spend_of(st, provider, now):
     return out
 
 
-def view(st, now):
-    """The four providers' rows for the snapshot: a provider with nothing yet has an empty row; `age` is seconds since the
-    engine last said it (None — never)."""
+def view(st, now, age=True):
+    """The four providers' rows: a provider with nothing yet has an empty row; `age` is seconds since the engine last said it
+    (None — never). The page's snapshot leaves it out (age=False): the page counts it on its own clock, so the snapshot
+    does not change by itself."""
     board = (st or {}).get("provider_limits") or {}
     out = {}
     for provider in engines.PROVIDERS:
         r = board.get(provider) or row(provider, [], None)
         out[provider] = {**r, "spend": spend_of(st, provider, now) or r.get("spend"),
-                         "age": int(now - r["ts"]) if r.get("ts") else None}
+                         **({"age": int(now - r["ts"]) if r.get("ts") else None} if age else {})}
     return out
 
 

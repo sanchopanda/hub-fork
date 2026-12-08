@@ -6,6 +6,7 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-08 — `hub limits [--json]` prints each engine's limit used and its reset; the page's snapshot carries the same board (`provider_limits`) for the plates of the next step.
 - 2026-12-08 — OpenCode is billed by tokens, not by a window: the board counts its model turns' tokens by the owner's local day and week (`st["provider_spend"]`, 14 days kept), nothing is asked of the engine.
 - 2026-12-08 — the hub reads Antigravity's limits with `agy usage` every five minutes (one read at a time, 40 s at most) when it has an agy host; the answer is the `limits.read` fact, a failed read keeps the windows of the one before.
 - 2026-12-08 — `core/limitsboard.py`: one board of the limits of the four engines for showing (`st["provider_limits"]`): Claude Code's and Codex's own limit events and, for Antigravity, a `limits.read` fact. Accounts, the executors' economy and the budget do not read it.

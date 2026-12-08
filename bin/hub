@@ -2662,6 +2662,31 @@ def main(argv):
             sys.exit(code)
         from modules.accounts import accounts
         sys.exit(accounts.main(rest, st, put, ME or OUTSIDER, catalog.config_path(STATE), state_dir=STATE))
+    elif cmd == "limits" and len(rest) <= 1 and set(rest) <= {"--json"}:   # the limits board (core/limitsboard.py)
+        from core import limitsboard, owner as owner_mod
+        now = time.time()
+        st = current()
+        board, tz = limitsboard.view(st, now), (st.get("owner") or {}).get("tz") or "UTC"
+        if rest:
+            print(json_text(board))
+        for provider, r in ([] if rest else board.items()):
+            parts = []
+            for w in r["windows"]:
+                when = ""
+                if w["resets"] and w["resets"] > now:
+                    mins = int((w["resets"] - now) // 60)
+                    when = i18n.t("cli.limits.resets", at=owner_mod._local(w["resets"], tz).strftime("%d.%m %H:%M"),
+                                  left=f"{mins // 60} h {mins % 60:02d} min" if mins >= 60 else f"{mins} min")
+                parts.append(i18n.t("cli.limits.window", label=w["label"], pct=round(w["used"] * 100), resets=when))
+            if r["spend"]:
+                parts.append(i18n.t("cli.limits.spend", day=r["spend"]["day"]["in"] + r["spend"]["day"]["out"],
+                                    week=r["spend"]["week"]["in"] + r["spend"]["week"]["out"]))
+            line = "; ".join(parts) or i18n.t("cli.limits.none")
+            if r["age"] is not None and r["age"] > 600:
+                line += i18n.t("cli.limits.age", min=r["age"] // 60)
+            if r["error"]:
+                line += i18n.t("cli.limits.error", error=r["error"])
+            print(f"{provider}: {line}")
     elif cmd == "engines" and len(rest) <= 1 and set(rest) <= {"--json"}:   # the models of each engine (core/enginecatalog.py)
         from core import enginecatalog
         got = enginecatalog.read_all(STATE)
