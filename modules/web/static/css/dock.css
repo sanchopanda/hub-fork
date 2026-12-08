@@ -466,14 +466,10 @@ a.card-ref { text-decoration: underline dotted 1px; text-underline-offset: 3px; 
 .eng-status { min-height: 1.2em; color: var(--muted-foreground); font-size: var(--text-sm); }
 .eng-foot { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-4); }
 
-/* the limits of the engines: one plate each at the top of the sidebar (static/js/limbar.js) */
-.limbar { display: grid; gap: 2px; padding: 4px var(--space-3) 6px; font-size: var(--text-sm); color: var(--muted-foreground); }
+/* the limits of the engines: one plate each at the top of the sidebar (static/js/limbar.js); shown, never a warning: no colour by level */
+.limbar { display: grid; gap: 3px; padding: 4px var(--space-3) 8px; font-size: var(--text-xs); line-height: 1.25; color: var(--muted-foreground); }
 .limbar[hidden] { display: none; }
-.limplate { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.limplate[data-level="warn"] { color: color-mix(in oklch, var(--st-wait) 70%, var(--foreground)); }
-.limplate[data-level="high"] { color: var(--destructive); }
+.limplate { overflow-wrap: anywhere; }
 .limplate.stale { opacity: 0.7; }
 .eng-prov { display: grid; gap: 2px; justify-items: start; }
 .eng-lim { font-size: var(--text-xs, var(--text-sm)); color: var(--muted-foreground); max-width: 18ch; }
-.eng-lim[data-level="warn"] { color: color-mix(in oklch, var(--st-wait) 70%, var(--foreground)); }
-.eng-lim[data-level="high"] { color: var(--destructive); }
