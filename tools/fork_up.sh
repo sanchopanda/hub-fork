@@ -4,7 +4,7 @@ set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 : "${FORK_STATE:=$HOME/.hub-fork}"
-: "${FORK_CONFIG:=$HOME/.config/hub-fork}"
+: "${FORK_CONFIG:=$FORK_STATE/config}"   # inside the copy: nothing of it in the machine's ~/.config (its registry of hubs too)
 : "${FORK_WEB_PORT:=8801}"
 : "${FORK_FILES_PORT:=8802}"
 : "${FORK_PYTHON:=python3.12}"
@@ -35,12 +35,10 @@ if ! command -v sandbox-exec >/dev/null 2>&1; then
     exit 1
 fi
 
-for live_dir in "$FORK_LIVE_STATE" "$FORK_LIVE_CONFIG"; do
-    if [ ! -d "$live_dir" ]; then
-        echo "fork_up.sh: live folder does not exist: $live_dir — refusing to start with an unresolvable guard path." >&2
-        exit 1
-    fi
-done
+if [ ! -f "$FORK_STATE/journal.jsonl" ]; then
+    echo "fork_up.sh: $FORK_STATE is not a copy yet — make one: python3.12 tools/fork_new.py \"$FORK_STATE\" \"$FORK_CONFIG\"" >&2
+    exit 1
+fi
 
 LIVE_STATE_REAL="$("$FORK_PYTHON" -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$FORK_LIVE_STATE")"
 LIVE_CONFIG_REAL="$("$FORK_PYTHON" -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$FORK_LIVE_CONFIG")"

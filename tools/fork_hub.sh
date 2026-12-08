@@ -4,7 +4,7 @@ set -euo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 : "${FORK_STATE:=$HOME/.hub-fork}"
-: "${FORK_CONFIG:=$HOME/.config/hub-fork}"
+: "${FORK_CONFIG:=$FORK_STATE/config}"   # inside the copy: nothing of it in the machine's ~/.config (its registry of hubs too)
 : "${FORK_WEB_PORT:=8801}"
 : "${FORK_FILES_PORT:=8802}"
 : "${FORK_PYTHON:=python3.12}"

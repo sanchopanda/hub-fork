@@ -1,78 +1,67 @@
-# Копия личного хаба (этап 1 форка)
+# Копия форка хаба для разработки
 
-Копия работает из репозитория `~/code/hub-fork` на импортированных данных личного хаба и изолирована от него и от внешнего мира.
+Слово владельца (08.12.2026): основной и личный хабы никак не пересекаются с форком; форк — только его разработка. Поэтому копия — **чистый хаб без импорта**: пустые задачи, сессии, расписания, направления. Импорт личного хаба (этап 1) сохранён в архиве и не используется. `tools/fork_copy.py` остаётся в репозитории, но копию им не собирают.
 
 ## Где лежат файлы копии
 
-- Состояние: `~/.hub-fork`
-- Настройки: `~/.config/hub-fork`
-- Имя экземпляра: `fork` (`~/.hub-fork/instance.json`, ветки исполнителей `task/@fork/...`)
-- Страница копии: `http://127.0.0.1:8801` (заголовок `Fork copy`)
-- Сервер файлов: `http://127.0.0.1:8802`
-- Вход Codex копии: `~/.hub-fork/codex-home/auth.json` — симлинк на `~/.codex/auth.json` (тот же файл, что у личного хаба и терминала)
+- Всё внутри `~/.hub-fork`: состояние, настройки (`~/.hub-fork/config/hub.json`), рабочие папки сессий (`~/.hub-fork/workspaces/<имя>`), папка центрального хаба (`~/.hub-fork/hub-home`).
+- Архив прежнего импортированного состояния — `~/.hub-fork/archive/imported-<дата>/`: его не удаляют. В нём же старые настройки (`settings-hub.json`, `config-dir-hub-fork`) и запись реестра хабов (`registry-entry-fork.json`).
+- Страница копии: `http://127.0.0.1:8801` (заголовок `Fork dev`), сервер файлов `http://127.0.0.1:8802`.
+- В реестр хабов машины (`~/.config/agents-hub/hubs`) копия не пишет: песочница не даёт, `hub-up` пишет «instance: not adopted» и работает дальше.
 
-## Защита личного хаба
+## Входы движков (ничего не копируется)
 
-1. Импорт (`tools/fork_copy.py`) только читает `~/.hub-personal` и `~/.config/hub-personal`.
-2. Все сессии получают новые `session_id` и засыпают (бодрствует только центральный хаб).
-3. Активные расписания остаются активными с меткой `dry_schedule: true`: часы копии засчитывают слоты «вхолостую» (`dry_runs`), не запуская команды, предпроверки и сессии.
-4. Процесс копии (`tools/fork_up.sh`) запускается только под `sandbox-exec`, который запрещает запись в `~/.hub-personal` и `~/.config/hub-personal`. Без `sandbox-exec` запуск запрещён.
-5. Не поднимаются части `telegram`, `tailnet`, `bus-relay`, `update`, `cloudflare`, расширения и модули. Из MCP по умолчанию оставлен только `framelink-figma`.
+- Codex: `~/.hub-fork/codex-home/auth.json` — симлинк на `~/.codex/auth.json` (`tools/fork_codex_link.py` создаёт его при запуске). Бинарь — `/opt/homebrew/bin/codex`, не обёртка `~/.local/bin/codex`.
+- Claude: папка `~/.claude-work` (`FORK_CLAUDE_CONFIG_DIR=$HOME/.claude-work`, слово владельца), токен пула и conduit не нужны.
+- agy: обычный вход `agy` (`~/.gemini`). OpenCode: обычные входы (`~/.local/share/opencode`, `~/.config/opencode`).
 
-## Импорт с нуля или пересборка снимка
+## Защита
 
-Перед повторным импортом остановите копию и удалите старые папки копии (если хотите сохранить вход Codex копии — сохраните `~/.hub-fork/codex-home` в сторону и верните после импорта):
+1. Копия запускается только через `tools/fork_up.sh`, под `sandbox-exec`. Профиль строит `tools/fork_guard.py`: **запись под домашней папкой запрещена**, кроме `~/.hub-fork`, временных папок и того, что нужно входам движков (`~/.claude-work`, `~/.claude.json`, `~/.codex/auth.json`, `~/.gemini`, папки OpenCode, кэши). Личный хаб закрыт всегда. Остальное открывается намеренно через `FORK_WRITE_ALLOW` (пути через двоеточие). Чтение не ограничено, сеть не режется.
+2. Копия помечена `copy` в состоянии: расписание идёт «вхолостую», ядро не начинает работу само — ни напоминаний об задачах, ни пробуждений, ни уборки рабочих папок (`daemon.COPY_SKIPS`). Работает только то, о чём просит владелец.
+3. Не поднимаются `telegram`, `tailnet`, `bus-relay`, `update`, `cloudflare`, расширения и модули; MCP нет; браузеров нет.
+4. Окружение вызывающей сессии не просачивается: `fork_up.sh` снимает `HUB_SESSION`, `HUB_TREE`, `HUB_OWNER_CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_OAUTH_TOKEN` и подобное.
+
+## Собрать чистую копию
+
+Копию сначала останавливают. Прежнее состояние целиком уходит в архив:
 
 ```bash
 cd ~/code/hub-fork
 tools/fork_hub.sh stop || true
-rm -rf ~/.hub-fork ~/.config/hub-fork ~/.config/agents-hub/hubs/fork.json
-python3.12 tools/fork_copy.py ~/.hub-personal ~/.config/hub-personal ~/.hub-fork ~/.config/hub-fork
+python3.12 tools/fork_new.py ~/.hub-fork ~/.hub-fork/config
 ```
 
-## Вход в Codex для копии
+Уже чистую копию команда не трогает (`--force` архивирует и её).
 
-Входить не нужно. `tools/fork_up.sh` сам делает `~/.hub-fork/codex-home/auth.json` симлинком на `~/.codex/auth.json` (`tools/fork_codex_link.py`), если файла там нет. Токен обновления Codex одноразовый, поэтому делится именно **файл**, а не копия токена: обновлённый ключ пишется в тот же файл, и копии не расходятся (так же устроен личный хаб).
+## Запуск
 
-Не используйте `~/.local/bin/codex` для копии: это обёртка, она жёстко ставит `CODEX_HOME=~/.codex`. `fork_up.sh` берёт настоящий бинарь (`/opt/homebrew/bin/codex`) и отказывается от обёртки. Вход в `~/.codex` — как обычно, `codex login` в терминале.
-
-## Запуск копии
+Запуск — фоновой задачей сессии (`run_in_background`, `timeout 7200000`) или в терминале:
 
 ```bash
 cd ~/code/hub-fork
-mkdir -p ~/.hub-fork/logs
-nohup tools/fork_up.sh > ~/.hub-fork/logs/hub-up.log 2>&1 &
-```
-
-Проверка готовности страницы:
-
-```bash
+FORK_CLAUDE_CONFIG_DIR=$HOME/.claude-work tools/fork_up.sh > ~/.hub-fork/logs/hub-up.log 2>&1
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8801/
 ```
 
-## Команды CLI копии
+Если Mac с закрытой крышкой (`DarkWake`), ядро откладывает запуск сессий; для разработки на таком Mac копию запускают с шимом пробы `ioreg` вне репозитория (`PYTHONPATH` на папку с `sitecustomize.py`, который подменяет ответ `ioreg`).
 
-Используйте обёртку `tools/fork_hub.sh` вместо глобального `hub`:
+## Команды CLI копии
 
 ```bash
 tools/fork_hub.sh status
-tools/fork_hub.sh schedule list
-tools/fork_hub.sh schedule run <id>
-```
-
-Если расписание ссылается на папку личного хаба, `schedule run` откажет с кодом `2` и покажет найденные пути (флаг `--anyway` снимает программную проверку, но `sandbox-exec` всё равно не даст записать в папки личного хаба).
-
-## Остановка копии
-
-```bash
-cd ~/code/hub-fork
+tools/fork_hub.sh session new dev-agy
+tools/fork_hub.sh session model dev-agy agy/gemini-4-neon --effort low
+tools/fork_hub.sh send dev-agy "Скажи, в какой ты папке."
+tools/fork_hub.sh limits
 tools/fork_hub.sh stop
 ```
 
-## Полное удаление копии
+## Удаление копии
+
+Архив с прежним состоянием удаляет только владелец:
 
 ```bash
-cd ~/code/hub-fork
 tools/fork_hub.sh stop || true
-rm -rf ~/.hub-fork ~/.config/hub-fork ~/.config/agents-hub/hubs/fork.json
+# ~/.hub-fork целиком, вместе с archive/ — только по слову владельца
 ```

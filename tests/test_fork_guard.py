@@ -15,7 +15,7 @@ SANDBOX = shutil.which("sandbox-exec")
 
 class Profile(unittest.TestCase):
     def test_the_denial_comes_first_the_allowances_after_it_and_the_personal_hub_last(self):
-        text = fork_guard.profile("/h", "/h/.hub-fork", "/h/.config/hub-fork", "/h/.hub-personal", "/h/.config/hub-personal")
+        text = fork_guard.profile("/h", "/h/.hub-fork", "/h/.hub-fork/config", "/h/.hub-personal", "/h/.config/hub-personal")
         lines = text.splitlines()
         deny = lines.index('(deny file-write* (subpath "/h"))')
         allows = [i for i, x in enumerate(lines) if x.startswith("(allow file-write*")]
@@ -23,11 +23,13 @@ class Profile(unittest.TestCase):
         self.assertTrue(lines[-1].startswith("(deny file-write*") and "/h/.hub-personal" in lines[-1]
                         and "/h/.config/hub-personal" in lines[-1])
         self.assertIn('"/h/.hub-fork"', text)
-        for engine in (".claude", ".codex", ".gemini", ".opencode"):
+        for engine in (".claude-work", ".codex/auth.json", ".gemini", ".opencode"):
             self.assertIn(f'"/h/{engine}"', text)
+        self.assertNotIn('"/h/.codex"', text)      # only the sign-in file of codex, not its folder
+        self.assertNotIn('"/h/.config"', text)     # nor the settings folder with the machine's hub registry
 
     def test_nothing_of_the_owners_own_is_in_the_allowances(self):
-        text = fork_guard.profile("/h", "/h/.hub-fork", "/h/.config/hub-fork", "/h/.hub-personal", "/h/.config/hub-personal")
+        text = fork_guard.profile("/h", "/h/.hub-fork", "/h/.hub-fork/config", "/h/.hub-personal", "/h/.config/hub-personal")
         for owned in ("Documents", "Desktop", "code", "Downloads"):
             self.assertNotIn(f'/h/{owned}"', text)
 
@@ -46,10 +48,11 @@ class Real(unittest.TestCase):
     def setUp(self):
         self.home = os.path.realpath(tempfile.mkdtemp(prefix="guard-home-"))
         self.addCleanup(platforms.current.rmtree, self.home)
-        for sub in (".hub-fork", ".config/hub-fork", ".hub-personal", ".config/hub-personal", ".claude", "Storage", "code/repo"):
+        for sub in (".hub-fork", ".hub-fork/config", ".hub-personal", ".config/hub-personal", ".claude-work", ".codex", ".gemini",
+                    ".config/agents-hub/hubs", "Storage", "code/repo"):
             os.makedirs(os.path.join(self.home, sub))
         self.profile = fork_guard.profile(self.home, os.path.join(self.home, ".hub-fork"),
-                                          os.path.join(self.home, ".config", "hub-fork"),
+                                          os.path.join(self.home, ".hub-fork", "config"),
                                           os.path.join(self.home, ".hub-personal"),
                                           os.path.join(self.home, ".config", "hub-personal"), temp=())
 
@@ -60,11 +63,11 @@ class Real(unittest.TestCase):
         return done.returncode == 0 and os.path.exists(path)
 
     def test_the_copys_own_folders_and_the_engines_are_writable(self):
-        for rel in (".hub-fork/x", ".config/hub-fork/x", ".claude/x"):
+        for rel in (".hub-fork/x", ".hub-fork/config/x", ".claude-work/x", ".codex/auth.json", ".gemini/x"):
             self.assertTrue(self.touch(rel), rel)
 
     def test_the_owners_files_and_repositories_are_not(self):
-        for rel in ("Storage/x.md", "code/repo/x", "top-level-file"):
+        for rel in ("Storage/x.md", "code/repo/x", "top-level-file", ".config/agents-hub/hubs/fork.json", ".codex/other"):
             self.assertFalse(self.touch(rel), rel)
 
     def test_the_personal_hub_is_not(self):

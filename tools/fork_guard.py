@@ -12,9 +12,12 @@ to the copy: add it to FORK_WRITE_ALLOW (colon-separated) to open it on purpose.
 import os
 import sys
 
-# under the home folder, what the copy and its engines write (claude, codex, agy, opencode and the tools they start)
-HOME_ALLOW = (".claude", ".claude-work", ".claude.json", ".claude.json.lock", ".codex", ".gemini", ".opencode", ".cache", ".npm",
-              ".config", ".local", ".zsh_sessions", ".zsh_history", ".gitconfig.lock", "Library")
+# under the home folder, the only things the copy writes (owner's word 08.12: nothing outside the copy but what the engines'
+# own sign-ins need): claude's folder and files, codex's sign-in file (the copy's codex-home/auth.json links to it), agy's
+# and opencode's own folders, caches, the shell's session files
+HOME_ALLOW = (".claude-work", ".claude.json", ".claude.json.lock", ".codex/auth.json", ".codex/auth.json.lock", ".gemini",
+              ".opencode", ".config/opencode", ".local/share/opencode", ".local/state/opencode", ".cache", ".npm",
+              "Library/Caches", "Library/Logs", ".zsh_sessions", ".zsh_history")
 TEMP = ("/tmp", "/private/tmp", "/var/folders", "/private/var/folders", "/dev")
 
 
