@@ -6,6 +6,7 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-08 — `hosts/opencode.py`: sessions on `opencode/<provider>/<model>` run on a native OpenCode host over one shared `opencode serve` (started with the first session, stopped after 30 idle minutes, random password per start): the session's folder at creation, the model in every message, the event stream as the core's facts, `abort` for interrupt, one error line without secrets. Built when `opencode` is installed (`HUB_OPENCODE_BIN`, PATH or `~/.opencode/bin/opencode`).
 - 2026-12-08 — `hosts/agy.py`: sessions on `agy/<model>` run on a native Antigravity host — one `agy -p=` stream-json process per session, its events straight into the core's facts, the conversation continued by `--conversation` when the model changes, one error line for sign-in, quota or a crash. The router is built when `agy` is installed (`HUB_AGY_BIN` or PATH or `~/.local/bin/agy`).
 - 2026-12-08 — `hub engines [--json]` and `GET /api/engines`: the models each engine lists (claude, Codex's model/list, `agy models`, `opencode models`), cached five minutes; an engine that does not answer says why. `/api/session/model` takes `effort` too.
 - 2026-12-08 — `tests/test_engine_branches.py`: a ratchet on branches by an engine's name in `core/` (62 now; the number may only fall); the model path goes through `core/engines.py`.

@@ -3378,6 +3378,9 @@ def native_hosts(state_dir):
     if enginecatalog.binary("agy"):
         from hosts.agy import AgyHost
         found["agy"] = AgyHost(state_dir)
+    if enginecatalog.binary("opencode"):
+        from hosts.opencode import OpencodeHost
+        found["opencode"] = OpencodeHost(state_dir)
     return found
 
 
