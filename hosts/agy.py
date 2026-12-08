@@ -1,0 +1,360 @@
+"""Antigravity host (the fork's third engine): a session host on `agy` — one long process per session speaking stream-json
+both ways (`agy -p= --input-format stream-json --output-format stream-json`). A session whose model is `agy/<model>` goes
+here (hosts/router.py). Nothing is translated into Claude Code's format: the engine's own events become the core's facts.
+
+What agy says (agy 1.5.x, live probes; the lines of a turn):
+- {"event": "init", "conversation_id", "init": {"model", "cwd", "tools": […]}} — once per process;
+- {"event": "step_update", "step_update": {"step_index", "state": ACTIVE|DONE|ERROR, "step_type": user_input|agent_response|
+  tool|checkpoint, "text_delta", "tool_info": {"name", "parameters", "output", "error"}, "usage"}};
+- {"event": "result", "result": {"status": SUCCESS|ERROR|…, "response", "error", "duration_seconds", "usage" (cumulative)}}.
+What the host says to the core: session.started and session.info at the launch; turn.started (the hook's fact, by the text
+the owner sent) at the user_input step; session.said for every finished agent_response step; turn.tool / turn.tool_result
+for tool steps; turn.stopped and turn.result at the result. An error — of the engine, of its sign-in, of its quota, or the
+process gone — is one line in turn.result with is_error, once: the process is not raised again by the host.
+
+The conversation continues across processes by `--conversation <id>`: a change of model between turns (the model id with
+its level is the launch's --model) closes the process cleanly and starts the next one on the same conversation. The hub's
+instructions go in front of the first message of a new conversation. The ceiling of live processes is `agy.max_sessions` in
+hub.json (default 5). Not here yet (later stages): bans by a pre-tool hook, MCP servers, quota groups, hand-over from
+another engine.
+"""
+import collections
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+
+import platforms
+from core import enginecatalog, engines, journal, perms
+from hosts import native
+from hosts.common import existing_cwd
+from hosts.streamjson import OOM_SESSION, RELEASED, StreamHost, StreamProcess, _close
+
+READY = "agy.ready"      # the launch's own mark in the queue: the process is up (the host says session.started)
+GONE = "agy.gone"        # the reader's mark after the process's last line: the exit code and the stderr tail
+MAX_SESSIONS = 5
+STDERR_KEEP = 20
+NOTE = ("You work in Antigravity (agy) under the hub. The hub's commands (`hub send`, `hub task note`, `hub waiting`…) are in "
+        "the shell; how to use them — the hub-base:hub skill. You do not have Claude Code's tools (AskUserQuestion, "
+        "TaskStop, run_in_background) — read the rules about them as about your own counterparts; a question to the "
+        "owner is the last thing of your answer.")
+MODES = {"bypassPermissions": ["--dangerously-skip-permissions"], "plan": ["--mode", "plan"],
+         "acceptEdits": ["--mode", "accept-edits"], "default": ["--mode", "accept-edits"], "auto": ["--mode", "auto"]}
+AUTH = re.compile(r"authentication (failed|required)|please sign in|not (signed|logged) in|log in", re.I)
+QUOTA = re.compile(r"resource_exhausted|\b429\b|quota|rate.?limit|too many requests|spend.?cap|credits?\b.{0,40}?"
+                   r"(exhaust|insufficient|depleted)", re.I)
+RESETS = re.compile(r"resets? in ([0-9hms ]+)", re.I)
+
+
+def problem(text, status=""):
+    """One line for the feed: what happened, why, what to do (the engine's own words go through native.one_line)."""
+    if AUTH.search(text):
+        return "Antigravity: not signed in — run `agy` in a terminal and sign in, then send the message again"
+    if QUOTA.search(text):
+        when = RESETS.search(text)
+        return "Antigravity: quota is used up" + (f", resets in {when.group(1).strip()}" if when else "") + \
+            " — pick another model or wait"
+    return "Antigravity: " + (native.one_line(text) or status.lower() or "the turn failed without a text")
+
+
+class AgyProcess(StreamProcess):
+    def __init__(self, popen, session_id, model, effort, mode):
+        super().__init__(popen)
+        self.session_id = session_id
+        self.model, self.effort, self.mode = model, effort, mode   # the choice the process runs: model, level
+        self.conv = None            # the agy conversation id (init names it)
+        self.fresh = True           # no conversation yet: the hub's instructions go with the first message
+        self.instr = ""             # the instructions text for a new conversation
+        self.texts = collections.deque()   # what was written to agy, waiting for its user_input step (the turn's start)
+        self.backlog = []           # input while a turn runs: agy takes a turn per line, not an insertion
+        self.open = False           # a turn is running (written, no result yet)
+        self.said = {}              # step index -> text chunks of a running agent_response step
+        self.tools = {}             # step index -> the tool call id handed to the core
+        self.final = []             # the texts said in this turn: the turn's answer when the result carries none
+        self.err = collections.deque(maxlen=STDERR_KEEP)
+        self.started = 0.0          # when the turn began (the clock of the host)
+        self.cum = {}               # the usage agy reported last (cumulative per process)
+        self.interrupted = False
+        self.log = None             # the session's stderr log of the process
+
+
+class AgyHost(StreamHost):
+    kind = "stream"   # for the core — like stream-json: the same actions
+    compact_limit = None
+    liaison_settings = None   # the bus liaison is Claude's alone (hosts/router.py sends it to the default host)
+
+    def __init__(self, state_dir, agy=None, env=None, max_sessions=None):
+        super().__init__(state_dir, env=env)
+        self._fresh = True   # we assemble the instructions ourselves, `claude --help` is not needed
+        self._agy = agy      # a command given (tests); None — enginecatalog.binary at every launch
+        self.max_sessions = max_sessions
+
+    # --- launch -----------------------------------------------------------------------------------------------------
+    def agy(self):
+        found = self._agy or enginecatalog.binary("agy")
+        if not found:
+            raise RuntimeError("Antigravity: agy is not installed — install it and sign in with `agy` in a terminal")
+        return [found] if isinstance(found, str) else list(found)
+
+    def limit(self):
+        cfg = (self.hub_config() or {}).get("agy") if callable(getattr(self, "hub_config", None)) else None
+        own = cfg.get("max_sessions") if isinstance(cfg, dict) else None
+        return own if isinstance(own, int) and not isinstance(own, bool) and own > 0 else self.max_sessions or MAX_SESSIONS
+
+    def argv(self, proc, resume_conv, log=None):
+        cmd = self.agy() + ["-p=", "--input-format", "stream-json", "--output-format", "stream-json"]
+        if resume_conv:
+            cmd += ["--conversation", resume_conv]
+        model = engines.agy_id(*proc.model) if isinstance(proc.model, tuple) else ""
+        if model:
+            cmd += ["--model", model]
+        return cmd + MODES.get(proc.mode or "bypassPermissions", MODES["bypassPermissions"])
+
+    def spawn(self, name, session_id, resume=False, cwd=None, mode=None, tools=(), project="all", kind="work",
+              profile=None, about=None, agents=(), effort=None, model=None, executor_of=None, lang=None,
+              minihub=False, uncommitted=None, bus=None, ui_lang=None, liaison=False, spec=None, spec_boss=False, **_):
+        if self.alive(name):
+            return "already running"
+        if name in self.procs:
+            _close(self.procs.pop(name))
+        live = [n for n in self.procs if self.alive(n)]
+        if len(live) >= self.limit():
+            raise RuntimeError(f"Antigravity: {len(live)} agy processes already run (agy.max_sessions in hub.json is "
+                               f"{self.limit()}) — one of those sessions must finish first")
+        self.end_orphans(name)
+        cwd = existing_cwd(cwd)
+        agent_file = self.agent_file(profile, name, about, ui_lang) if profile else None
+        env = native.environment(self, name, agent_file, {"cwd": cwd, "kind": kind, "model": model, "account": None,
+                                                           "agent": profile, "resume": bool(resume)})
+        choice = engines.parse(model)
+        level = effort if effort in engines.caps("agy").efforts else choice.effort
+        conv = native.Remember(self.state_dir, name, "agy-conversations.json")
+        known = conv.get(session_id) if resume else None
+        text = native.instructions(self, name, session_id, agent_file, NOTE, executor_of=executor_of, agents=agents,
+                                   cwd=cwd, lang=lang, minihub=minihub, uncommitted=uncommitted, bus=bus,
+                                   liaison=liaison, spec=spec, spec_boss=spec_boss)
+        proc = AgyProcess(None, session_id, (choice.model, level), level, mode)
+        cmd = self.argv(proc, known)
+        popen = subprocess.Popen(platforms.current.below_hub(cmd), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1, cwd=cwd, env=env,
+                                 umask=perms.user_umask(), **platforms.current.background())
+        proc.log = os.path.join(self.logs, f"{name}.stderr.log")
+        platforms.current.oom_first(popen.pid, OOM_SESSION)
+        proc.popen = popen
+        proc.conv, proc.fresh, proc.instr = known, not known, text
+        self.procs[name] = proc
+        self.note_prompt(name)
+        proc.tree = platforms.current.session_tree(popen)
+        import threading
+        threading.Thread(target=self.reader(name, popen), daemon=True).start()
+        threading.Thread(target=self._read_err, args=(proc,), daemon=True).start()
+        self._put(name, {"type": READY, "resume": bool(known), "cwd": cwd, "model": cmd[cmd.index("--model") + 1]
+                         if "--model" in cmd else "", "pid": popen.pid})
+        return "spawned"
+
+    # --- output -----------------------------------------------------------------------------------------------------
+    def _put(self, name, msg):
+        with self.lock:
+            self.inbox.put((name, msg, self.clock()))
+
+    def _read_err(self, proc):
+        """agy's stderr: the last lines for an error's words, all of it into the session's log file."""
+        try:
+            with open(proc.log, "a", encoding="utf-8") as log:
+                for line in proc.popen.stderr:
+                    proc.err.append(line.rstrip()[:300])
+                    log.write(line)
+                    log.flush()
+        except (ValueError, OSError):
+            pass
+        finally:
+            try:
+                proc.popen.stderr.close()
+            except (ValueError, OSError):
+                pass
+
+    def reader(self, name, popen):
+        def read():
+            try:
+                for line in popen.stdout:
+                    try:
+                        msg = json.loads(line)
+                    except ValueError:
+                        continue
+                    if isinstance(msg, dict):
+                        self._put(name, msg)
+            except (ValueError, OSError):
+                pass   # released: its channels are closed
+            code = popen.wait()
+            self._put(name, {"type": GONE, "popen": popen, "code": code})
+        return read
+
+    def _line(self, name, msg):
+        if msg.get("type") == RELEASED:
+            return super()._line(name, msg)
+        proc = self.procs.get(name)
+        if proc is None:
+            return []
+        if msg.get("type") == READY:
+            return [("session.started", name, {"session_id": proc.session_id,
+                                              "source": "resume" if msg.get("resume") else "startup"}),
+                    ("session.info", name, {"host": "agy", "model": msg.get("model") or None, "mode": proc.mode or
+                                            "bypassPermissions", "cwd": msg.get("cwd"), "effort": proc.effort or None,
+                                            "version": None, "mcp": [], "plugins": [], "builtins": [], "backbone": []})]
+        if msg.get("type") == GONE:
+            return self._gone(name, proc, msg) if proc.popen is msg.get("popen") else []
+        kind = msg.get("event")
+        body = msg.get(kind) if isinstance(kind, str) and isinstance(msg.get(kind), dict) else msg
+        conv = msg.get("conversation_id") or body.get("conversation_id")
+        if conv and conv != proc.conv:
+            proc.conv = conv
+            native.Remember(self.state_dir, name, "agy-conversations.json").put(proc.session_id, proc.conv)
+        if kind == "step_update":
+            return self._step(name, proc, body)
+        if kind == "result":
+            return self._result(name, proc, body)
+        return []
+
+    def _step(self, name, proc, ev):
+        idx, state, stype = ev.get("step_index", 0), ev.get("state"), ev.get("step_type")
+        facts = []
+        if stype == "user_input" and state == "DONE" and proc.texts:
+            from hooks.hub_hook import translate   # not at import: the hosts package imports without hooks/
+            kind, data = translate({"hook_event_name": "UserPromptSubmit", "prompt": proc.texts.popleft()})
+            facts.append((kind, name, data))
+        elif stype == "agent_response":
+            if ev.get("text_delta"):
+                proc.said.setdefault(idx, []).append(str(ev["text_delta"]))
+            if state == "DONE":
+                text = "".join(proc.said.pop(idx, [])).strip()
+                if text:
+                    proc.final.append(text)
+                    facts.append(("session.said", name, {"text": text[:journal.TEXT_MAX]}))
+        elif stype == "tool":
+            info = ev.get("tool_info") if isinstance(ev.get("tool_info"), dict) else {}
+            if idx not in proc.tools:
+                proc.tools[idx] = f"agy-{proc.conv or 'c'}-{idx}"
+                params = info.get("parameters")
+                facts.append(("turn.tool", name, {"id": proc.tools[idx], "name": str(info.get("name") or ev.get("tool_name")
+                                                                                     or "tool"),
+                                                  "input": params if isinstance(params, dict) else {"value": params}}))
+            if state in ("DONE", "ERROR") and not proc.tools.get(("done", idx)):
+                proc.tools[("done", idx)] = True
+                err = info.get("error")
+                out = (err.get("message") if isinstance(err, dict) else err) if err else info.get("output")
+                facts.append(("turn.tool_result", name, {"id": proc.tools[idx], "error": bool(err) or state == "ERROR",
+                                                          "text": native.one_line(out if isinstance(out, str) else json.dumps(out), 1500)
+                                                          if out is not None else ""}))
+        if ev.get("usage"):
+            proc.last_usage = ev["usage"]
+        return facts
+
+    def _result(self, name, proc, ev):
+        status = str(ev.get("status") or "").upper()
+        ok = status in ("SUCCESS", "") and not ev.get("error")
+        response = ev.get("response") if isinstance(ev.get("response"), str) else ""
+        error = ev.get("error")
+        error = error.get("message") if isinstance(error, dict) else (error if isinstance(error, str) else "")
+        usage = ev.get("usage") if isinstance(ev.get("usage"), dict) else {}
+        used = {k: max(0, int(usage.get(k) or 0) - int(proc.cum.get(k) or 0)) for k in ("input_tokens", "output_tokens")}
+        proc.cum = usage
+        text = response.strip() or "\n\n".join(proc.final) if ok else problem(error + " " + " ".join(proc.err), status)
+        facts = [("turn.stopped", name, {}),
+                 ("turn.result", name, {"text": text[:journal.TEXT_MAX], "subtype": "success" if ok else "error_during_execution",
+                                        "is_error": not ok,
+                                        "duration_ms": int(float(ev.get("duration_seconds") or 0) * 1000), "turns": 1,
+                                        "cost_usd": None, "tokens_in": used["input_tokens"],
+                                        "tokens_out": used["output_tokens"],
+                                        **({"context": usage["input_tokens"]} if usage.get("input_tokens") else {})})]
+        self._turn_over(proc)
+        return facts
+
+    def _turn_over(self, proc):
+        proc.open, proc.said, proc.final = False, {}, []
+        proc.tools = {}
+        self._flush(proc)
+
+    def _gone(self, name, proc, msg):
+        """The process is gone: an open turn ends with one error line (the engine's own words, the exit code); the host
+        does not raise it again — the core does, at the next message, with the conversation."""
+        if not proc.open:
+            return []
+        why = " ".join(proc.err) or f"the process exited with code {msg.get('code')}"
+        text = "Antigravity: interrupted" if proc.interrupted else problem(why, f"exit {msg.get('code')}")
+        self._turn_over(proc)
+        return [("turn.stopped", name, {}),
+                ("turn.result", name, {"text": text, "subtype": "error_during_execution", "is_error": True,
+                                       "duration_ms": int((self.clock() - proc.started) * 1000), "turns": 1, "cost_usd": None,
+                                       "tokens_in": 0, "tokens_out": 0})]
+
+    # --- input ------------------------------------------------------------------------------------------------------
+    def type(self, name, text, message=None, attachments=(), **_):
+        proc = self.procs.get(name)
+        if not self.alive(name):
+            raise RuntimeError("no process")
+        if message and message in proc.sent:
+            return "already sent"
+        text = self.mod_input(name, text, message)
+        if message:
+            proc.sent.add(message)
+        proc.backlog.append(text)
+        self._flush(proc)
+        return "sent"
+
+    def _flush(self, proc):
+        """One turn at a time: agy takes a turn per line. What came during a turn waits for its result."""
+        while proc.backlog and not proc.open and proc.popen.poll() is None:
+            text = proc.backlog.pop(0)
+            proc.texts.append(text)
+            sent = text
+            if proc.fresh and proc.instr:   # the first message of a new conversation carries the hub's instructions
+                sent = f"<hub-instructions>\n{proc.instr}\n</hub-instructions>\n\n{text}"
+            proc.fresh = False
+            proc.open, proc.started, proc.final = True, self.clock(), []
+            proc.write({"event": "user", "message": {"content": sent}})
+
+    def respond(self, name, request_id, response, **_):
+        raise RuntimeError("no such request")   # agy asks nothing through the host yet
+
+    def interrupt(self, name, **_):
+        """agy has no interrupt message: SIGINT ends the process (its turn ends with an error "interrupted"); the next
+        message of the session raises it again on the same conversation."""
+        proc = self.procs.get(name)
+        if not self.alive(name):
+            raise RuntimeError("no process")
+        if proc.open:
+            proc.interrupted = True
+            try:
+                proc.popen.send_signal(signal.SIGINT)
+            except OSError:
+                pass
+        return "interrupted"
+
+    def compact(self, name, text=None, **_):
+        raise RuntimeError("agy has no compaction the hub can ask for")
+
+    def recap(self, name, **_):
+        raise RuntimeError("agy has no recap the hub can ask for")
+
+    def mcp_status(self, name, **_):
+        return None
+
+    def mcp_reconnect(self, name, server, **_):
+        return None
+
+    def mcp_login(self, name, server, attempt, **_):
+        return None
+
+    def mcp_callback(self, name, server, attempt, url, **_):
+        return None
+
+    def mcp_login_poll(self, name, server, attempt, **_):
+        return None
+
+    def resumable(self, name, sess):
+        return bool(native.Remember(self.state_dir, name, "agy-conversations.json").get(sess.get("session_id")))
+
+

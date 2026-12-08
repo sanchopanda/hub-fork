@@ -872,8 +872,9 @@ class MuxHost(EngineRouter):
     move: each has its own)."""
     codex_models = True
 
-    def __init__(self, stream, codex):
-        super().__init__({"stream": stream, "codex": codex}, "stream", alias={"claude": "stream"})
+    def __init__(self, stream, codex, **more):
+        """more: the hosts of other engines by provider name (agy=…, opencode=…): the same router, more hosts."""
+        super().__init__({"stream": stream, "codex": codex, **more}, "stream", alias={"claude": "stream"})
 
     @property
     def stream(self):

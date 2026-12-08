@@ -164,14 +164,14 @@
 - События `agy` разбираются в факты ядра прямо в хосте, без перевода в формат Claude Code. Формат (проверен пробами расширения, agy 1.5.x): `init`; `step_update` (`step_index`, `state` ACTIVE|DONE|ERROR, `step_type` user_input|agent_response|tool|checkpoint, `text_delta`, `tool_info{name, parameters, output, error}`, `usage`); `result` (`status`, `response`, `error`, `usage` накопительный). Факты: `session.started`, `turn.started` (метка `[hub:mN]` из первого `user_input`), `session.said`, `turn.tool`, `turn.tool_result`, `turn.stopped`, `turn.result`.
 - Смена модели между ходами: процесс закрывается чистым концом stdin и стартует заново с `--conversation <id>` и новым `--model` — разговор продолжается (проверено расширением на agy 1.5.18; проверить на установленной версии).
 - Ошибки — одна понятная строка в `turn.result` (`is_error`): нет бинаря, нет входа, квота (`resets in …`), обрыв процесса; `hubd` не перезапускает процесс по кругу (один отказ на ход).
-- Потолок одновременных процессов (`agy.max_sessions` в `hub.json`, по умолчанию 5), очистка дочерних процессов группой, без `agunlocker` (проверка нужен ли — на копии, шаг 6).
+- Потолок одновременных процессов (`agy.max_sessions` в `hub.json`, по умолчанию 5), очистка дочерних процессов группой, без `agunlocker` (проверка нужен ли — на копии, шаг 6). **Решение исполнителя (08.12):** сверх потолка запуск отказывает понятной строкой (`host.error`), а не ждёт: ожидание внутри `spawn` держало бы такт `hubd`. Откат — очередь отложенных действий `hubd` (`delayed`), если владельцу понадобится ожидание.
 - Вне этапа: запреты `PreToolUse`, MCP-мост, группы квоты — этапы 3–4 и решение по `native-unrestricted-mode.md`.
 
 - [ ] **Step 1: Падающие тесты** (подставной `agy`: скрипт, который читает stdin и печатает события из `fixtures/agy_stream.jsonl`):
   - `test_turn_facts`: ход → `session.started`, `turn.started`, `session.said`, `turn.tool`/`turn.tool_result`, `turn.stopped`, `turn.result` в этом порядке;
   - `test_model_change_between_turns_resumes_conversation`: второй запуск с `--conversation` и новой `--model`;
   - `test_error_is_one_line_and_no_restart_loop`: нет входа, квота, бинаря нет — один `turn.result` с `is_error`, нет повторного запуска;
-  - `test_max_sessions_ceiling`: шестой процесс ждёт, а не падает;
+  - `test_the_ceiling_of_live_processes`: шестой процесс отказывает с понятной строкой, после освобождения запускается;
   - `test_children_are_cleaned_on_release`.
 - [ ] **Step 2: Снять проба-фикстуру** — короткий реальный ход `agy` в пустой временной папке (одна фраза, без записи файлов), событий сохранить в `fixtures/`, содержимое проверить на секреты.
 - [ ] **Step 3: Реализовать хост.**

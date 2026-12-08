@@ -3370,6 +3370,17 @@ def claude_present(cmd):
     return any(os.path.isfile(p) and os.access(p, os.X_OK) for p in tries)
 
 
+def native_hosts(state_dir):
+    """The hosts of the native engines this machine has (fork stage 2): {provider: host}. An engine whose program is not
+    installed has no host: a session on its model is refused by name (hosts/router.EngineMissing)."""
+    from core import enginecatalog
+    found = {}
+    if enginecatalog.binary("agy"):
+        from hosts.agy import AgyHost
+        found["agy"] = AgyHost(state_dir)
+    return found
+
+
 def make_host(state_dir):
     """The session host per the HUB_HOST setting: stream (default, any OS) or tmux (Mac/Linux). Codex (experimental):
     hub.json "host": "codex" — the whole hub on Codex CLI, claude is not needed (above HUB_HOST); HUB_CODEX=1 — sessions
@@ -3389,10 +3400,14 @@ def make_host(state_dir):
     else:
         from hosts.streamjson import StreamHost
         host = StreamHost(state_dir, claude=claude_command())
+        host.claude_from = claude_command
+        native = native_hosts(state_dir)   # agy, opencode: the engines installed on this machine (hosts/router.py)
         if os.environ.get("HUB_CODEX") == "1":
             from hosts.codex import CodexHost, MuxHost
-            host.claude_from = claude_command
-            return MuxHost(host, CodexHost(state_dir))   # codex_bin at every use: installed later — found
+            return MuxHost(host, CodexHost(state_dir), **native)   # codex_bin at every use: installed later — found
+        if native:
+            from hosts.router import EngineRouter
+            return EngineRouter({"stream": host, **native}, "stream", alias={"claude": "stream"})
     host.claude_from = claude_command   # the core takes the program anew while it is missing (Hub.claude_program)
     return host
 

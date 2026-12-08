@@ -73,33 +73,47 @@ def parse_opencode(text):
             if "/" in line.strip() and " " not in line.strip()]
 
 
+def _claude(state_dir, run):
+    return [{"id": m, "label": label, "efforts": list(engines.caps("claude").efforts)} for m, label in CLAUDE], None
+
+
+def _codex(state_dir, run):
+    from core import codexcli
+    listed, _ = codexcli.models(state_dir)
+    if not listed:
+        try:
+            listed = codexcli.fetch_models(state_dir)
+        except Exception as e:   # noqa: BLE001 — a failed source is an answer, not a crash of the page
+            return None, f"Codex did not list its models: {type(e).__name__}"
+    return [{"id": m["id"], "label": m.get("title") or m["id"], "efforts": m.get("efforts") or []} for m in listed], None
+
+
+def _listing(provider, parse):
+    """The source of an engine that lists its models by a command of its own (`<engine> models`)."""
+    def source(state_dir, run):
+        exe = binary(provider)
+        if not exe:
+            return None, f"{provider} is not installed"
+        try:
+            code, out = run([exe, "models"])
+        except subprocess.TimeoutExpired:
+            return None, f"{provider} did not list its models in {TIMEOUT} s"
+        except OSError as e:
+            return None, f"{provider} could not be started: {type(e).__name__}"
+        if code != 0:
+            return None, f"{provider} models exited with {code}"
+        models = parse(out)
+        return (models, None) if models else (None, f"{provider} listed no models (is it signed in?)")
+    return source
+
+
+SOURCES = {"claude": _claude, "codex": _codex, "agy": _listing("agy", parse_agy),
+           "opencode": _listing("opencode", parse_opencode)}   # where each engine's models come from
+
+
 def _from_engine(provider, state_dir, run):
     """The live list of an engine: (models, error)."""
-    if provider == "claude":
-        return [{"id": m, "label": label, "efforts": list(engines.caps("claude").efforts)} for m, label in CLAUDE], None
-    if provider == "codex":
-        from core import codexcli
-        listed, _ = codexcli.models(state_dir)
-        if not listed:
-            try:
-                listed = codexcli.fetch_models(state_dir)
-            except Exception as e:   # noqa: BLE001 — a failed source is an answer, not a crash of the page
-                return None, f"Codex did not list its models: {type(e).__name__}"
-        return [{"id": m["id"], "label": m.get("title") or m["id"], "efforts": m.get("efforts") or []}
-                for m in listed], None
-    exe = binary(provider)
-    if not exe:
-        return None, f"{provider} is not installed"
-    try:
-        code, out = run([exe, "models"])
-    except subprocess.TimeoutExpired:
-        return None, f"{provider} did not list its models in {TIMEOUT} s"
-    except OSError as e:
-        return None, f"{provider} could not be started: {type(e).__name__}"
-    if code != 0:
-        return None, f"{provider} models exited with {code}"
-    models = parse_agy(out) if provider == "agy" else parse_opencode(out)
-    return (models, None) if models else (None, f"{provider} listed no models (is it signed in?)")
+    return SOURCES[provider](state_dir, run)
 
 
 def _path(state_dir, provider):
