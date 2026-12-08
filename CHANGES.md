@@ -6,6 +6,7 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-08 — `core/limitsboard.py`: one board of the limits of the four engines for showing (`st["provider_limits"]`): Claude Code's and Codex's own limit events and, for Antigravity, a `limits.read` fact. Accounts, the executors' economy and the budget do not read it.
 - 2026-12-08 — `platforms.current.interrupt_process`: interrupting an engine that has no interrupt message of its own (agy) goes through the platform adapter.
 - 2026-12-08 — the model window: in a session's model menu, "Provider, model and level…" opens a window with four providers (Claude, Codex, Antigravity, OpenCode), the provider's own models and only the levels it has; Apply sets the model and the level in one step. Models for the window come from `GET /api/engines`.
 - 2026-12-08 — `hosts/opencode.py`: sessions on `opencode/<provider>/<model>` run on a native OpenCode host over one shared `opencode serve` (started with the first session, stopped after 30 idle minutes, random password per start): the session's folder at creation, the model in every message, the event stream as the core's facts, `abort` for interrupt, one error line without secrets. Built when `opencode` is installed (`HUB_OPENCODE_BIN`, PATH or `~/.opencode/bin/opencode`).

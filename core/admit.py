@@ -26,7 +26,7 @@ INTERNAL = ("core", "host", "observer", "registry")   # srcs written by hubd its
 # would forge what a session did. The list follows the code: a type that at least one writer puts in the mailbox is not
 # included (a census test in tests/test_admit.py)
 CORE_ONLY = frozenset({
-    "account.exhausted", "account.no_token", "account.token", "account.unblocked", "agents.system", "ask.expired", "budget.mode", "catalog.loaded", "config.changed_outside", "config.seen", "codex.auth_lost", "codex.host", "codex.limit_reset", "dialog.closed",
+    "account.exhausted", "account.no_token", "account.token", "account.unblocked", "agents.system", "ask.expired", "budget.mode", "catalog.loaded", "config.changed_outside", "config.seen", "codex.auth_lost", "codex.host", "codex.limit_reset", "limits.read", "dialog.closed",
     "dialog.opened", "executor.unmerged", "gateway.changed", "host.done", "host.error", "hub.restart_started", "mod.prompt",
     "module.claims", "module.provider", "module.ready", "news.loaded", "owner.invited", "owner.settings", "permission.requested",
     "rules.reviewed", "session.background", "session.compacting", "session.exited", "session.folder", "session.folder_forwarded",

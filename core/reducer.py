@@ -11,7 +11,7 @@ import re
 import traceback
 
 from core import (appcode, appwatch, askexpired, backbone, board, budget, busstate, catalog, chain, chats, codeedits, configwatch, coretext, corewrite, delegations, deputies, deputyroute, engines, executors, gitaccess, guards, hubrun, identity, journal, layout,
-                  langdata, i18n, lessons, liaison, forms, limitresume, mcpwatch, minihub, modelrule, modprompt, modrun, modstate, news, owner, parking, pathmap, profcap, questions, redact, refusals, restart, schedule, specmode, system,
+                  langdata, i18n, lessons, liaison, forms, limitresume, limitsboard, mcpwatch, minihub, modelrule, modprompt, modrun, modstate, news, owner, parking, pathmap, profcap, questions, redact, refusals, restart, schedule, specmode, system,
                   tools)
 from core.coretext import T
 from core.guards import checker
@@ -1873,7 +1873,14 @@ def _apply(st, ev, actions):
         return
     if kind == "watch.promise":
         return _watch_promise(st, ev, data)
+    if kind == "limits.read":   # an engine's limits read by the hub (agy usage): for showing only (core/limitsboard.py)
+        provider = limitsboard.provider_of_fact(data)
+        if isinstance(data.get("windows"), list):
+            limitsboard.note(st, provider, data["windows"], ev["ts"], error=data.get("error"))
+        return
     if kind == "account.limits":
+        # the board of providers' limits (core/limitsboard.py), for showing: nothing below reads it
+        limitsboard.note(st, limitsboard.provider_of_fact(data), limitsboard.from_account_limits(data), ev["ts"])
         if data.get("engine") == "codex":   # Codex's limits are a row of their own
             return _codex_limits(st, ev, data)
         # Claude account limits from the host (30.09: show limits as in Claude Code), the latest; with an account
