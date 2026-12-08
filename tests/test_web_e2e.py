@@ -11494,6 +11494,49 @@ class PageInChrome(test_web.WebTest):
         changes = [(e["entity"], e["data"]["level"]) for e in self.spooled() if e["type"] == "session.effort_set"]
         self.assertEqual(changes, [("a", "xhigh")])                              # exactly one change, for this session
 
+    def seed_engine_catalogs(self):
+        """Every engine's list in the server's cache: the window reads GET /api/engines without running an engine."""
+        import time as _time
+        os.makedirs(os.path.join(self.state, "cache"), exist_ok=True)
+        lists = {"claude": [{"id": "opus", "label": "Opus", "efforts": ["low", "medium", "high", "xhigh", "max"]},
+                            {"id": "sonnet", "label": "Sonnet", "efforts": ["low", "medium", "high", "xhigh", "max"]}],
+                 "codex": [{"id": "gpt-6.2-sol", "label": "GPT-6.2-Sol", "efforts": ["low", "medium", "high"]}],
+                 "agy": [{"id": "gemini-4-neon", "label": "Gemini 4 Neon", "efforts": ["low", "medium", "high"]},
+                         {"id": "gemini-pro-orchestrator", "label": "Orchestrator", "efforts": []}],
+                 "opencode": [{"id": "deepseek/deepseek-v4-pro", "label": "deepseek/deepseek-v4-pro", "efforts": []}]}
+        for provider, models in lists.items():
+            with open(os.path.join(self.state, "cache", f"engine-models-{provider}.json"), "w") as f:
+                json.dump({"ts": _time.time(), "models": models}, f)
+
+    def test_the_model_window_chooses_provider_model_and_level(self):
+        # the window from the model menu: four providers, the provider's models, only the levels it has; Apply sends the
+        # provider's model string and the level — one session.model_set
+        self.seed_engine_catalogs()
+        self.ev("session.requested", "a", session_id="s-a", cwd="/w", channel="cli", owner=True)
+        self.ev("session.started", "a", session_id="s-a")
+        self.ev("session.info", "a", model="claude-opus-5-5")
+        rows = ("JSON.stringify([...document.querySelectorAll('.eng-row')].map((r) => [r.querySelector('.eng-label').textContent, "
+                "[...r.querySelectorAll('.eng-opt')].map((b) => b.textContent + (b.classList.contains('on') ? '*' : ''))]))")
+        press = lambda text: ("(() => { const b = [...document.querySelectorAll('.eng-dlg .eng-opt')].find((x) => x.textContent === "
+                              f"{json.dumps(text)}); b.click(); return 1; }})()")
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a"}, {"until": "document.querySelector('.stat-mod .menu-btn')"},
+                        {"eval": "(document.querySelector('.stat-mod .menu-btn').click(), 1)"}, {"sleep": 300},
+                        {"eval": "(document.querySelector('.stat-mod .menu [role=menuitem]').click(), 1)"},
+                        {"until": "document.querySelectorAll('.eng-dlg .eng-opt').length > 4", "ms": 8000},
+                        {"eval": rows},
+                        {"eval": press("Antigravity")}, {"eval": rows},
+                        {"eval": press("Gemini 4 Neon")}, {"eval": press("low")}, {"eval": rows},
+                        {"eval": "(document.querySelector('.eng-foot .btn:not(.ghost)').click(), 1)"}, {"sleep": 800})
+        first, agy, picked = (json.loads(got[i]["eval"]) for i in (6, 8, 11))
+        self.assertEqual(first[0], ["Provider", ["Claude*", "Codex", "Antigravity", "OpenCode"]])
+        self.assertEqual(first[1][1][:3], ["Default", "Opus", "Sonnet"])
+        self.assertEqual(agy[0][1], ["Claude", "Codex", "Antigravity*", "OpenCode"])
+        self.assertEqual(agy[1][1][:3], ["Default*", "Gemini 4 Neon", "Orchestrator"])
+        self.assertEqual(agy[2][1], ["Default*", "low", "medium", "high"])             # default model: the provider's levels
+        self.assertEqual(picked[2][1], ["Default", "low*", "medium", "high"])          # only the levels agy has
+        sets = [(e["data"]["model"], e["data"].get("effort")) for e in self.spooled() if e["type"] == "session.model_set"]
+        self.assertEqual(sets, [("agy/gemini-4-neon", "low")])
+
     def test_arrows_in_the_wide_model_menu_skip_the_hidden_effort_section(self):
         # when wide, the level section in the model menu is hidden by style (the level button is beside it): End and Down
         # arrow cycle through models
@@ -11505,7 +11548,8 @@ class PageInChrome(test_web.WebTest):
                         {"key": "End"}, {"eval": "document.activeElement.textContent"},
                         {"key": "ArrowDown"}, {"eval": "document.activeElement.textContent"},
                         {"key": "ArrowUp"}, {"eval": "document.activeElement.textContent"})
-        self.assertEqual([g["eval"] for g in got if "eval" in g][-3:], ["Default", "Opus", "Default"])
+        # the first row is the model window's entry (static/js/enginepicker.js): the arrows wrap onto it
+        self.assertEqual([g["eval"] for g in got if "eval" in g][-3:], ["Default", "Provider, model and level…", "Default"])
 
     def test_a_pending_effort_shows_the_chosen_level_and_default_goes_back(self):
         # max chosen, session still on high (switches after the turn): the button and the marked row show max; "Default"

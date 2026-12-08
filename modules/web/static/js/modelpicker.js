@@ -6,6 +6,7 @@ import { moreMenu } from "./menu.js";
 import { banner, post } from "./api.js";
 import { t } from "./i18n.js";
 import { el } from "./dom.js";
+import { openEnginePicker, providerName } from "./enginepicker.js";
 
 const changing = new Set();   // "model|effort" + the session whose change is still waiting for the core's answer: a second choice is not sent
 
@@ -25,6 +26,8 @@ export function modelTitle(id) {
   if (id === "default") return t("web.dock.model_default");
   const cx = codexTitle(id);
   if (cx) return cx;
+  const other = /^(agy|opencode)\/(.+)$/.exec(id);   // the engines the core drives itself (core/engines.py)
+  if (other) return `${providerName(other[1])} · ${other[2]}`;
   if (id.startsWith("codex/")) id = id.slice(6) || id;
   const p = parse(id);
   if (p) return `${p.family} ${p.version}${p.wide ? " (1M)" : ""}`;
@@ -100,6 +103,7 @@ export function modelControl(s) {
   if (!ids.includes(own)) ids.splice(-1, 0, own);   // the full id as its own row — before "Default"
   const items = options(s, { key: "model", own, ids, title: (id) => id === own && own !== "default" ? label : modelTitle(id),
     path: "/api/session/model", body: (id) => ({ model: id }) });
+  items.unshift({ label: t("web.engines.open"), onClick: () => openEnginePicker(s) }, { sep: true });   // provider, model, level
   if (isRunner(s)) items.unshift({ text: t("web.dock.model_executor_note") }, { sep: true });
   items.push(...[{ sep: true }, effortHead(s), ...effortOptions(s, t("web.dock.effort_default"))].map((it) => ({ ...it, cls: "mod-eff" })));
   const m = button(s, { key: "model", cls: "stat-mod", items, label, short: shortTitle(now),

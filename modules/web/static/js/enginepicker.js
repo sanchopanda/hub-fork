@@ -1,0 +1,104 @@
+// The model window (fork stage 2): provider, model and level as three rows, for one session. The provider's models and
+// levels come from GET /api/engines (each engine lists its own); the choice goes through /api/session/model with the model
+// string (core/engines.py: claude has no prefix, the others `<provider>/<model>`) and the level, the session is restarted
+// with the same conversation. Nothing here chooses for the owner: the window opens on what the session has.
+import { el } from "./dom.js";
+import { banner, post } from "./api.js";
+import { t } from "./i18n.js";
+import { render } from "./state.js";
+
+const NAMES = { claude: "Claude", codex: "Codex", agy: "Antigravity", opencode: "OpenCode" };
+const ORDER = ["claude", "codex", "agy", "opencode"];
+export const providerName = (p) => NAMES[p] || p;
+
+// a model string as the core keeps it -> {provider, model}; an old extension string is read as what it meant
+export function parseModel(str) {
+  const s = String(str || "");
+  for (const p of ["codex", "agy", "opencode"]) if (s.startsWith(p + "/")) return { provider: p, model: s.slice(p.length + 1) };
+  if (s.startsWith("claude-agy")) return { provider: "agy", model: s.replace(/^claude-agy-?/, "").replace(/-(low|medium|high|xhigh)$/, "") };
+  if (/^claude-(deepseek|kimi|qwen)$/.test(s)) return { provider: "opencode", model: "" };
+  return { provider: "claude", model: s === "default" ? "" : s };
+}
+// the string the core takes for a provider and a model; the provider alone is its default model
+export const modelString = (provider, model) => (provider === "claude" ? model || "default" : `${provider}/${model}`);
+
+let cache = null;   // {at, data}: one list per minute is plenty, the server caches five
+async function engines() {
+  if (cache && Date.now() - cache.at < 60000) return cache.data;
+  const r = await fetch("/api/engines", { headers: { "X-Hub": "1" } });
+  if (!r.ok) throw new Error(String(r.status));
+  cache = { at: Date.now(), data: await r.json() };
+  return cache.data;
+}
+
+function row(label, ...kids) {
+  const r = el("div", "eng-row");
+  r.append(el("div", "eng-label", label), ...kids);
+  return r;
+}
+
+export function openEnginePicker(s) {
+  const now = parseModel(s.model || s.info?.model), pick = { provider: now.provider, model: now.model, effort: s.effort || "" };
+  const dlg = el("dialog", "eng-dlg");
+  dlg.setAttribute("aria-label", t("web.engines.title", { name: s.name }));
+  const providers = el("div", "eng-choices"), models = el("div", "eng-models"), levels = el("div", "eng-choices");
+  const status = el("div", "eng-status"), apply = el("button", "btn", t("web.engines.apply")), cancel = el("button", "btn ghost", t("web.engines.cancel"));
+  apply.type = cancel.type = "button";
+  let data = null;
+
+  const modelsOf = () => data?.[pick.provider]?.models || [];
+  const levelsOf = () => {
+    const m = modelsOf().find((x) => x.id === pick.model);
+    return (m?.efforts?.length ? m.efforts : data?.[pick.provider]?.efforts) || [];
+  };
+  const choice = (parent, text, on, onClick, title) => {
+    const b = el("button", "eng-opt" + (on ? " on" : ""), text);
+    b.type = "button";
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+    if (title) b.title = title;
+    b.onclick = onClick;
+    parent.append(b);
+    return b;
+  };
+  function draw() {
+    providers.replaceChildren();
+    for (const p of ORDER) {
+      const c = data?.[p], dead = c && !c.ok && !c.models.length;
+      const b = choice(providers, providerName(p), pick.provider === p, () => { pick.provider = p; pick.model = ""; if (!levelsOf().includes(pick.effort)) pick.effort = ""; draw(); }, dead ? c.error : "");
+      b.disabled = !!dead;
+      if (dead) b.classList.add("off");
+    }
+    models.replaceChildren();
+    choice(models, t("web.engines.model_default"), !pick.model, () => { pick.model = ""; draw(); });
+    for (const m of modelsOf()) choice(models, m.label || m.id, pick.model === m.id, () => { pick.model = m.id; if (!levelsOf().includes(pick.effort)) pick.effort = ""; draw(); }, m.id);
+    if (pick.model && !modelsOf().some((m) => m.id === pick.model)) choice(models, pick.model, true, () => {});   // what the session has, and the list lacks
+    levels.replaceChildren();
+    const have = levelsOf();
+    if (have.length) {
+      choice(levels, t("web.engines.effort_default"), !pick.effort, () => { pick.effort = ""; draw(); });
+      for (const e of have) choice(levels, e, pick.effort === e, () => { pick.effort = e; draw(); });
+    } else levels.append(el("span", "eng-none", t("web.engines.effort_none")));
+    const c = data?.[pick.provider];
+    status.textContent = c && !c.ok ? t("web.engines.unavailable", { why: c.error || "" }) : c?.age > 60 ? t("web.engines.age", { min: Math.round(c.age / 60) }) : "";
+  }
+  cancel.onclick = () => dlg.close();
+  apply.onclick = async () => {
+    apply.disabled = true;
+    const model = modelString(pick.provider, pick.model);
+    const r = await post("/api/session/model", { session: s.name, model, ...(pick.effort ? { effort: pick.effort } : {}) });
+    if (r.error) { banner(r.error); apply.disabled = false; return; }
+    if (r.data?.queued) banner(r.data.text);
+    dlg.close();
+    render();
+  };
+  dlg.addEventListener("close", () => dlg.remove());
+  const foot = el("div", "eng-foot");
+  foot.append(cancel, apply);
+  dlg.append(el("h3", "eng-title", t("web.engines.title", { name: s.name })),
+    row(t("web.engines.provider"), providers), row(t("web.engines.model"), models), row(t("web.engines.effort"), levels), status, foot);
+  document.body.append(dlg);
+  dlg.showModal();
+  status.textContent = t("web.engines.loading");
+  engines().then((d) => { data = d; draw(); }, () => { status.textContent = t("web.engines.load_failed"); });
+  return dlg;
+}

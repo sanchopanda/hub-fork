@@ -450,3 +450,18 @@ a.card-ref { text-decoration: underline dotted 1px; text-underline-offset: 3px; 
 @media (max-width: 760px) { .btn.round.dictate.mini { width: 32px; height: 32px; min-height: 32px; } }
 .other-row .dictate.mini { align-self: center; }
 .spec-card a.btn { text-decoration: none; }   /* "Open" of a spec card is a link styled as a button */
+
+/* the model window: provider, model and level (static/js/enginepicker.js) */
+.eng-dlg { width: min(560px, calc(100vw - 24px)); }
+.eng-title { margin: 0 0 var(--space-3); font-size: var(--text-lg); }
+.eng-row { display: grid; grid-template-columns: 96px 1fr; gap: var(--space-3); align-items: start; margin-block: var(--space-3); }
+.eng-label { color: var(--muted-foreground); font-size: var(--text-sm); padding-block: 6px; }
+.eng-choices, .eng-models { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.eng-models { max-height: 220px; overflow-y: auto; }
+.eng-opt { min-height: 30px; padding: 0 var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: transparent; color: var(--foreground); cursor: pointer; font: inherit; }
+.eng-opt:hover { background: var(--accent); }
+.eng-opt.on { background: var(--primary); color: var(--primary-foreground); border-color: transparent; }
+.eng-opt.off, .eng-opt:disabled { opacity: 0.45; cursor: not-allowed; }
+.eng-none { color: var(--muted-foreground); padding-block: 6px; }
+.eng-status { min-height: 1.2em; color: var(--muted-foreground); font-size: var(--text-sm); }
+.eng-foot { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-4); }
