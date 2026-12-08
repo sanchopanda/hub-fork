@@ -6,6 +6,7 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-08 — `tests/test_engine_branches.py`: a ratchet on branches by an engine's name in `core/` (62 now; the number may only fall); the model path goes through `core/engines.py`.
 - 2026-12-08 — `hosts/router.py`: one router for N engines replaces the two-way `MuxHost` (which is now a thin subclass of it). A session goes to the host of the provider its model names; a provider with no host is refused by name.
 - 2026-12-08 — the core takes a session's model as provider, model and effort: `hub session model <name> <provider>/<model> [--effort <level>]` (`claude`, `codex`, `agy`, `opencode`), one form in the state, `provider` in the page's session rows; an old journal's `claude-agy-…`, `claude-deepseek`, `claude-kimi`, `claude-qwen` replay as the provider they meant.
 - 2026-12-08 — `core/engines.py`: four engines (`claude`, `codex`, `agy`, `opencode`), a capability passport per engine and a model choice of three fields (provider, model, effort). Old strings of the extensions (`claude-agy-…`, `claude-deepseek`, `claude-kimi`, `claude-qwen`) are read as the choice they meant.
