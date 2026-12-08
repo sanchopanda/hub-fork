@@ -101,3 +101,30 @@ def view(st, now):
         r = board.get(provider) or row(provider, [], None)
         out[provider] = {**r, "age": int(now - r["ts"]) if r.get("ts") else None}
     return out
+
+
+# --- engines read by a command of their own ------------------------------------------------------------------------------
+POLL_EVERY = 300   # s between two reads of one engine
+POLL_TIMEOUT = 40  # s a read may take
+POLLED = {"agy": ("usage", from_agy_usage)}   # provider -> (the engine's subcommand, its parser)
+
+
+def poll(provider, run=None):
+    """Read an engine's limits by its own command: (windows, error). No binary — (None, None): nothing to show, no error."""
+    import subprocess
+    from core import enginecatalog
+    sub, parse = POLLED[provider]
+    exe = enginecatalog.binary(provider)
+    if not exe:
+        return None, None
+    try:
+        done = (run or subprocess.run)([exe, sub], capture_output=True, text=True, timeout=POLL_TIMEOUT,
+                                       stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return [], f"{provider} {sub} did not answer in {POLL_TIMEOUT} s"
+    except OSError as e:
+        return [], f"{provider} {sub} could not be started: {type(e).__name__}"
+    if done.returncode != 0:
+        return [], f"{provider} {sub} exited with {done.returncode}"
+    windows = parse(done.stdout)
+    return (windows, None) if windows else ([], f"{provider} {sub} printed no limits (is it signed in?)")

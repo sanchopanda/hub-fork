@@ -19,7 +19,7 @@ import time
 import uuid
 
 import platforms
-from core import admit, appwatch, askexpired, board, budget, busd, busstate, catalog, codexslot, configwatch, coretext, corewrite, cutout, delegations, executors, forms, i18n, journal, limitresume, lock, mcplogin, \
+from core import admit, appwatch, askexpired, board, budget, busd, busstate, catalog, codexslot, configwatch, coretext, corewrite, cutout, delegations, executors, forms, i18n, journal, limitresume, lock, limitsboard, mcplogin, \
     mcpwatch, minihub, modrun, modstate, modules, news, oldlayout, owner, parking, profcap, profiles, providers, redact, reducer, restart, specmode, spool, \
     statemark, system, taskrec, workspace, zones
 from core import machines, ownclaude, questions, runjobs
@@ -1808,7 +1808,7 @@ class Hub:
                      self.watch_config,   # after the settings re-read: the check sees the fresh hub.json
                      self.watch_app,
                      self.run_delayed, self.rotate_if_big, self.retry_state, self.compact_idle, self.park_idle, self.switch_accounts,
-                     self.gateway_tick, self.claude_tick, self.login_tick, self.codex_tick, self.ensure_jobs, self.invite_owner, self.check_folders,
+                     self.gateway_tick, self.claude_tick, self.login_tick, self.codex_tick, self.limits_tick, self.ensure_jobs, self.invite_owner, self.check_folders,
                      self.count_checked, self.bus_tick,
                      self.profile_pending,   # an eviction that waited for the agent and its executors to be free
                      self.publish_folders,   # several hubs on one machine: the folders of the live sessions
@@ -2983,6 +2983,33 @@ class Hub:
             self.record("codex.host", None, {"on": on, **({"whole": True} if whole else {}), "channel": "core",
                                              "owner": False})
         return on
+
+    def limits_tick(self):
+        """The limits of an engine that has a command for them (core/limitsboard.POLLED: agy usage), for showing: read in a
+        thread every POLL_EVERY seconds, one at a time, the answer written into the journal by the next tick as `limits.read`.
+        Only for an engine this hub has a host for."""
+        done = self.__dict__.setdefault("limits_done", {})
+        for provider in list(done):
+            windows, error = done.pop(provider)
+            self.record("limits.read", None, {"provider": provider, "windows": windows, "error": error, "channel": "core",
+                                              "owner": False})
+        have = getattr(self.host, "hosts", None) or {}
+        now = self.clock()
+        busy, at = self.__dict__.setdefault("limits_busy", set()), self.__dict__.setdefault("limits_at", {})
+        for provider in limitsboard.POLLED:
+            if provider not in have or provider in busy or now - at.get(provider, 0) < limitsboard.POLL_EVERY:
+                continue
+            busy.add(provider)
+            at[provider] = now
+
+            def read(provider=provider):
+                try:
+                    windows, error = limitsboard.poll(provider)
+                    if windows is not None:
+                        done[provider] = (windows, error)
+                finally:
+                    busy.discard(provider)
+            threading.Thread(target=read, daemon=True).start()
 
     def codex_tick(self):
         """Codex (experimental): the Codex limit window has reset — continue the turns it cut
