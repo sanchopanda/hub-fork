@@ -109,6 +109,8 @@ def copy_config(src_cfg_dir: str, dst_state: str, dst_cfg_dir: str, keep_mcp: tu
     keep_set = set(keep_mcp)
     dropped_mcp = sorted(k for k in mcp if k not in keep_set)
     cfg["mcp"] = {k: v for k, v in mcp.items() if k in keep_set}
+    if cfg.get("host") == "codex":   # the fork drives four engines itself (hosts/router.py): not "the whole hub on Codex";
+        del cfg["host"]              # the hub's own `model` (codex/…) still says which engine a session without a model runs on
     cfg["tailnet"] = {"enabled": False}
     cfg["push"] = {"enabled": False}
     cfg["update"] = {"enabled": False, "report": False}

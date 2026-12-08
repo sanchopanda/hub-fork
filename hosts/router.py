@@ -42,6 +42,15 @@ class EngineRouter:
             setattr(host, attr, value)
 
     # --- who runs a session ------------------------------------------------------------------------------------------
+    def hub_model(self):
+        """The hub's own model (hub.json `model`): which engine a session with no model of its own runs on, and which model."""
+        cfg = getattr(self.hosts[self.default], "hub_config", None)
+        try:
+            own = (cfg() or {}).get("model") if callable(cfg) else None
+        except (OSError, ValueError, AttributeError):
+            own = None
+        return own if isinstance(own, str) else ""
+
     def key_for(self, model, liaison=False):
         """The key of the host a session with this model goes to; the bus liaison always goes to the default host. A
         provider with no host here is EngineMissing."""
@@ -67,6 +76,12 @@ class EngineRouter:
 
     # --- the host's calls --------------------------------------------------------------------------------------------
     def spawn(self, name, session_id, **kw):
+        if not kw.get("model") and not kw.get("liaison") and self.hub_model():
+            try:   # no model of its own: the hub's, when its engine is here — else the default host with its default model
+                self.key_for(self.hub_model())
+                kw["model"] = self.hub_model()
+            except EngineMissing:
+                pass
         to = self.key_for(kw.get("model"), bool(kw.get("liaison")))
         was, old = self.where.get(name), self._h(name)
         proc = old.procs.get(name)
@@ -115,7 +130,7 @@ class EngineRouter:
         """Whether the session's next process continues its conversation here: as spawn routes (an engine with no host —
         not ours, None)."""
         try:
-            key = self.key_for(sess.get("model"), bool(sess.get("liaison")))
+            key = self.key_for(sess.get("model") or self.hub_model(), bool(sess.get("liaison")))
         except EngineMissing:
             return None
         resumable = getattr(self.hosts[key], "resumable", None)

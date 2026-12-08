@@ -95,6 +95,7 @@ class ForkCopy(unittest.TestCase):
         os.makedirs(self.live_cfg, exist_ok=True)
         with open(os.path.join(self.live_cfg, "hub.json"), "w", encoding="utf-8") as f:
             json.dump({
+                "host": "codex", "model": "codex/gpt-6.2-sol",
                 "hub": {"enabled": True, "name": "hub", "cwd": os.path.join(self.live, "hub-home")},
                 "extensions": {"lan-gate": {"path": "/x", "run": ["python3", "g.py"]}},
                 "modules": {"sources": ["git"], "enabled": ["antigravity"], "paths": ["/m"]},
@@ -134,6 +135,12 @@ class ForkCopy(unittest.TestCase):
         self.assertEqual(self.st["schedule"]["site-watch"]["state"], "active")
         self.assertEqual(self.st["copy"]["dry_schedule"], True)
         self.assertEqual(self.st["copy"]["of"], os.path.realpath(self.live))
+
+    def test_the_copy_is_not_entirely_on_codex_but_keeps_the_hubs_model(self):
+        with open(os.path.join(self.copy_cfg, "hub.json"), encoding="utf-8") as f:
+            cfg = json.load(f)
+        self.assertNotIn("host", cfg)                             # the copy drives four engines (hosts/router.py)
+        self.assertEqual(cfg["model"], "codex/gpt-6.2-sol")       # which engine a session with no model runs on
 
     def test_no_launch_is_in_flight_in_the_copy(self):
         job = self.st["schedule"]["site-watch"]

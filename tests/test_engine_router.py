@@ -112,6 +112,42 @@ class Routing(unittest.TestCase):
         self.assertEqual(r.host_of("a"), "stream")
 
 
+class HubModel(unittest.TestCase):
+    """A session with no model of its own runs on the engine of the hub's model (hub.json `model`)."""
+
+    def router(self, model):
+        hosts = {k: FakeHost(k) for k in ("claude", "codex")}
+        hosts["claude"].hub_config = lambda: {"model": model}
+        return EngineRouter(hosts, "claude"), hosts
+
+    def test_a_session_without_a_model_follows_the_hubs_model(self):
+        r, h = self.router("codex/gpt-6.2-sol")
+        r.spawn("a", "i", model=None)
+        self.assertEqual(r.host_of("a"), "codex")
+        self.assertIn(("spawn", "a", "codex/gpt-6.2-sol"), h["codex"].calls)
+
+    def test_its_own_model_wins(self):
+        r, h = self.router("codex/gpt-6.2-sol")
+        r.spawn("a", "i", model="opus")
+        self.assertEqual(r.host_of("a"), "claude")
+
+    def test_the_liaison_ignores_the_hubs_model(self):
+        r, h = self.router("codex/gpt-6.2-sol")
+        r.spawn("a", "i", model=None, liaison=True)
+        self.assertEqual(r.host_of("a"), "claude")
+
+    def test_a_hub_model_of_an_engine_without_a_host_is_the_default_host(self):
+        r, h = self.router("agy/gemini-4-neon")
+        r.spawn("a", "i", model=None)
+        self.assertEqual(r.host_of("a"), "claude")
+        self.assertIn(("spawn", "a", None), h["claude"].calls)
+
+    def test_resumable_follows_the_hubs_model_too(self):
+        r, h = self.router("codex/gpt-6.2-sol")
+        h["codex"].resumable = lambda name, sess: "codex-says"
+        self.assertEqual(r.resumable("a", {}), "codex-says")
+
+
 class Plumbing(unittest.TestCase):
     def test_setattr_reaches_every_host(self):
         r, h = router()
