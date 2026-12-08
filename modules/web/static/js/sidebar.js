@@ -3,6 +3,7 @@ import { $, el, icon, elapsed, ago, avatarNode, dayTime, placeNodes, chevron } f
 import { S, isRunner, resting, crewOf, crewNote, hubLabel, sessionLabel, sessionName } from "./state.js";
 import { askRemove, confirmDlg, go } from "./dialogs.js";
 import { account, post } from "./api.js";
+import { renderLimbar } from "./limbar.js";
 import { bare, isolate, locale, t, CLOSED } from "./i18n.js";
 import { scheduleNav } from "./schedule.js";
 import { modelTitle } from "./modelpicker.js";
@@ -882,6 +883,7 @@ function buildList() {
   attentionPill();
   awayStrip();
   queuePausedStrip();
+  renderLimbar($("limbar"));   // the four engines' limits, one plate each
   tabSignal();
   starCard();   // "Star on GitHub" over ☰ and the limits, after the hub's first answer
   placeNodes($("aside-foot"), [...slotNodes("sidebar.footer"), stateCounts()]);   // plugin nodes stay in place: a field in the footer keeps focus

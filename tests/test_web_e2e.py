@@ -11537,6 +11537,52 @@ class PageInChrome(test_web.WebTest):
         sets = [(e["data"]["model"], e["data"].get("effort")) for e in self.spooled() if e["type"] == "session.model_set"]
         self.assertEqual(sets, [("agy/gemini-4-neon", "low")])
 
+    def test_the_limits_plates_show_each_engine(self):
+        # the strip at the top of the sidebar: one plate per engine — percent and reset where it has windows, tokens of the day
+        # for the one billed by tokens, "no data yet" for one that has said nothing
+        now = time.time()
+        self.ev("account.limits", None, status="allowed", windows={"five_hour": {"used": 0.62, "resets": now + 7800},
+                                                                   "seven_day": {"used": 0.31, "resets": now + 3 * 86400}})
+        self.ev("limits.read", None, provider="agy", windows=[
+            {"key": "gemini_seven_day", "label": "Gemini Models · week", "used": 0.59, "resets": now + 4 * 86400},
+            {"key": "gemini_five_hour", "label": "Gemini Models · 5 hours", "used": 0.01, "resets": now + 3600}],
+            error=None, channel="core", owner=False)
+        self.ev("session.requested", "oc", session_id="s-oc", cwd="/w", channel="cli", owner=True, model="opencode/x/y")
+        self.ev("session.started", "oc", session_id="s-oc")
+        self.ev("session.info", "oc", host="opencode", model="y")
+        self.ev("turn.result", "oc", text="ok", turns=1, tokens_in=12000, tokens_out=500)
+        plates = ("JSON.stringify([...document.querySelectorAll('#limbar .limplate')].map((e) => [e.dataset.provider, e.textContent, "
+                  "e.title]))")
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/"},
+                        {"until": "document.querySelector('#limbar .limplate[data-provider=opencode]')?.textContent.includes('tokens')",
+                         "ms": 8000}, {"eval": plates})
+        rows = {p: (text, title) for p, text, title in json.loads(got[-1]["eval"])}
+        self.assertEqual(list(rows), ["claude", "codex", "agy", "opencode"])
+        self.assertRegex(rows["claude"][0], r"^Claude 62% · resets .+ \(in 2 h 10 min\)$")
+        self.assertIn("5 hours: 62%", rows["claude"][1])
+        self.assertIn("week: 31%", rows["claude"][1])
+        self.assertEqual(rows["codex"][0], "Codex · no data yet")
+        self.assertRegex(rows["agy"][0], r"^Antigravity 59% · resets .+ \(in 4 d 0 h\)$")   # the most used window
+        self.assertIn("Gemini · 5 hours: 1%", rows["agy"][1])
+        self.assertEqual(rows["opencode"][0], "OpenCode · 13 k tokens today")
+
+    def test_a_plate_tells_a_passed_reset_an_old_reading_and_an_error(self):
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/"}, {"until": "!!document.querySelector('#list')"},
+                        {"eval": "import('/static/js/limbar.js').then((m) => { const now = 2000000000; window.__p = ["
+                                 "m.plate('claude', {ts: now - 10, windows: [{key: 'five_hour', used: 0.9, resets: now - 5}]}, now),"
+                                 "m.plate('claude', {ts: now - 1300, windows: [{key: 'five_hour', used: 0.85, resets: now + 600}]}, now),"
+                                 "m.plate('agy', {ts: now - 10, windows: [], error: 'agy usage exited with 1'}, now),"
+                                 "m.plate('codex', {ts: null, windows: []}, now)]; }); 1"}, {"until": "window.__p"},
+                        {"eval": "JSON.stringify(window.__p)"})
+        passed, old, failed, empty = json.loads(got[-1]["eval"])
+        self.assertEqual(passed["text"], "Claude —")                       # a reset has passed: not the old percent
+        self.assertIn("window reset", passed["title"])
+        self.assertEqual(old["level"], "high")
+        self.assertTrue(old["text"].endswith("· 22 min ago") and old["stale"])
+        self.assertEqual(failed["text"], "Antigravity · no data yet")
+        self.assertIn("last read failed: agy usage exited with 1", failed["title"])
+        self.assertEqual(empty["text"], "Codex · no data yet")
+
     def test_arrows_in_the_wide_model_menu_skip_the_hidden_effort_section(self):
         # when wide, the level section in the model menu is hidden by style (the level button is beside it): End and Down
         # arrow cycle through models
