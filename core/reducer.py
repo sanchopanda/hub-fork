@@ -10,7 +10,7 @@ import os
 import re
 import traceback
 
-from core import (cutgroup, appcode, appwatch, askexpired, backbone, board, budget, busstate, catalog, chain, chats, codeedits, configwatch, coretext, corewrite, delegations, deputies, deputyroute, engines, executors, gitaccess, guards, hubrun, identity, journal, layout,
+from core import (projects, cutgroup, appcode, appwatch, askexpired, backbone, board, budget, busstate, catalog, chain, chats, codeedits, configwatch, coretext, corewrite, delegations, deputies, deputyroute, engines, executors, gitaccess, guards, hubrun, identity, journal, layout,
                   langdata, i18n, lessons, liaison, forms, limitresume, limitsboard, mcpwatch, minihub, modelrule, modprompt, modrun, modstate, news, owner, parking, pathmap, profcap, questions, redact, refusals, restart, schedule, specmode, switch, system,
                   tools)
 from core.coretext import T
@@ -1407,6 +1407,8 @@ def _apply(st, ev, actions):
         return _role_set(st, ev, data)
     if kind == "session.iconed":
         return _iconed(st, ev, data)
+    if kind in PROJECT_EVENTS:   # projects and which direction is in which (core/projects.py)
+        return _project_event(st, ev, kind, data)
     if kind == "layout.set":   # the whole session-list layout (core/layout.py)
         why = layout.set_layout(st, ev, data)
         if why:
@@ -3902,6 +3904,55 @@ def _setter(st, sess, data, name, refusal, itself=False):
     who = st["sessions"].get(data.get("sender") or "") or {}
     if not (tools.from_owner(data) or who.get("kind") == "hub" or (itself and data.get("sender") == name)):
         raise Rejected(refusal)
+
+
+PROJECT_EVENTS = ("project.created", "project.renamed", "project.archived", "project.unarchived", "direction.moved")
+
+
+def _project_event(st, ev, kind, data):
+    """The owner's or the hub's change of the projects (fork stage 5, design §8.5): a project made, renamed, archived, a direction
+    moved into one or out of it. Nothing else writes them; a journal without these facts has no st["projects"] at all."""
+    if guards.from_owner_or_hub(st, data):
+        raise Rejected(T("core.reducer.project_who", "projects are changed by the owner or the hub"))
+    table = st.get("projects") or {}
+    slug = str(data.get("slug") or data.get("project") or "")
+    if kind == "direction.moved":
+        direction = str(data.get("direction") or "")
+        known = {s.get("backlog") for s in st["sessions"].values() if s.get("state") != "removed"} | set(st.get("direction_project") or {})
+        if direction not in known:
+            raise Rejected(T("core.reducer.direction_unknown", "no direction {slug}: hub direction list").format(slug=direction))
+        if not data.get("project"):   # out of its project: on its own
+            (st.get("direction_project") or {}).pop(direction, None)
+            if "direction_project" in st and not st["direction_project"]:
+                del st["direction_project"]
+            return
+        proj = table.get(slug)
+        if not proj:
+            raise Rejected(T("core.reducer.project_unknown", "no project {slug}: hub project list").format(slug=slug))
+        if proj.get("archived"):
+            raise Rejected(T("core.reducer.project_archived", "project {slug} is in the archive: take it out first").format(slug=slug))
+        st.setdefault("direction_project", {})[direction] = slug
+        return
+    why = projects.slug_problem(slug)
+    if kind == "project.created":
+        if why:
+            raise Rejected(T("core.reducer.project_slug", "a project slug is Latin lowercase letters, digits and hyphens, 2 to 40, and not a command word"))
+        if slug in table:
+            raise Rejected(T("core.reducer.project_exists", "project {slug} exists already").format(slug=slug))
+        name = " ".join(str(data.get("name") or slug).split())[:projects.NAME_MAX] or slug
+        st.setdefault("projects", {})[slug] = {"slug": slug, "name": name, "repos": projects.clean_repos(data.get("repos")),
+                                               "model": None, "effort": None, "created": ev["ts"], "archived": False}
+        return
+    proj = table.get(slug)
+    if not proj:
+        raise Rejected(T("core.reducer.project_unknown", "no project {slug}: hub project list").format(slug=slug))
+    if kind == "project.renamed":
+        name = " ".join(str(data.get("name") or "").split())[:projects.NAME_MAX]
+        if not name:
+            raise Rejected(T("core.reducer.project_name", "a project needs a name"))
+        proj["name"] = name
+    else:
+        proj["archived"] = kind == "project.archived"
 
 
 def _model_checked(st, data):
