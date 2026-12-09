@@ -245,7 +245,7 @@ class OpencodeHost(StreamHost):
 
     def spawn(self, name, session_id, resume=False, cwd=None, mode=None, tools=(), project="all", kind="work",
               profile=None, about=None, agents=(), effort=None, model=None, executor_of=None, lang=None,
-              minihub=False, uncommitted=None, bus=None, ui_lang=None, liaison=False, spec=None, spec_boss=False, **_):
+              minihub=False, uncommitted=None, bus=None, ui_lang=None, liaison=False, spec=None, spec_boss=False, project_rules=None, **_):
         if self.alive(name):
             return "already running"
         self.procs.pop(name, None)
@@ -255,7 +255,7 @@ class OpencodeHost(StreamHost):
                                                            "agent": profile, "resume": bool(resume)})
         system = native.instructions(self, name, session_id, agent_file, NOTE, executor_of=executor_of, agents=agents,
                                      cwd=cwd, lang=lang, minihub=minihub, uncommitted=uncommitted, bus=bus,
-                                     liaison=liaison, spec=spec, spec_boss=spec_boss)
+                                     liaison=liaison, spec=spec, spec_boss=spec_boss, project_rules=project_rules)
         choice = engines.parse(model)
         server = self.ensure_server(env, cwd)
         proc = Session(name, session_id, cwd, split_model(choice.model), system)

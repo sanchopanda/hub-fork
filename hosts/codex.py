@@ -420,7 +420,7 @@ class CodexHost(StreamHost):
     def spawn(self, name, session_id, resume=False, cwd=None, mode=None, tools=(), project="all", kind="work",
               profile=None, about=None, agents=(), effort=None, model=None, executor_of=None, lang=None,
               minihub=False, uncommitted=None, bus=None, ui_lang=None, liaison=False, account=None, home=None,
-              hub_account=None, spec=None, spec_boss=False, **_):
+              hub_account=None, spec=None, spec_boss=False, project_rules=None, **_):
         codex_liaison.check(liaison, name=name, kind=kind)
         if self.alive(name):
             return "already running"
@@ -434,7 +434,7 @@ class CodexHost(StreamHost):
                                             "resume": bool(resume)}, home=where)
         text = self.instructions(name, session_id, agent_file, executor_of=executor_of, agents=agents, cwd=cwd,
                                  lang=lang, minihub=minihub, uncommitted=uncommitted, bus=bus, liaison=liaison,
-                                 spec=spec, spec_boss=spec_boss)   # the spec line and the raiser's rule: as with claude
+                                 spec=spec, spec_boss=spec_boss, project_rules=project_rules)   # the spec line and the raiser's rule: as with claude
         roots, mcp = [os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "plugins", "hub-base",
                                    "skills")], {}
         flags = self.tool_flags(name=name, tools=tools, kind=kind, cwd=cwd, project=project, effort=effort, model=None)

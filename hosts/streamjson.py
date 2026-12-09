@@ -1017,7 +1017,7 @@ class StreamHost(Trees):
     # --- actions ---------------------------------------------------------------------------------------------
     def command(self, name, session_id, resume=False, mode=None, agent_file=None, agents=(),
                 executor_of=None, cwd=None, lang=None, minihub=False, uncommitted=None, bus=None, liaison=False,
-                spec=None, spec_boss=False, lost=False):
+                spec=None, spec_boss=False, lost=False, project_rules=None):
         """claude's command line. agent_file is the agent's own CLAUDE.md; agents are the agents in the hub (for the system
         instructions); cwd is the session folder (the repo backbone goes into the system instructions); uncommitted is the uncommitted
         in the mini-hub folder (the daemon: top, lines, shared: core/daemon.uncommitted)."""
@@ -1085,6 +1085,8 @@ class StreamHost(Trees):
                                                                 path=specmode.abs_path(self.state_dir, spec["path"]))))
         if spec_boss:   # specs are on for this session (/spec on): when to raise with --spec
             named.append(("spec_rule", specmode.BOSS_RULE))
+        if project_rules:   # the rules of the project this session works in (core/projects.py): the owner's, for its sessions
+            named.append(("project_rules", project_rules))
         if lost:   # --resume found no conversation on disk: a new one (hosts/common.resume_lost)
             named.append(("lost_conversation", LOST_NOTE.format(session_id=session_id)))
         if agents:
@@ -1408,7 +1410,7 @@ class StreamHost(Trees):
     def spawn(self, name, session_id, resume=False, cwd=None, mode=None, tools=(), project="all", kind="work",
               profile=None, about=None, agents=(), effort=None, model=None, executor_of=None,
               account=None, lang=None, account_gen=None, minihub=False, uncommitted=None, bus=None, gateway=None,
-              ui_lang=None, liaison=False, spec=None, spec_boss=False, resume_at=None, back_model=None, **_):
+              ui_lang=None, liaison=False, spec=None, spec_boss=False, resume_at=None, back_model=None, project_rules=None, **_):
         if self.alive(name):
             return "already running"
         if name in self.procs:
@@ -1443,7 +1445,7 @@ class StreamHost(Trees):
         cmd = self.command(name, session_id, resume=resume, mode=mode, agent_file=agent_file,
                            agents=agents, executor_of=executor_of, cwd=cwd, lang=lang, minihub=minihub,
                            uncommitted=uncommitted, bus=bus, liaison=liaison, spec=spec, spec_boss=spec_boss,
-                           lost=lost)
+                           lost=lost, project_rules=project_rules)
         # mini-hub: edits in its own folder are closed by a Claude Code rule (deny holds in bypassPermissions too); its own
         # CLAUDE.md and the hub folder are outside the ban. A mini-hub's executor gets a form to the owner (the bus)
         from core import minihub as mh

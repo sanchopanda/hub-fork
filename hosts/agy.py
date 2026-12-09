@@ -114,7 +114,7 @@ class AgyHost(StreamHost):
 
     def spawn(self, name, session_id, resume=False, cwd=None, mode=None, tools=(), project="all", kind="work",
               profile=None, about=None, agents=(), effort=None, model=None, executor_of=None, lang=None,
-              minihub=False, uncommitted=None, bus=None, ui_lang=None, liaison=False, spec=None, spec_boss=False, **_):
+              minihub=False, uncommitted=None, bus=None, ui_lang=None, liaison=False, spec=None, spec_boss=False, project_rules=None, **_):
         if self.alive(name):
             return "already running"
         if name in self.procs:
@@ -134,7 +134,7 @@ class AgyHost(StreamHost):
         known = conv.get(session_id) if resume else None
         text = native.instructions(self, name, session_id, agent_file, NOTE, executor_of=executor_of, agents=agents,
                                    cwd=cwd, lang=lang, minihub=minihub, uncommitted=uncommitted, bus=bus,
-                                   liaison=liaison, spec=spec, spec_boss=spec_boss)
+                                   liaison=liaison, spec=spec, spec_boss=spec_boss, project_rules=project_rules)
         proc = AgyProcess(None, session_id, (choice.model, level), level, mode)
         cmd = self.argv(proc, known)
         popen = subprocess.Popen(platforms.current.below_hub(cmd), stdin=subprocess.PIPE, stdout=subprocess.PIPE,

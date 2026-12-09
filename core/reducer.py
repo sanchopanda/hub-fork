@@ -4767,6 +4767,9 @@ def spawn_action(sess, delay=False, st=None):
         action["spec"] = {"task": None, "path": None, "boss": sess.get("raised_by"), "open": True}
     if sess.get("spec"):
         action["spec_boss"] = True   # specs on (/spec on): the raiser's rule in the prompt (host)
+    in_project = projects.of_session(st or {}, sess["name"]) if st else None
+    if in_project:   # a direction of a project, or an executor under one: the daemon adds the project's rules (core/projects.py)
+        action["in_project"] = in_project
     if sess.get("effort"):   # its own reasoning level (hub session effort), otherwise from the settings
         action["effort"] = sess["effort"]
     if sess.get("model"):    # its own model (hub session model), otherwise from the settings or Claude Code

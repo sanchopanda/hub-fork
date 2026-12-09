@@ -19,7 +19,7 @@ import time
 import uuid
 
 import platforms
-from core import handoff, admit, appwatch, askexpired, board, budget, busd, busstate, catalog, codexslot, configwatch, coretext, corewrite, cutout, delegations, executors, forms, i18n, journal, limitresume, lock, limitsboard, mcplogin, \
+from core import handoff, projects, admit, appwatch, askexpired, board, budget, busd, busstate, catalog, codexslot, configwatch, coretext, corewrite, cutout, delegations, executors, forms, i18n, journal, limitresume, lock, limitsboard, mcplogin, \
     mcpwatch, minihub, modrun, modstate, modules, news, oldlayout, owner, parking, profcap, profiles, providers, redact, reducer, restart, schedule, specmode, spool, \
     statemark, system, taskrec, workspace, zones
 from core import machines, ownclaude, questions, runjobs
@@ -559,6 +559,11 @@ class Hub:
         flagged = do == "spawn" and args.pop("gateway", None)
         if flagged and gate.get("on") and not action.get("gateway_late"):
             args["gateway"] = gate["ident"]   # switched off while it waited (or by the core itself: no answer) — directly, as without a gateway
+        if do == "spawn" and args.pop("in_project", None):   # the project's rules, read anew at every launch (core/projects.py)
+            text = projects.rules_text(self.state_dir, action["in_project"])
+            if text:
+                args["project_rules"] = projects.RULES_HEAD.format(name=(self.state.get("projects") or {}).get(action["in_project"], {})
+                                                                   .get("name") or action["in_project"]) + text
         if do == "spawn" and args.get("minihub"):
             args["uncommitted"] = self.uncommitted(name, args.get("cwd"))
         if do == "spawn" and (args.get("spec") or {}).get("path"):

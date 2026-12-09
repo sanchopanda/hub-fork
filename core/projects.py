@@ -10,6 +10,7 @@ import re
 SLUG = re.compile(r"[a-z0-9][a-z0-9-]{1,39}")
 RESERVED = ("archive", "import", "list", "model", "new", "none", "rename", "rules", "show", "unarchive")
 RULES_MAX = 16000   # characters of the rules file that go into a session's instructions
+RULES_HEAD = "The rules of the project {name} (from the owner, for every session of this project):\n"
 NAME_MAX = 60
 REPOS_MAX = 20
 
