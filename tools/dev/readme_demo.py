@@ -254,7 +254,7 @@ class Shooter:
         self.cdp = free_port()
         from modules.testchrome import chrome as testchrome
         root = ["--no-sandbox"] if testchrome.sandbox_blocked() or (hasattr(os, "geteuid") and os.geteuid() == 0) else []
-        chrome = subprocess.Popen([self.chrome_bin, "--headless=new", *testchrome.NO_AUDIO, *root, f"--remote-debugging-port={self.cdp}",
+        chrome = subprocess.Popen([self.chrome_bin, "--headless=new", *testchrome.NO_AUDIO, *testchrome.NO_KEYCHAIN, *root, f"--remote-debugging-port={self.cdp}",
                                    f"--user-data-dir={os.path.join(self.work, 'chrome')}", "--window-size=1440,900",
                                    "--lang=en", "--accept-lang=en", "--hide-scrollbars", "--force-color-profile=srgb",
                                    "--disable-component-update", "--disable-background-networking", "--no-first-run",

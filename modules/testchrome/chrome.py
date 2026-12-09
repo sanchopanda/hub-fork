@@ -51,6 +51,10 @@ TESTING_PATTERNS = [
 # fake microphone and camera. 2026-11-04: after a full run the owner's default output (a USB DAC) went silent until its
 # cable was replugged; the voice tests open a real AudioContext and getUserMedia, and their Chrome is stopped by
 # TerminateProcess. Not for the hub's own Chrome (mermaid.args: hub shot/video, the voice reply): it needs real devices
+# a Chrome with a temporary profile must never touch the system keychain: on macOS it asks the owner's login keychain for the key of
+# its cookie storage and the owner sees "Chrome cannot find a keychain" over and over (09.12). The mock keychain and a plain
+# password store keep it inside its own profile
+NO_KEYCHAIN = ("--use-mock-keychain", "--password-store=basic")
 NO_AUDIO = ("--mute-audio", "--disable-audio-output", "--use-fake-device-for-media-stream")
 # `npx @puppeteer/browsers install` puts the build under <path>/chrome-headless-shell/<platform-version>/…
 SHELL_DIR = "chrome-headless-shell"

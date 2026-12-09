@@ -48,7 +48,7 @@ def args(chrome, extra):
     access to other local files (hub shot/video snapshots need it — modules/proof asks for it itself)."""
     root = ["--no-sandbox"] if hasattr(os, "geteuid") and os.geteuid() == 0 else []
     return [chrome, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
-            "--hide-scrollbars", *root, *extra]
+            "--hide-scrollbars", "--use-mock-keychain", "--password-store=basic", *root, *extra]
 
 
 def stop(proc):

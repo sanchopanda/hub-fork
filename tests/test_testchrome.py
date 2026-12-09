@@ -276,6 +276,32 @@ class NoAudio(unittest.TestCase):
         self.assertEqual(bare, [])
         self.assertEqual(set(mermaid.args("chrome", [])) & set(chrome.NO_AUDIO), set())
 
+    def test_no_chrome_of_ours_touches_the_system_keychain(self):
+        # 09.12: headless Chrome of the tests made macOS ask the owner for the login keychain again and again. Every headless command
+        # line of the tests and dev tools carries *NO_KEYCHAIN, and so does the hub's own Chrome (hub shot/video, diagrams)
+        import ast
+        from modules.telegram import mermaid
+        self.assertEqual(chrome.NO_KEYCHAIN, ("--use-mock-keychain", "--password-store=basic"))
+        self.assertLessEqual(set(chrome.NO_KEYCHAIN), set(mermaid.args("chrome", [])))
+        bare = []
+        for top in ("tests", "tools"):
+            for d, dirs, files in os.walk(os.path.join(ROOT, top)):
+                dirs[:] = [x for x in dirs if x not in ("node_modules", "__pycache__")]
+                for f in files:
+                    if not f.endswith(".py"):
+                        continue
+                    path = os.path.join(d, f)
+                    with open(path, encoding="utf-8") as fh:
+                        tree = ast.parse(fh.read(), path)
+                    for node in ast.walk(tree):
+                        if isinstance(node, ast.List) and any(
+                                isinstance(e, ast.Constant) and isinstance(e.value, str) and e.value.startswith("--headless")
+                                for e in node.elts) and not any(
+                                isinstance(e, ast.Starred) and getattr(e.value, "attr", getattr(e.value, "id", None)) == "NO_KEYCHAIN"
+                                for e in node.elts):
+                            bare.append(f"{os.path.relpath(path, ROOT)}:{node.lineno}")
+        self.assertEqual(bare, [])
+
     def test_audio_contexts_that_play_nothing_have_no_output_device(self):
         # 05.11: the owner's USB DAC went silent again on a day of page tests. On top of
         # NO_AUDIO, an audio context a test makes for a stand-in microphone gets no output device at all:

@@ -276,7 +276,7 @@ def main(argv=None):
         sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
         from modules.testchrome import chrome as testchrome   # the tools' Chrome plays nothing on the machine's devices
         chrome = os.environ.get("CHROME", "google-chrome")
-        subprocess.run([chrome, "--headless=new", *testchrome.NO_AUDIO, "--no-sandbox", "--hide-scrollbars", f"--window-size={width},{height}",
+        subprocess.run([chrome, "--headless=new", *testchrome.NO_AUDIO, *testchrome.NO_KEYCHAIN, "--no-sandbox", "--hide-scrollbars", f"--window-size={width},{height}",
                         f"--user-data-dir={os.path.join(tmp, 'p')}", f"--screenshot={os.path.abspath(args.out)}",
                         "--force-device-scale-factor=2", "file://" + path], check=True, capture_output=True, timeout=120)
     return 0

@@ -63,7 +63,7 @@ class PageInChrome(test_web.WebTest):
         # no background component downloads: Chrome puts their scoped_dir* in the system temp folder, bypassing TMPDIR
         # as root on Linux (Docker, CI) Chrome will not start without --no-sandbox (seen when checking PR #17 in Docker)
         root = ["--no-sandbox"] if hasattr(os, "geteuid") and os.geteuid() == 0 else []
-        self.chrome = subprocess.Popen([CHROME, "--headless=new", *testchrome.NO_AUDIO, *root, f"--remote-debugging-port={self.cdp}",
+        self.chrome = subprocess.Popen([CHROME, "--headless=new", *testchrome.NO_AUDIO, *testchrome.NO_KEYCHAIN, *root, f"--remote-debugging-port={self.cdp}",
                                         f"--user-data-dir={self.profile}", "--window-size=1300,900",
                                         # the browser language is Russian: page texts in the tests are compared in Russian
                                         # (core/i18n.py human: a new hub with no setting uses the browser language)

@@ -65,7 +65,7 @@ class FilesInChrome(unittest.TestCase):
         self.cdp = free_port()
         self.profile = tempfile.mkdtemp(prefix="files-e2e-chrome-")
         root = ["--no-sandbox"] if hasattr(os, "geteuid") and os.geteuid() == 0 else []
-        self.chrome = subprocess.Popen([CHROME, "--headless=new", *testchrome.NO_AUDIO, *root, f"--remote-debugging-port={self.cdp}",
+        self.chrome = subprocess.Popen([CHROME, "--headless=new", *testchrome.NO_AUDIO, *testchrome.NO_KEYCHAIN, *root, f"--remote-debugging-port={self.cdp}",
                                         f"--user-data-dir={self.profile}", "--window-size=1300,900",
                                         # the browser language is Russian: page texts are checked in Russian in the tests
                                         # (core/i18n.py human: a new hub with no setting takes the browser language)

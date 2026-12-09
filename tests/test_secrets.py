@@ -1243,7 +1243,7 @@ class InChrome(unittest.TestCase):
         self.port = free_port()
         self.profile = tempfile.mkdtemp(prefix="secrets-chrome-")
         root = ["--no-sandbox"] if hasattr(os, "geteuid") and os.geteuid() == 0 else []
-        self.chrome = subprocess.Popen([chrome, "--headless=new", *testchrome.NO_AUDIO, *root,
+        self.chrome = subprocess.Popen([chrome, "--headless=new", *testchrome.NO_AUDIO, *testchrome.NO_KEYCHAIN, *root,
                                         "--remote-debugging-address=127.0.0.1", f"--remote-debugging-port={self.port}",
                                         f"--user-data-dir={self.profile}", "--no-first-run", "--no-default-browser-check",
                                         "--disable-component-update", "--disable-background-networking",
