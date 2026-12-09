@@ -94,3 +94,16 @@ def turn_scheduled(st, name):
     """The turn session `name` is running now is from a schedule firing (the mark is set only with mini-hubs)."""
     sess = (st.get("sessions") or {}).get(name or "") or {}
     return bool(sess.get("turn_sched")) if sess.get("state") in BUSY else False
+
+
+def live_word(st, name):
+    """The turn session `name` is running now began with the owner's own word: his message to it, or his words passed on
+    to it (`hub send --for`), and not a schedule firing. What a session may do only on his word (fork: choose a model) is
+    checked by this."""
+    sess = (st.get("sessions") or {}).get(name or "") or {}
+    if sess.get("state") not in BUSY:
+        return False
+    m = (st.get("messages") or {}).get(sess.get("turn_head", sess.get("turn_marker")) or "")
+    if not m or turn_scheduled(st, name):
+        return False
+    return bool(m.get("from_owner") and not m.get("card_dismissed")) or bool(m.get("re") and not m.get("via_schedule"))

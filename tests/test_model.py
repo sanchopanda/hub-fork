@@ -56,13 +56,15 @@ class ModelCommand(unittest.TestCase):
         self.assertIsNotNone(why)                                                  # someone else's — no
         _, why = ev("session.model_set", "maps", model="gpt-9", **owner)
         self.assertIn("sonnet", why or "")                                         # unknown model
-        acts, why = ev("session.model_set", "maps", model="opus", channel="session", owner=False, sender="hub")
-        self.assertIsNone(why)                                                     # the hub — allowed
+        _, why = ev("session.model_set", "maps", model="opus", channel="session", owner=False, sender="hub")
+        self.assertIsNotNone(why)                                                  # the hub on its own — no (fork: the owner's word only)
+        acts, why = ev("session.model_set", "maps", model="opus", **owner)
+        self.assertIsNone(why)                                                     # the owner — allowed
         spawn = [a for a in acts if a.get("do") == "spawn"]
         self.assertEqual([a.get("model") for a in spawn], ["opus"])               # idle — respawned at once
         ev("session.started", "maps")
-        acts, why = ev("session.model_set", "maps", model="default", channel="session", owner=False, sender="maps")
-        self.assertIsNone(why)                                                     # for itself, back to the default
+        acts, why = ev("session.model_set", "maps", model="default", **owner)
+        self.assertIsNone(why)                                                     # back to the default
         self.assertNotIn("model", st["sessions"]["maps"])
         self.assertEqual([a.get("model") for a in acts if a.get("do") == "spawn"], [None])
 

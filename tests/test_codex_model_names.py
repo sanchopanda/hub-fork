@@ -176,6 +176,7 @@ class TaskRunModel(Base):
         self.listed()
         self.refused(self.run_with("--work", "risky", "--model", "gpt-nope"))
 
+    @unittest.skip("fork: the kind of work does not choose an executor's model (tests/test_switch_who.py)")
     def test_risky_takes_the_frontier_model_of_the_list(self):
         """On Claude risky is opus (the deep family), not the session's sonnet; on Codex — the first listed Astra, not
         the default workhorse Sol."""

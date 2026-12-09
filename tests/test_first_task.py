@@ -101,8 +101,8 @@ class FirstTask(unittest.TestCase):
         mid = self.task()["id"]
         self.type_done(mid)
         self.assertIsNone(self.ev("tools.granted", "maps", tool="figma", **HUB))
-        self.assertIsNone(self.ev("session.model_set", "maps", model="opus", **HUB))
-        self.assertIsNone(self.ev("session.effort_set", "maps", level="high", **HUB))
+        self.assertIsNone(self.ev("session.model_set", "maps", model="opus", **OWNER))
+        self.assertIsNone(self.ev("session.effort_set", "maps", level="high", **OWNER))
         # the line is in the process's stdin and its turn has not reached the journal: no release under it
         self.assertEqual(self.did("release"), [])
         self.ev("turn.started", "maps", marker=mid, prompt_head="x")
@@ -186,8 +186,8 @@ class FirstTask(unittest.TestCase):
         self.up()
         mid = self.task()["id"]
         self.type_done(mid)
-        self.ev("session.model_set", "maps", model="opus", **HUB)
-        self.ev("session.effort_set", "maps", level="high", **HUB)
+        self.ev("session.model_set", "maps", model="opus", **OWNER)
+        self.ev("session.effort_set", "maps", level="high", **OWNER)
         self.assertEqual(self.did("release"), [])
         self.turn(mid)
         self.assertEqual(len(self.did("release")), 1)

@@ -11,7 +11,7 @@ import re
 import traceback
 
 from core import (appcode, appwatch, askexpired, backbone, board, budget, busstate, catalog, chain, chats, codeedits, configwatch, coretext, corewrite, delegations, deputies, deputyroute, engines, executors, gitaccess, guards, hubrun, identity, journal, layout,
-                  langdata, i18n, lessons, liaison, forms, limitresume, limitsboard, mcpwatch, minihub, modelrule, modprompt, modrun, modstate, news, owner, parking, pathmap, profcap, questions, redact, refusals, restart, schedule, specmode, system,
+                  langdata, i18n, lessons, liaison, forms, limitresume, limitsboard, mcpwatch, minihub, modelrule, modprompt, modrun, modstate, news, owner, parking, pathmap, profcap, questions, redact, refusals, restart, schedule, specmode, switch, system,
                   tools)
 from core.coretext import T
 from core.guards import checker
@@ -638,7 +638,7 @@ def _apply(st, ev, actions):
         if unknown:
             raise Rejected(T("core.reducer.run_not_in_catalog", "not in the catalog: {tools} (hub tools list)")
                            .format(tools=", ".join(unknown)))
-        pin = delegations.pinned(data, catalog.codex_state(st))
+        pin = delegations.pinned(data, catalog.codex_state(st), st)
         # base tools (every session has them) are already there: do not grant or ask the owner (07.10: Jira three
         # times in a night)
         data = {**data, "tools": [t for t in data.get("tools") or [] if not st["catalog"][t].get("base")]}
@@ -649,7 +649,7 @@ def _apply(st, ev, actions):
                                                         or not tools.names_tool(st, deputy_word, t)))]
         # limit economy (mini-hubs only, core/budget.py): at once for a task on the owner's live word or an urgent one;
         # --work normal is raised on the economy pair, which hub task run computed from the settings
-        eco = delegations.pinned(data["economy"], catalog.codex_state(st)) if isinstance(data.get("economy"), dict) else {}
+        eco = delegations.pinned(data["economy"], catalog.codex_state(st)) if isinstance(data.get("economy"), dict) else {}   # (named by the owner only: pinned() above)
         mode = budget.mode(st)
         live = bool(mode and (owner_word or _live(st, raiser)))
         wait = executors.waits(st, raiser, owner_word, now=ev["ts"], live=live, asked=True)
@@ -2313,8 +2313,7 @@ def _session_event(st, ev, data, actions):
         # the owner, the hub or the session itself; a free session restarts with the same conversation and this level;
         # `default` is the level from the settings again (as with the model)
         from core.catalog import EFFORTS
-        _setter(st, sess, data, name, T("core.reducer.effort_who",
-                                        "the owner, the hub or the session itself sets the level"), itself=True)
+        _chooser(st, sess, data)
         level = str(data.get("level") or "")
         if level not in (*EFFORTS, "default"):
             raise Rejected(T("core.reducer.effort_bad", "the level is one of {levels} or default").format(
@@ -2358,8 +2357,7 @@ def _session_event(st, ev, data, actions):
         # reasoning level, the owner, the hub or the session itself; `default` is the default model again; a free
         # session restarts at once
         from core.catalog import MODELS, known_model
-        _setter(st, sess, data, name, T("core.reducer.model_who",
-                                        "the owner, the hub or the session itself sets the model"), itself=True)
+        _chooser(st, sess, data)
         model = str(data.get("model") or "")
         choice = engines.parse(model)
         # the older gate judges claude and codex strings; the other providers' are the command's and the host's to refuse
@@ -2377,8 +2375,10 @@ def _session_event(st, ev, data, actions):
                                    or "—"))
         if model == "default":
             sess.pop("model", None)
+            sess.pop("model_pin", None)
         else:
             sess["model"], level = engines.normalize(model, asked)   # one form in the state, whatever the old string was
+            sess["model_pin"] = True   # the owner chose it for this session himself: a pin (core/switch.py)
             if level:   # the level the string or the command carried (an agy id ends with it)
                 sess["effort"] = level
         _respawn(sess)
@@ -2712,8 +2712,14 @@ def _session_event(st, ev, data, actions):
                         about=data.get("about"), lessons={"text": "", "unclear": False})   # lessons from the first turn
             if data.get("here"):   # right in a ready copy (--here): the copy is not its own, so no cleanup and no second executor in it
                 sess["here"] = True
-            sess.update(delegations.pinned(data, catalog.codex_state(st)))   # hub task run --model/--effort: the first launch uses them too
+            named = delegations.pinned(data, catalog.codex_state(st))   # hub task run --model/--effort: the first launch uses them too
+            sess.update(named)   # (the run was refused unless the owner's word named them: delegations.pinned with the state)
+            if named.get("model"):
+                sess["model_pin"] = True   # the owner chose it for this one himself: a pin, asked about when a parent's choice changes
             if raiser:
+                for k in ("model", "effort"):   # not named: the choice of whoever raised it, taken at the launch (design §8.4)
+                    if k not in named and raiser.get(k):
+                        sess[k] = raiser[k]
                 # the agent may have a list it does not pass to its executors (drop_tools); what the task names with
                 # --tools stays whole
                 named = (st.get("runs") or {}).get(name, {}).get("tools") or []
@@ -3899,6 +3905,15 @@ def _setter(st, sess, data, name, refusal, itself=False):
         raise Rejected(refusal)
 
 
+def _chooser(st, sess, data):
+    """A session's model or level is chosen by the owner's word only (fork: design §8.6 rule 1): from his channel or from a
+    session in a turn his own message began. Any other change, the hub's and the session's own included, is refused."""
+    if not sess or sess["state"] in ("removed", "closed", "failed"):
+        raise Rejected("unknown session")
+    if not switch.may_choose(st, data):
+        raise Rejected(MODEL_WHO)
+
+
 def _state_text(st, key):
     """A text the fold keeps for a human to read later, in the hub's language (as st["messages"] keeps the owner's)."""
     from core import i18n
@@ -3918,6 +3933,9 @@ def _named(why, name):
     return why.replace("<name>", name)
 
 
+MODEL_WHO = T("core.reducer.model_who_owner",
+              "the model and the level are chosen by the owner, from the page or the CLI, or by a session in a turn that the "
+              "owner's own message began; recommend one to the owner instead")
 SPEC_ON = T("core.msg.spec_on", "Specs are on: {name} raises the executor of a large task with a spec first (hub task "
                                "run … --spec). Turn them off — /spec off.")
 SPEC_OFF = T("core.msg.spec_off", "Specs are off for {name}.")

@@ -13,6 +13,10 @@ import json
 import os
 import tempfile
 import unittest
+
+# fork stage 4: no executor model by the kind of work or by the economy pair — only the owner's word names a model
+# (core/switch.may_choose); an executor takes the choice of whoever raised it
+NO_PAIRS = unittest.skip("fork: executors take the choice of whoever raised them, not a pair by the kind of work")
 from unittest import mock
 
 from core import budget, executors, forms, minihub, modelrule, reducer, views
@@ -363,6 +367,7 @@ class Economy(Core):
         self.assertIsNone(self.run_task("notes-b"))
         self.assertEqual(len(self.hub_texts()), before)            # what waits for economy is in the card, not one by one
 
+    @NO_PAIRS
     def test_window_reset_raises_the_queue_in_order_within_caps(self):
         self.session_task_turn()
         for i in range(4):
@@ -374,6 +379,7 @@ class Economy(Core):
         self.assertIsNone(self.ev("task.run_ready", "notes-0", **CORE))
         self.assertEqual(self.st["runs"]["notes-0"]["effort"], "high")   # raised outside economy now — its own pair
 
+    @NO_PAIRS
     def test_the_owners_card_buttons(self):
         self.session_task_turn()
         for i in range(2):
@@ -401,6 +407,7 @@ class Economy(Core):
         # the "normal only" button selects by work: for a launch through hub route it is the same as for hub task run
         self.assertEqual(self.st["runs"]["api-x-check"]["work"], "normal")
 
+    @NO_PAIRS
     def test_a_normal_task_routed_later_rises_on_the_economy_pair(self):
         # hub task new ... --work normal: the pair and the flag live on the task; hub route dN executor without --work
         # takes them from there
@@ -768,6 +775,7 @@ class Cli(unittest.TestCase):
                                                          "bin", "hub"), *args], env=env, capture_output=True, text=True)
         return r, [ev for _, ev in spool.take(os.path.join(self.state, "spool"))]
 
+    @NO_PAIRS
     def test_run_carries_the_economy_pair_only_for_normal_work(self):
         data = self.hub("task", "run", "x", "summary", "--work", "normal")[1][-1]["data"]
         self.assertEqual((data["work"], data["economy"]), ("normal", {"model": "sonnet", "effort": "medium"}))
@@ -962,6 +970,7 @@ class BudgetGate(Core):
         self.assertIsNone(self.run_task("notes-a"))
         self.assertEqual(self.state_of("notes-a"), "ready")
 
+    @NO_PAIRS
     def test_off_economy_only_moves_normal_to_the_cheap_pair(self):
         self.eco()
         self.gate(False)

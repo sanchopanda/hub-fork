@@ -127,12 +127,19 @@ BAD_MODEL_CODEX = T("core.delegations.bad_model_codex",
 BAD_EFFORT = T("core.delegations.bad_effort", "effort — one of {efforts}")
 
 
-def pinned(data, codex=False):
+def pinned(data, codex=False, st=None):
     """The executor's model and effort for the task (`--model`, `--effort`; owner decision 2026-10-06: model and effort
     go into the core): what is given is checked; an unknown value is refused at once, not an executor without the
-    flag."""
+    flag. With the state (`st`) — the fork's rule: only the owner's word names them (core/switch.may_choose), an agent
+    recommends and the executor inherits the choice of whoever raised it."""
     from core.catalog import EFFORTS, MODELS, known_model
     out = {k: str(data[k]) for k in ("model", "effort") if data.get(k)}
+    if st is not None and (out or data.get("economy")):
+        from core import switch
+        if not switch.may_choose(st, data):
+            raise Rejected(T("core.reducer.model_who_owner",
+                             "the model and the level are chosen by the owner, from the page or the CLI, or by a session in a "
+                             "turn that the owner's own message began; recommend one to the owner instead"))
     from core import engines
     if "model" in out and engines.parse(out["model"]).provider in engines.GATED and not known_model(out["model"], codex):
         raise Rejected((BAD_MODEL_CODEX if codex else BAD_MODEL).format(models=", ".join(MODELS)))
@@ -464,7 +471,7 @@ def created(st, ev, data, ctx):
         yes_note = note   # its own line as a field (core/forms.py): open_task removes it once the tool is connected
     from core.catalog import codex_state
     codex = codex_state(st)
-    pin = pinned(data, codex)   # model and effort if the hub gives the task to an executor (hub task new --model/--effort)
+    pin = pinned(data, codex, st)   # model and effort if the hub gives the task to an executor (hub task new --model/--effort)
     # the kind of work and the limit-saving pair (hub task new --work normal, core/budget.py) go there too
     if data.get("work") in ("normal", "risky"):
         pin["work"] = data["work"]

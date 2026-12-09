@@ -6,7 +6,7 @@ does not pass its change down. A session that finished its work keeps the model 
 
 Pure functions of the state: no clock of their own, no I/O. The reducer applies the plan (`session.switch_requested`), the page
 and the CLI show it before it is applied (`preview`)."""
-from core import engines
+from core import chain, engines, tools
 
 # a session that has not finished its work: it may be asleep, but it is woken by a message or by whoever raised it
 ACTIVE = ("starting", "idle", "busy", "dialog", "held", "parked", "asleep")
@@ -79,3 +79,13 @@ def plan(st, root, now=0):
         else:
             moves.append(name)
     return {"moves": moves, "pinned": pinned, "finished": finished}
+
+
+def may_choose(st, data):
+    """Whether a request to choose a model, a level or an executor's pair is the owner's word: it comes from one of his
+    channels (the page, his terminal), or from a session in a turn that his own message began. Any other change from an
+    agent is refused: it may recommend, the owner decides."""
+    if tools.from_owner(data):
+        return True
+    return data.get("channel") == "session" and chain.live_word(st, data.get("sender"))
+

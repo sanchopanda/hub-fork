@@ -13,6 +13,10 @@ import tempfile
 import unittest
 import unittest.mock
 
+# fork stage 4: the kind of work no longer picks a model — an executor takes the choice of whoever raised it and only the
+# owner's word names one (core/switch.may_choose, tests/test_switch_who.py); the pairs of the stock hub stay unused
+NO_PAIRS = unittest.skip("fork: executors take the choice of whoever raised them, not a pair by the kind of work")
+
 from core import appcode, i18n, journal, modelrule, spool
 from modules.web import settings
 from tests.fakes import cut
@@ -184,6 +188,7 @@ class Cli(unittest.TestCase):
         r = subprocess.run([sys.executable, BIN, *args], env=env, capture_output=True, text=True)
         return r, [ev for _, ev in spool.take(os.path.join(self.state, "spool"))]
 
+    @NO_PAIRS
     def test_a_session_names_the_kind_of_work(self):
         r, evs = self.hub("task", "run", "x", "delete old buckets", "--work", "risky")
         data = evs[-1]["data"]
@@ -194,6 +199,7 @@ class Cli(unittest.TestCase):
         r, evs = self.hub("task", "run", "y", "summary", "--work", "normal", ANTHROPIC_BASE_URL="https://llm.example.com")
         self.assertNotIn("model", evs[-1]["data"])                                     # a custom endpoint — no --model
 
+    @NO_PAIRS
     def test_an_agent_with_its_own_pair_gets_it_whatever_the_kind(self):
         # executors.agents.<agent>: the pair of that agent's executors, with or without --work
         with open(self.cfg, "w") as f:
@@ -219,6 +225,7 @@ class Cli(unittest.TestCase):
                                               "channel": "session", "owner": False, "sender": "hub"})
         return list(journal.load_state(self.state)["delegations"])[-1]
 
+    @NO_PAIRS
     def test_the_pair_of_the_agent_of_the_task_outranks_the_pair_the_task_already_has(self):
         # `hub route dN executor` is made by the hub (or the owner), not by the agent: the key is the agent of the task
         with open(self.cfg, "w") as f:
@@ -236,6 +243,7 @@ class Cli(unittest.TestCase):
         r, evs = self.hub("route", msg, "executor", "--name", "x", "--work", "normal", me="hub")
         self.assertEqual((r.returncode, evs[-1]["data"]["model"], evs[-1]["data"]["effort"]), (0, "opus", "high"))
 
+    @NO_PAIRS
     def test_a_partial_pair_of_an_agent_keeps_the_rest_from_the_pair_of_the_task(self):
         # a risky task (opus) routed with no --work to an agent whose pair sets only the effort: the model stays opus, not normal's sonnet
         with open(self.cfg, "w") as f:
@@ -246,6 +254,7 @@ class Cli(unittest.TestCase):
         r, evs = self.hub("route", did, "executor", "--name", "x", "--work", "normal", me="hub")   # a kind named — it is the base
         self.assertEqual((r.returncode, evs[-1]["data"]["model"], evs[-1]["data"]["effort"]), (0, "sonnet", "max"))
 
+    @NO_PAIRS
     def test_the_limit_saving_lowers_only_what_the_pair_of_the_agent_leaves_open(self):
         with open(self.cfg, "w") as f:
             json.dump({"executors": {"normal": {"model": "opus", "effort": "high"},
@@ -259,6 +268,7 @@ class Cli(unittest.TestCase):
         self.assertNotIn("economy", run("both"))                                # the whole pair is pinned: nothing is lowered
         self.assertEqual(run("devops")["economy"], {"model": "sonnet", "effort": "medium"})   # no own pair: as before
 
+    @NO_PAIRS
     def test_a_routed_partial_pair_keeps_the_saving_of_the_kind_the_task_has(self):
         # `hub route dN executor` names no --work: the kind (and with it the saving) is the one the task already has
         with open(self.cfg, "w") as f:
@@ -270,6 +280,7 @@ class Cli(unittest.TestCase):
         risky = self.task_of("maps", model="opus", effort="max", work="risky")
         self.assertNotIn("economy", self.hub("route", risky, "executor", "--name", "x", me="hub")[1][-1]["data"])   # risky is never lowered
 
+    @NO_PAIRS
     def test_a_routed_task_with_an_explicit_pair_is_not_lowered_by_the_saving(self):
         # the saving is on a task only if it was raised in economy mode: a task with a pair of its own (no economy) keeps it
         did = self.task_of("maps", model="opus", effort="high", work="normal")
@@ -294,6 +305,7 @@ class Cli(unittest.TestCase):
         r, evs = self.hub("route", self.task_of("maps"), "executor", "--name", "x", me="hub")   # no kind on the task: refused
         self.assertNotEqual(r.returncode, 0)
 
+    @NO_PAIRS
     def test_an_executor_raised_down_the_chain_or_by_the_owner_gets_the_pair_of_the_lead(self):
         # hub task run: the own pair is the one of the agent whose executor it is, not of the session typing the
         # command — the hub's executor raising a subtask, the owner from the terminal (the hub's executors)

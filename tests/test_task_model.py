@@ -42,7 +42,7 @@ class TaskModel(unittest.TestCase):
 
     def test_run_with_model_and_effort(self):
         self.assertIsNone(self.ev("task.run_requested", "hub-sweep", task="summary of the logs", model="sonnet",
-                                  effort="medium", **HUB))
+                                  effort="medium", **OWNER))
         sess, spawn = self.raise_ready()
         self.assertEqual((sess["model"], sess["effort"]), ("sonnet", "medium"))
         self.assertEqual((spawn["model"], spawn["effort"]), ("sonnet", "medium"))
@@ -54,14 +54,14 @@ class TaskModel(unittest.TestCase):
         self.assertNotIn("effort", spawn)
 
     def test_unknown_model_or_effort_is_refused(self):
-        self.assertIn("sonnet", self.ev("task.run_requested", "a", task="x", model="gpt-9", **HUB) or "")
-        self.assertIn("high", self.ev("task.run_requested", "b", task="x", effort="huge", **HUB) or "")
+        self.assertIn("sonnet", self.ev("task.run_requested", "a", task="x", model="gpt-9", **OWNER) or "")
+        self.assertIn("high", self.ev("task.run_requested", "b", task="x", effort="huge", **OWNER) or "")
         self.assertFalse(self.st.get("runs"))
 
     def test_a_task_routed_to_an_executor_keeps_its_model(self):
         self.ev("turn.started", "devops", marker=None, prompt_head="long work")
         self.assertIsNone(self.ev("delegation.created", None, session="devops", context="check the certificate",
-                                  for_session="maps", model="opus", effort="high", **MAPS))
+                                  for_session="maps", model="opus", effort="high", **OWNER))
         d = f"d{self.seq}"
         self.assertIsNone(self.ev("message.routed", d, route="executor", name="certs", **HUB))
         sess, spawn = self.raise_ready()
@@ -70,11 +70,21 @@ class TaskModel(unittest.TestCase):
     def test_the_hub_route_overrides_it(self):
         self.ev("turn.started", "devops", marker=None, prompt_head="long work")
         self.ev("delegation.created", None, session="devops", context="check", for_session="maps", effort="high",
-                **MAPS)
+                **OWNER)
         self.assertIsNone(self.ev("message.routed", f"d{self.seq}", route="executor", name="certs", model="sonnet",
-                                  **HUB))
+                                  **OWNER))
         sess, spawn = self.raise_ready()
         self.assertEqual((spawn["model"], spawn["effort"]), ("sonnet", "high"))
+
+    def test_an_agent_naming_a_model_is_refused_and_an_executor_inherits(self):
+        # fork stage 4: only the owner's word names a model (core/switch.may_choose); the rest take the raiser's choice
+        why = self.ev("task.run_requested", "hub-sweep", task="x", model="sonnet", **HUB)
+        self.assertIn("recommend", why or "")
+        self.assertFalse(self.st.get("runs"))
+        self.ev("session.model_set", "hub", model="opus", effort="high", **OWNER)
+        self.assertIsNone(self.ev("task.run_requested", "hub-sweep", task="x", **HUB))
+        sess, spawn = self.raise_ready()
+        self.assertEqual((sess["model"], sess["effort"], spawn["model"]), ("opus", "high", "opus"))
 
     def test_bad_model_on_a_task_is_refused(self):
         self.assertIsNotNone(self.ev("delegation.created", None, session="devops", context="x", for_session="maps",
@@ -117,7 +127,7 @@ class TaskModelCli(unittest.TestCase):
         j.append("session.requested", "hub", {"cwd": "/h", "session_id": "s-hub", "kind": "hub", "channel": "cli",
                                               "owner": True})
         j.append("delegation.created", None, {"session": "devops", "context": "x", "for_session": "maps",
-                                              "model": "opus", "effort": "high", **MAPS})
+                                              "model": "opus", "effort": "high", "channel": "web", "owner": True})
         (did,) = reducer_ids(self.state)
         (ev,) = self.hub("route", did, "executor", "--name", "certs")             # the task already carries model and effort
         self.assertEqual(ev["data"]["route"], "executor")

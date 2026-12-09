@@ -246,7 +246,10 @@ def pin_flags(words, need=False, task=None):
         kind = work if work is not None else (task or {}).get("work")
         saved = work is not None or (task or {}).get("economy")
         eco = modelrule.economy(cfg, mine) if kind == "normal" and saved and not pin else None
-        pin = {**(by_work or {}), **pin, **({"work": kind} if kind else {}), **({"economy": eco} if eco else {})}
+        # fork: the kind of work no longer picks a model — an executor takes the choice of whoever raised it, and only the
+        # owner's own `--model/--effort` names one (core/switch.may_choose); the pairs and the economy stay unused
+        pin = {**pin, **({"work": kind} if kind else {})}
+        eco = by_work = None
     return pin, words
 
 

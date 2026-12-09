@@ -64,8 +64,10 @@ class EffortCommand(unittest.TestCase):
         self.assertIsNotNone(why)                                                  # someone else's — no
         _, why = ev("session.effort_set", "maps", level="extreme", **owner)
         self.assertIn("medium", why or "")                                         # unknown level
-        acts, why = ev("session.effort_set", "maps", level="high", channel="session", owner=False, sender="maps")
-        self.assertIsNone(why)                                                     # to itself — allowed
+        _, why = ev("session.effort_set", "maps", level="high", channel="session", owner=False, sender="maps")
+        self.assertIsNotNone(why)                                                  # to itself on its own — no (fork: the owner's word only)
+        acts, why = ev("session.effort_set", "maps", level="high", **owner)
+        self.assertIsNone(why)                                                     # the owner — allowed
         spawn = [a for a in acts if a.get("do") == "spawn"]
         self.assertEqual([a.get("effort") for a in spawn], ["high"])               # idle — restarted right away, with high
         self.assertEqual(st["sessions"]["maps"]["effort"], "high")

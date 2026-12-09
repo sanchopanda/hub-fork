@@ -607,8 +607,8 @@ class WhoMay(unittest.TestCase):
         self.check("session stop", "session.stop_requested", "maps-1", {}, ask=("owner", "hub", "session", "raiser"))
         self.check("session interrupt", "session.interrupt_requested", "maps-1", {}, prep=busy,
                    ask=("owner", "hub", "session", "raiser"))
-        self.check("session effort", "session.effort_set", "other", {"level": "high"}, ask=("owner", "hub", "self"))
-        self.check("session model", "session.model_set", "other", {"model": "sonnet"}, ask=("owner", "hub", "self"))
+        self.check("session effort", "session.effort_set", "other", {"level": "high"}, ask=("owner",))
+        self.check("session model", "session.model_set", "other", {"model": "sonnet"}, ask=("owner",))
 
     def test_hub_commands(self):
         self.check("restart", "hub.restart_requested", None, {"parts": [], "now": False, "why": None})
