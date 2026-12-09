@@ -11657,6 +11657,38 @@ class PageInChrome(test_web.WebTest):
         made = [e["data"] for e in sent if e["type"] == "project.created"]
         self.assertEqual([(d["slug"], d["name"], d["repos"]) for d in made], [("coffee-shop", "Coffee shop", ["/code/coffee"])])
 
+    def test_the_model_menu_under_the_input_field_lists_the_models_of_the_sessions_own_provider(self):
+        # the menu of the bottom line (js/modelpicker.js) is not Claude's list for everyone: an agy session sees agy's models, a Codex
+        # one Codex's, an OpenCode one OpenCode's; "Default" is its provider's default (<provider>/), the marked row is the one it has
+        self.seed_engine_catalogs()
+        own = {"channel": "cli", "owner": True}
+        sessions = {"s-claude": "opus", "s-codex": "codex/gpt-6.2-sol", "s-agy": "agy/", "s-agy2": "agy/gemini-4-neon",
+                    "s-oc": "opencode/deepseek/deepseek-v4-pro"}
+        self.ev("codex.host", None, on=True, channel="core")   # the hub has the Codex host: codex/<model> is accepted
+        for n, model in sessions.items():
+            self.ev("session.requested", n, session_id=n, cwd="/w", **own)
+            self.ev("session.started", n, session_id=n)
+            self.ev("session.model_set", n, model=model, **own)
+        rows = ("JSON.stringify([...document.querySelectorAll('.stat-mod .menu [role=menuitemcheckbox]:not(.mod-eff)')]"
+                ".map((x) => [x.textContent.trim(), x.getAttribute('aria-checked')]))")
+        steps = []
+        for n in sessions:
+            steps += [{"go": f"http://127.0.0.1:{self.port}/#/s/{n}"}, {"until": "document.querySelector('.stat-mod .menu-btn')", "ms": 8000}, {"sleep": 1200},   # the lists of the engines come in
+                      {"eval": "(document.querySelector('.stat-mod .menu-btn').click(), 1)"}, {"sleep": 700}, {"eval": rows},
+                      {"eval": "document.querySelector('.stat-mod .menu-btn').innerText"}]
+        got = self.page(*steps)
+        menu = {n: json.loads(got[5 + 7 * i]["eval"]) for i, n in enumerate(sessions)}
+        label = {n: got[6 + 7 * i]["eval"] for i, n in enumerate(sessions)}
+        self.assertEqual([r[0] for r in menu["s-claude"]][:4], ["Opus", "Sonnet", "Fable", "Haiku"])
+        self.assertEqual(menu["s-codex"], [["GPT-6.2-Sol", "true"], ["Default", "false"]])
+        self.assertEqual(menu["s-agy"], [["Gemini 4 Neon", "false"], ["Orchestrator", "false"], ["Default", "true"]])
+        self.assertEqual(menu["s-agy2"], [["Gemini 4 Neon", "true"], ["Orchestrator", "false"], ["Default", "false"]])
+        self.assertEqual(menu["s-oc"], [["deepseek/deepseek-v4-pro", "true"], ["Default", "false"]])
+        for n in ("s-codex", "s-agy", "s-agy2", "s-oc"):
+            self.assertNotIn("Opus", [r[0] for r in menu[n]], n)
+        self.assertNotIn("Agy/", " ".join(label.values()))                                        # never the raw provider string
+        self.assertIn("Antigravity · Default", label["s-agy"])                                    # a provider alone: its default model
+
     def test_the_model_window_shows_each_providers_limit_under_it(self):
         self.seed_engine_catalogs()
         now = time.time()

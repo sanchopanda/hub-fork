@@ -6,7 +6,7 @@ import { moreMenu } from "./menu.js";
 import { banner, post } from "./api.js";
 import { t } from "./i18n.js";
 import { el } from "./dom.js";
-import { openEnginePicker, providerName } from "./enginepicker.js";
+import { openEnginePicker, providerName, modelsOf } from "./enginepicker.js";
 
 const changing = new Set();   // "model|effort" + the session whose change is still waiting for the core's answer: a second choice is not sent
 
@@ -26,6 +26,8 @@ export function modelTitle(id) {
   if (id === "default") return t("web.dock.model_default");
   const cx = codexTitle(id);
   if (cx) return cx;
+  const bare = /^(agy|opencode|codex)\/$/.exec(id);   // a provider alone: its default model, not the raw string
+  if (bare) return `${providerName(bare[1])} · ${t("web.dock.model_default")}`;
   const other = /^(agy|opencode)\/(.+)$/.exec(id);   // the engines the core drives itself (core/engines.py)
   if (other) return `${providerName(other[1])} · ${other[2]}`;
   if (id.startsWith("codex/")) id = id.slice(6) || id;
@@ -42,6 +44,7 @@ const shortTitle = (id) => parse(id)?.family || modelTitle(id).replace(/ \(1M\)$
 // button disagree
 function shown(s) {
   const own = s.model || "default", run = s.info?.model;
+  if (/^(agy|opencode|codex)\/$/.test(own) && run) return own + run.replace(/^codex\//, "").replace(/-(low|medium|high|xhigh)$/, "");   // a provider alone: the model it runs on, without its level
   const same = run === own || "codex/" + run === own   // a Codex session reports the bare id
     || parse(run || "")?.family.toLowerCase() === own.replace(/\[1m\]$/i, "");   // an alias matches by family
   return run && (own === "default" || same) ? run : own;
@@ -96,12 +99,28 @@ const effortOptions = (s, dflt) => options(s, { key: "effort", own: s.effort || 
 
 // the levels are also a section in the model menu (class mod-eff): on a narrow screen there is no level button, and the
 // style shows the section only there — so the level can be changed from a phone too
+// the models of the session's own provider (core/engines.py): Claude's from the snapshot, the other engines' from their lists
+// (GET /api/engines). "Default" is the provider's default model — `<provider>/` — not the hub's, which may be another provider
+function rows(s, own) {
+  const provider = s.provider && s.provider !== "claude" ? s.provider : null;
+  if (!provider) {
+    const ids = [...new Set([...(S.snap?.commands?.models || []), "default"])];
+    if (!ids.includes(own)) ids.splice(-1, 0, own);   // the full id as its own row — before "Default"
+    return { ids, dflt: "default", name: (id) => modelTitle(id) };
+  }
+  const listed = modelsOf(provider, render) || [], names = new Map(listed.map((m) => [`${provider}/${m.id}`, m.label || m.id]));
+  const dflt = provider + "/", ids = [...names.keys(), dflt];
+  if (!ids.includes(own)) ids.splice(-1, 0, own);   // what the session has and the list lacks — its own row
+  return { ids, dflt, name: (id) => id === dflt ? t("web.dock.model_default") : names.get(id) || id.slice(provider.length + 1) };
+}
+
 export function modelControl(s) {
   // the choice is only s.model; info.model merely captions the button and the marked row
-  const own = s.model || "default", now = shown(s), label = modelTitle(now);
-  const ids = [...new Set([...(S.snap?.commands?.models || []), "default"])];
-  if (!ids.includes(own)) ids.splice(-1, 0, own);   // the full id as its own row — before "Default"
-  const items = options(s, { key: "model", own, ids, title: (id) => id === own && own !== "default" ? label : modelTitle(id),
+  const own = s.model || "default", now = shown(s), label = modelTitle(now), set = rows(s, own);
+  // the marked row: a provider alone is the provider's default row, as "default" is Claude's
+  const marked = own === "default" ? set.dflt : own;
+  const items = options(s, { key: "model", own: marked, ids: set.ids,
+    title: set.name,
     path: "/api/session/model", body: (id) => ({ model: id }) });
   items.unshift({ label: t("web.engines.open"), onClick: () => openEnginePicker(s) }, { sep: true });   // provider, model, level
   if (isRunner(s)) items.unshift({ text: t("web.dock.model_executor_note") }, { sep: true });

@@ -317,6 +317,8 @@ html:not(.th-clean) .composer.rec:has(> .attach):not(:has(> .to-line, > .reply-b
 :is(.stat-par, .stat-mod, .stat-eff) > .menu-btn[aria-expanded="true"]::after { transform: rotate(45deg); margin-block: -3px 0; margin-inline: 4px 0; }
 :is(.stat-par, .stat-mod, .stat-eff) > .menu { inset-inline-start: 0; inset-inline-end: auto; min-width: 250px; }
 :is(.stat-par, .stat-mod, .stat-eff) .menu-item { white-space: nowrap; }
+/* an engine with hundreds of models (OpenCode) must not push its list out of the window: the menu scrolls */
+.stat-mod > .menu { max-height: min(60vh, 440px); overflow-y: auto; }
 .par-short { display: none; }
 @container status (max-width: 520px) { .par-long { display: none; } .par-short { display: inline; } }
 /* the session model and the reasoning level: after the executors chip, they don't shrink; the menu opens above the

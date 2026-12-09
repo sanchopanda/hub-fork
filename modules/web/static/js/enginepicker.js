@@ -33,6 +33,14 @@ async function engines() {
   cache = { at: Date.now(), data: await r.json() };
   return cache.data;
 }
+// the models of one provider for the menu under the input field (modelpicker.js): what the list holds now (null — not read yet).
+// The first ask starts the reading and `again` is called when it is in, so the menu is drawn anew with the models
+let asking = false;
+export function modelsOf(provider, again) {
+  if (cache?.data?.[provider]) { if (Date.now() - cache.at >= 60000) engines().then(again, () => {}); return cache.data[provider].models || []; }
+  if (!asking) { asking = true; engines().then(again, () => {}).finally(() => { asking = false; }); }
+  return null;
+}
 
 function row(label, ...kids) {
   const r = el("div", "eng-row");
