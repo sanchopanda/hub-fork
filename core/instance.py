@@ -113,6 +113,12 @@ def name_of_folder(state, default_state=None):
     return name if _format(name) else None
 
 
+def isolated():
+    """This hub shares nothing with the machine's other hubs (the fork copy, tools/fork_up.sh): it does not read their registry,
+    does not list them, does not touch their ports, passwords or services (owner's word 09.12). HUB_ISOLATED=1 in its environment."""
+    return os.environ.get("HUB_ISOLATED") == "1"
+
+
 def registry_dir():
     """The folder of the machine's registry of hubs (this user's): next to the OS settings folder of the hub."""
     import platforms
@@ -236,6 +242,8 @@ def write(state, data):
 def entries(folder=None):
     """The registry: [entry] sorted by name, each with "gone": True when its state folder is no longer there (removed by
     hand: offer to drop the entry). Garbage is skipped, not an error."""
+    if isolated():
+        return []   # the machine's other hubs are not its business: whatever folder is named
     folder = folder or registry_dir()
     try:
         files = sorted(os.listdir(folder))

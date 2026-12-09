@@ -3217,6 +3217,9 @@ class Web:
                     from core import pagepass
                     return self.send(200, json.dumps({"signin": pagepass.state()}))
                 if self.path == "/api/instances":   # Settings -> Main -> Hubs on this computer
+                    from core import instance as _instance
+                    if _instance.isolated():   # the fork copy shares nothing with them: no block on the page (as an older server)
+                        return self.send(404, json.dumps({"error": "not here"}))
                     from modules.web import instancesweb
                     return self.send(200, json.dumps(instancesweb.status(web), ensure_ascii=False))
                 if self.path == "/api/secrets":   # Settings -> Secrets: the vault without values (modules/web/secretsweb.py)
@@ -3774,6 +3777,9 @@ class Web:
                     from modules.web import signin
                     return signin.signout(web, self)
                 if self.path == "/api/instances":   # "Add a hub", "Remove", "Password": the install runs apart from this server
+                    from core import instance as _instance
+                    if _instance.isolated():
+                        return self.send(404, json.dumps({"error": "not here"}))
                     from modules.web import instancesweb
                     code, msg, *cookie = instancesweb.act(web, body, self)
                     if cookie and cookie[0]:   # a password set or changed for this hub: this tab stays signed in

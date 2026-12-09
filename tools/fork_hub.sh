@@ -28,6 +28,8 @@ FORK_CODEX_BIN="${FORK_CODEX_BIN:-codex}"
 unset HUB_SESSION HUB_TREE HUB_AGENT_FILE HUB_ACCOUNT HUB_UP_CORE HUB_UP_CHILD HUB_NESTED_FLAGS HUB_NESTED_DENY \
       HUB_OWNER_CLAUDE_CONFIG_DIR HUB_SERVICE_INTERACTIVE CLAUDE_CODE_OAUTH_TOKEN
 
+# the copy shares nothing with the machine's other hubs: it neither reads their registry nor lists or changes them (core/instance.isolated)
+export HUB_ISOLATED=1
 export HUB_STATE_DIR="$FORK_STATE"
 export HUB_CONFIG_DIR="$FORK_CONFIG"
 export HUB_WEB_PORT="$FORK_WEB_PORT"

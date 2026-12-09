@@ -52,14 +52,17 @@ class ForkUp(unittest.TestCase):
     def test_claude_gets_no_token_and_no_folder_of_its_own(self):
         done = self.run_up()
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn("token_length=0 config= open=\n", done.stdout)
+        self.assertIn("token_length=0 config= open= isolated=1\n", done.stdout)
         self.assertFalse(os.path.exists(os.path.join(self.state, "claude-home")))
 
     def test_the_callers_token_and_folder_never_leak_in(self):
         done = self.run_up(CLAUDE_CODE_OAUTH_TOKEN="callers-own-token", CLAUDE_CONFIG_DIR="/somewhere/else")
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn("token_length=0 config= open=\n", done.stdout)
+        self.assertIn("token_length=0 config= open= isolated=1\n", done.stdout)
         self.assertNotIn("callers-own-token", done.stdout + done.stderr)
+
+    def test_the_copy_is_isolated_from_the_other_hubs_of_the_machine(self):
+        self.assertIn("isolated=1", self.run_up().stdout)
 
     def test_the_vault_is_not_asked_for_anything(self):
         done = self.run_up()
@@ -71,11 +74,11 @@ class ForkUp(unittest.TestCase):
         with open(os.path.join(config, "hub.json"), "w") as f:
             f.write('{"claude_config_dir": "' + os.path.join(self.dir, "named") + '"}')
         done = self.run_up()
-        self.assertIn(f"open={os.path.join(self.dir, 'named')}\n", done.stdout)
+        self.assertIn(f"open={os.path.join(self.dir, 'named')} ", done.stdout)
 
     def test_the_variable_is_the_first_value_of_the_setting(self):
         done = self.run_up(FORK_CLAUDE_CONFIG_DIR=os.path.join(self.dir, "first"))
-        self.assertIn(f"open={os.path.join(self.dir, 'first')}\n", done.stdout)
+        self.assertIn(f"open={os.path.join(self.dir, 'first')} ", done.stdout)
         self.assertIn(os.path.join(self.dir, "first"), open(os.path.join(self.state, "config", "hub.json")).read())
 
 

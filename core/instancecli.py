@@ -409,7 +409,10 @@ def _engine(config_dir):
 
 
 def rows():
-    """The hubs of this machine: the main one (when it stands) and every registry entry."""
+    """The hubs of this machine: the main one (when it stands) and every registry entry. An isolated hub (the fork copy) has no
+    neighbours to list."""
+    if instance.isolated():
+        return []
     out = []
     main = instance.main_state()
     if uninstall.marked(main):
@@ -491,6 +494,8 @@ def _say(*args, **kw):
 def main(argv, say=_say):
     sub, rest = (argv[0], argv[1:]) if argv else ("", [])
     try:
+        if instance.isolated():
+            raise Refused(i18n.t("cli.instance.isolated"))
         if sub == "new":
             return new(rest, say=say)
         if sub == "list":

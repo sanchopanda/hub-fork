@@ -59,6 +59,8 @@ unset HUB_SESSION HUB_TREE HUB_AGENT_FILE HUB_ACCOUNT HUB_UP_CORE HUB_UP_CHILD H
 unset CLAUDE_CODE_OAUTH_TOKEN FORK_SECRET_DONE CLAUDE_CONFIG_DIR HUB_CONFIG
 FORK_CLAUDE_OPEN="$(FORK_CLAUDE_CONFIG_DIR="$FORK_CLAUDE_CONFIG_DIR" "$FORK_PYTHON" "$REPO/tools/fork_claude_dir.py" "$FORK_CONFIG")"
 export FORK_CLAUDE_OPEN
+# the copy shares nothing with the machine's other hubs: it neither reads their registry nor lists or changes them (core/instance.isolated)
+export HUB_ISOLATED=1
 export HUB_FORK_CLAUDE_OPEN="${FORK_CLAUDE_OPEN:-@default}"   # the page compares the setting with it
 export HUB_STATE_DIR="$FORK_STATE"
 export HUB_CONFIG_DIR="$FORK_CONFIG"
@@ -76,7 +78,7 @@ PROFILE="$("$FORK_PYTHON" "$REPO/tools/fork_guard.py" "$FORK_STATE" "$FORK_CONFI
 
 if [ -n "${FORK_UP_DRY_RUN:-}" ]; then   # tests: what the copy would get, not started
     dry_token="${CLAUDE_CODE_OAUTH_TOKEN:-}"
-    echo "token_length=${#dry_token} config=${CLAUDE_CONFIG_DIR:-} open=${FORK_CLAUDE_OPEN}"
+    echo "token_length=${#dry_token} config=${CLAUDE_CONFIG_DIR:-} open=${FORK_CLAUDE_OPEN} isolated=${HUB_ISOLATED}"
     exit 0
 fi
 
