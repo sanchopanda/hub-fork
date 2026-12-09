@@ -40,7 +40,7 @@ import traceback
 import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-from core import busstate, catalog, chain, coretext, delegations, forms, i18n, identity, minihub, net, news, owner, reducer, shown, specmode, spool, tools, views  # noqa: E402
+from core import busstate, catalog, chain, coretext, cutgroup, delegations, engines, forms, i18n, identity, minihub, net, news, owner, reducer, shown, specmode, spool, tools, views  # noqa: E402
 from core.daemon import default_state_dir  # noqa: E402
 from core.hold import Hold  # noqa: E402
 from modules.jira import links as jira  # noqa: E402
@@ -1728,6 +1728,51 @@ class Bot:
         if ids:
             self.st["cards"][f"spec:{d['id']}"] = ids[-1]
 
+    cut_cards = True   # the card for sessions a limit cut; the stock tests of the status lines switch it off (they count messages)
+
+    def cut_card(self, st, name):
+        """The sessions one provider's limit cut (core/cutgroup.py): one card for the group with a button for every other provider
+        that has room and "Wait for the reset" — the page's window. Without a press nothing changes: the cut turns wait for the
+        reset. The questions about executors the owner chose a model for himself are the page's only (they wait)."""
+        cut = (st["sessions"].get(name) or {}).get("limit_cut")
+        if not self.cut_cards or not isinstance(cut, dict) or cut.get("decided") or self.quiet():   # quiet: it waits on the page
+            return
+        if cut.get("account") is not None or (st.get("account") or {}).get("active"):
+            return   # an account pool moves the session to another account by itself: nothing for the owner to choose
+        found = next((g for g in cutgroup.groups(st, self.clock()) if name in g["sessions"]), None)
+        if not found or f"cut:{found['key']}" in self.st["cards"]:
+            return
+        provider = engines.NAMES.get(found["provider"], found["provider"])
+        when = (i18n.t("telegram.cut_resets", when=time.strftime("%d.%m %H:%M", time.localtime(found["resets"])))
+                if found["resets"] else i18n.t("telegram.cut_no_reset"))
+        rows = [[{"text": (engines.NAMES[o["provider"]] + " · " + (i18n.t("telegram.cut_pay") if o["pay"] else
+                           i18n.t("telegram.cut_left", pct=round(o["left"] * 100)) if o["left"] is not None else i18n.t("telegram.cut_open")))[:60],
+                  "callback_data": self.key({"do": "cut", "group": found["key"], "choice": o["provider"]})}]
+                for o in found["options"]]
+        rows.append([{"text": i18n.t("telegram.cut_wait"), "callback_data": self.key({"do": "cut", "group": found["key"], "choice": "wait"})}])
+        ids = self.send(i18n.t("telegram.cut_card", provider=provider, names=", ".join(found["sessions"]), when=when), buttons=rows)
+        if ids:
+            self.st["cards"][f"cut:{found['key']}"] = ids[-1]
+
+    def cut_press(self, payload, cq):
+        """A press on a cut card: `cut.decided` from his Telegram, waiting for the core's decision -> the line to show."""
+        import uuid
+        from core import journal
+        path, req = self.journal, uuid.uuid4().hex[:12]
+        start = journal.mark(path)
+        self.put("cut.decided", None, {"group": payload["group"], "choice": payload["choice"], "req": req})
+        seq, why = journal.decided(path, req, self.spec_wait, 1 << 20, start=start)
+        card = (cq.get("message") or {}).get("message_id")
+        if why:
+            return str(coretext.human(why))[:190]
+        if seq is None:
+            return i18n.t("telegram.cut_queued")
+        done = i18n.t("telegram.cut_done_wait") if payload["choice"] == "wait" else i18n.t(
+            "telegram.cut_done_move", provider=engines.NAMES.get(payload["choice"], payload["choice"]))
+        if card:
+            self.edit_done(card, done)
+        return done[:190]
+
     def spec_press(self, payload):
         """A press on a spec card: the same steps as the page (specmode.request) -> the answer's note."""
         st = self.reader.state
@@ -2084,6 +2129,8 @@ class Bot:
                 note = i18n.t("telegram.stop_pressed")
             else:
                 note = i18n.t("telegram.stop_gone")
+        elif payload["do"] == "cut":   # a button of the card for sessions a limit cut (core/cutgroup.py)
+            note = self.cut_press(payload, cq)
         elif payload["do"] == "spec":   # "Accept" / "Drop" on a spec card (core/specmode.py)
             note = self.spec_press(payload)
         elif payload["do"] == "here":   # /here's "Make an agent" / "Make a direction" / "Cancel"
@@ -2632,6 +2679,7 @@ class Bot:
             d = specmode.open_of(st, name)
             if d and specmode.awaiting(d, st["sessions"].get(name)) and f"spec:{d['id']}" not in self.st["cards"]:
                 self.spec_card(d)
+            self.cut_card(st, name)   # the turn was cut by a provider's limit: the owner chooses where it goes on (or waits)
             return
         if kind in BUS_CARDS:   # a ready card of the hub bus (core/buscards): shown like a form, answered by its buttons
             card = self.bus_card(st, kind, data, ev)

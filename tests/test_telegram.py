@@ -141,6 +141,7 @@ class TelegramTest(unittest.TestCase):
         self.j.append("session.requested", "hub", {"cwd": "/w", "session_id": "h", "kind": "hub"})
         self.j.append("session.started", "hub", {"session_id": "h"})
         self.bot = tg.Bot(self.state, tg.Api("1:x", base=self.fake.base))
+        self.bot.cut_cards = False   # the card for sessions a limit cut (tests/test_telegram_cut.py): these tests count the stock messages
         self.bot.catch_up()
 
     def tearDown(self):
