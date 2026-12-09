@@ -209,7 +209,7 @@ function group(g, rows, forks = [], total = rows.length) {
     li.dataset.sub = sg.id;
     sh.type = "button";
     sh.setAttribute("aria-expanded", String(open));
-    sh.append(chevron(open), el("span", "gt", sg.title), ...(sg.note ? [el("span", "sg-note", sg.note)] : []), countBadge(sg.rows.length));
+    sh.append(chevron(open), el("span", "gt", sg.title), countBadge(sg.rows.length));
     if (!open) foldDot(sh, sg.rows.concat(forks.filter((f) => sg.rows.some((r) => r.name === parentOf(f)))));
     sh.addEventListener("click", () => { foldClick("g:" + id, id, !open); renderList(); });
     if (sg.project) {   // a project (projects.js): its menu — the model window, rename, archive
@@ -222,6 +222,7 @@ function group(g, rows, forks = [], total = rows.length) {
       hw.append(sh, more);
       li.append(hw);
     } else li.append(sh);
+    if (sg.note) li.append(el("div", "sg-note", sg.note));   // the project's model, a line under its name
     ul.append(li);
     if (open && !sg.rows.length && sg.project) ul.append(el("li", "g-empty", t("web.project.empty")));
     if (open) rowsInto(ul, sg.rows, forks, "s");

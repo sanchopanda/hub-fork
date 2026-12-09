@@ -29,7 +29,7 @@ export function projectSubgroups(group, rows) {
     (slug && by.has(slug) ? by.get(slug) : loose).push(r);
   }
   const out = mine.map((p) => ({ id: "proj-" + p.slug, title: p.name, note: modelNote(p), project: p, rows: by.get(p.slug) }));
-  out.push({ id: "proj-none", title: t("web.project.none"), note: "", project: null, rows: loose });
+  if (loose.length) out.push({ id: "proj-none", title: t("web.project.none"), note: "", project: null, rows: loose });   // no empty "No project"
   return out;
 }
 
