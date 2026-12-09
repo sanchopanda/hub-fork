@@ -2,9 +2,10 @@
 // plates, and a dialog with the other providers that have room and "Wait for the reset". Nothing is chosen for the owner: until he
 // answers the cut turns wait for the reset and continue on the same model (core/limitresume.py). The choice goes to the cascade of
 // each cut session (rules 5 and 7): the executors the owner chose a model for himself are asked in the same dialog.
-import { el } from "./dom.js";
+import { el, time } from "./dom.js";
+import { clock } from "./clock.js";
 import { banner, post } from "./api.js";
-import { t } from "./i18n.js";
+import { locale, t } from "./i18n.js";
 import { S, render } from "./state.js";
 import { plate } from "./limbar.js";
 import { providerName } from "./enginepicker.js";
@@ -18,10 +19,10 @@ export function renderCutcard(host) {
   if (!groups.length) { host.hidden = true; host.replaceChildren(); return; }
   host.hidden = false;
   host.replaceChildren(...groups.map((g) => {
-    const card = el("div", "cutcard"), at = g.resets ? new Date(g.resets * 1000) : null;
+    const card = el("div", "cutcard"), at = g.resets ? `${clock(g.resets, locale, { weekday: "short" })} ${time(g.resets)}` : null;
     card.dataset.key = g.key;
     card.append(el("div", "cutcard-head", t("web.cut.head", { provider: providerName(g.provider) })),
-      el("div", "cutcard-line", (at ? t("web.cut.resets", { when: at.toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" }) }) : t("web.cut.no_reset"))),
+      el("div", "cutcard-line", (at ? t("web.cut.resets", { when: at }) : t("web.cut.no_reset"))),
       el("div", "cutcard-line", t("web.cut.cut", { names: g.sessions.join(", ") })));
     const b = el("button", "btn small", t("web.cut.choose"));
     b.type = "button";
