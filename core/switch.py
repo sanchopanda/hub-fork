@@ -1,0 +1,81 @@
+"""Who a change of model reaches (fork stage 4, docs/superpowers/specs/2026-12-07-hub-fork-design.md §8.6).
+
+When the owner changes the model of a session, the change goes down: to the executors it raised, to theirs, and so on. A
+descendant the owner once gave a model himself is *pinned*: the owner is asked about it in the same window. The central hub
+does not pass its change down. A session that finished its work keeps the model it had.
+
+Pure functions of the state: no clock of their own, no I/O. The reducer applies the plan (`session.switch_requested`), the page
+and the CLI show it before it is applied (`preview`)."""
+from core import engines
+
+# a session that has not finished its work: it may be asleep, but it is woken by a message or by whoever raised it
+ACTIVE = ("starting", "idle", "busy", "dialog", "held", "parked", "asleep")
+FINISHED = ("retired", "closed", "failed", "removed")   # an executor that handed over its task or was stopped; gone ones
+
+
+def active(sess):
+    return bool(sess) and sess.get("state") in ACTIVE
+
+
+def members(st, name):
+    """The sessions one level below `name`: the ones it raised. Stage 5 adds the directions of a project here."""
+    return [n for n, s in (st.get("sessions") or {}).items() if s.get("raised_by") == name and n != name]
+
+
+def descendants(st, name):
+    """Every session below `name`, all levels, in the order of discovery. A loop in `raised_by` is walked once; the central
+    hub (`kind: hub`) passes nothing down."""
+    sessions = st.get("sessions") or {}
+    if (sessions.get(name) or {}).get("kind") == "hub":
+        return []
+    out, seen, queue = [], {name}, [name]
+    while queue:
+        for child in members(st, queue.pop(0)):
+            if child not in seen:
+                seen.add(child)
+                out.append(child)
+                queue.append(child)
+    return out
+
+
+def exhausted(st, provider, now):
+    """Whether the provider's limit is used up now: a window at 100% whose reset is still ahead (or not known)."""
+    row = (st.get("provider_limits") or {}).get(provider) or {}
+    for w in row.get("windows") or []:
+        if (w.get("used") or 0) >= 0.999 and (w.get("resets") is None or w["resets"] > now):
+            return True
+    return False
+
+
+def left(st, provider, now):
+    """What is left of the provider's tightest window, 0…1; None when the board knows nothing (an engine billed by tokens
+    has no window either)."""
+    row = (st.get("provider_limits") or {}).get(provider) or {}
+    shares = [1 - w["used"] for w in row.get("windows") or [] if w.get("used") is not None
+              and (w.get("resets") is None or w["resets"] > now or w["used"] < 0.999)]
+    return min(shares) if shares else None
+
+
+def preset(st, provider, now):
+    """The answer the window marks beforehand for a pinned descendant: keep it while its provider has a limit, move it when
+    the limit is used up."""
+    return "move" if exhausted(st, provider, now) else "keep"
+
+
+def plan(st, root, now=0):
+    """What a change at `root` does. {"moves": the active descendants that follow on their own; "pinned": [{"name",
+    "provider", "left", "preset"}] the active ones with a choice of the owner's — he is asked; "finished": the ones that
+    keep their model}. The root itself is not in the lists: the change is made on it."""
+    sessions = st.get("sessions") or {}
+    moves, pinned, finished = [], [], []
+    for name in descendants(st, root):
+        sess = sessions[name]
+        if not active(sess):
+            finished.append(name)
+        elif sess.get("model_pin"):
+            provider = engines.provider_of(sess.get("model") or "") or engines.DEFAULT_PROVIDER
+            pinned.append({"name": name, "provider": provider, "left": left(st, provider, now),
+                           "preset": preset(st, provider, now)})
+        else:
+            moves.append(name)
+    return {"moves": moves, "pinned": pinned, "finished": finished}
