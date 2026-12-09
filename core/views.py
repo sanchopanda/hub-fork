@@ -166,6 +166,7 @@ class Reader:
         # send receipt: (addressee, client_id) -> {error, code?, seq} — a core rejection of an owner message from the page;
         # refusing — a rejected message waits for its core.rejected (the reason is in it)
         self.refused, self.refusing = {}, {}
+        self.last_switch = {}   # session -> the feed line of its last change of model: the hand-over's count goes onto it
 
     def feed_all(self, events, last=None):
         """A batch of journal events: the outcome of each but the last is known — without a state copy (reducer.verdicts);
@@ -302,6 +303,12 @@ class Reader:
             return
         if why is None and event["type"] == "turn.tool" and data.get("name") == "TodoWrite" and not data.get("parent"):
             self.todos[name] = (data.get("input") or {}).get("todos") or []
+        if why is None and event["type"] == "session.handoff" and data.get("turns") and name in self.last_switch:
+            item = self.last_switch[name]
+            if not item.get("handed"):
+                item["handed"] = True
+                item["text"] += i18n.t("core.views.handoff_turns", n=data["turns"])
+                self.touch(name, item)
         if why is None and event["type"] == "session.interrupt_requested":
             self.interrupted.add(name)
         if why is None and event["type"] == "turn.result" and data.get("is_error") and name in self.interrupted:
@@ -371,6 +378,8 @@ class Reader:
                 item["k"] = self.keys
                 self.touch(who, item)
                 line.append(item)
+                if item.get("code") == "switch":
+                    self.last_switch[who] = item   # the hand-over that follows is told on this line (core/handoff.py)
                 if item.get("kind") == "tool":
                     self.tools[item["id"]] = item
                 if len(line) > self.limit:

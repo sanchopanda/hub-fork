@@ -3099,6 +3099,8 @@
  "core.views.auto_allow": "Ядро разрешило само: {what}",
  "core.views.auto_allowed": "ядро разрешило само: {what}",
  "core.views.away": "вы ушли: сессии и хаб решают без вас, ваши решения (деньги, прод, люди) ждут вас",
+ "core.views.handoff_turns": " — передача дел, ходов: {n}",
+ "core.reducer.handoff_who": "передачу дел пишет ядро",
  "core.views.switched": "→ {choice}",
  "core.views.switched_cascade": "→ {choice} — выбор {root}",
  "core.views.switched_default": "модель по умолчанию",

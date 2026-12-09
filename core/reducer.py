@@ -1129,6 +1129,8 @@ def _apply(st, ev, actions):
                                    {**data, "is_error": True} if hook_refused(data) else data)
         _handoff_result(st, ev, data, actions, ctx)
         limitsboard.note_spend(st, st["sessions"].get(ev.get("entity")), data, ev["ts"])   # for showing (core/limitsboard.py)
+        if data.get("turns") and not data.get("is_error") and ev.get("entity") in st["sessions"]:
+            _seen(st, st["sessions"][ev["entity"]], ev["ts"])   # the engine of this turn has now seen the conversation up to here
         if isinstance(data.get("context"), int) and ev.get("entity") in st["sessions"]:
             # conversation length is the context of the last model call: the core compacts a long conversation by it (compact_idle)
             st["sessions"][ev["entity"]]["context"] = data["context"]
@@ -2358,8 +2360,15 @@ def _session_event(st, ev, data, actions):
         # session restarts at once
         _chooser(st, sess, data)
         model, asked = _model_checked(st, data)
-        _apply_model(sess, model, asked, pin=True)   # the owner chose it for this session himself: a pin (core/switch.py)
+        _apply_model(st, sess, model, asked, pin=True)   # the owner chose it for this session himself: a pin (core/switch.py)
         _pending_drop(st, name)   # a later word of his answers a question about it
+        return
+    if kind == "session.handoff":
+        # the core handed the account of the work to the new engine with a message (core/handoff.attach): the debt is paid
+        if ev.get("src") != "core":
+            raise Rejected(T("core.reducer.handoff_who", "the core writes the hand-over"))
+        if sess:
+            sess.pop("owes_handoff", None)
         return
     if kind == "session.switch_requested":
         return _switch_requested(st, ev, data, name, sess)
@@ -2865,6 +2874,7 @@ def _session_event(st, ev, data, actions):
         sess.pop("idle_compacted", None)   # the conversation grows again: it can be compacted again
         refusals.turn(sess, data)   # a turn on a later message: a cut would take its work too (core/refusals.py)
         old_marker = sess.get("turn_marker")
+        sess["turn_by"] = _provider_key(st, sess)   # the engine this turn runs on, even if the model is changed during it
         sess["turn_marker"] = data.get("marker")   # which message the turn is on: the continuation after a limit (_continues)
         # a new turn: the session was free, or a letter starts it with no Stop between. A message inserted mid-turn
         # (`--now`, a watchdog) or a notice without a marker (a background helper ended) is the same turn, and it changes
@@ -3907,10 +3917,22 @@ def _model_checked(st, data):
     return model, asked
 
 
-def _apply_model(sess, model, asked, pin):
+def _provider_key(st, sess):
+    """Who a session's conversation is on now: its provider, or the hub's default one while it has no model of its own (Codex on
+    a hub entirely on Codex, otherwise Claude)."""
+    return engines.provider_of(sess.get("model") or "") or ("codex" if ((st.get("codex") or {}).get("whole")) else "claude")
+
+
+def _seen(st, sess, ts):
+    """The engine of the turn that just ended has the conversation up to ts (a hand-over to it later starts there)."""
+    sess.setdefault("seen_by", {})[sess.get("turn_by") or _provider_key(st, sess)] = ts
+
+
+def _apply_model(st, sess, model, asked, pin):
     """Put a checked choice into a session and give it a new process with the same conversation (a running turn is not
     interrupted: _respawn). pin: the owner chose it for this session himself — a pin (core/switch.py); a choice that came
     down the cascade is not. A level the new provider does not have is dropped."""
+    before = _provider_key(st, sess)
     if model == "default":
         sess.pop("model", None)
         sess.pop("model_pin", None)
@@ -3924,6 +3946,10 @@ def _apply_model(sess, model, asked, pin):
             sess["effort"] = level
         elif sess.get("effort") not in engines.caps(engines.provider_of(sess["model"]) or engines.DEFAULT_PROVIDER).efforts:
             sess.pop("effort", None)
+    after = _provider_key(st, sess)
+    if after != before:   # another engine, another conversation: it is handed the work when the next message reaches it
+        sess["owes_handoff"] = {"from": engines.NAMES.get(before, before), "to": engines.NAMES.get(after, after),
+                               "since": (sess.get("seen_by") or {}).get(after, 0)}
     _respawn(sess)
 
 
@@ -3935,16 +3961,16 @@ def _switch_requested(st, ev, data, name, sess):
     model, asked = _model_checked(st, data)
     decisions = data.get("decisions") if isinstance(data.get("decisions"), dict) else {}
     plan = switch.plan(st, name, ev["ts"])
-    _apply_model(sess, model, asked, pin=True)
+    _apply_model(st, sess, model, asked, pin=True)
     for n in plan["moves"]:
-        _apply_model(st["sessions"][n], model, asked, pin=False)
+        _apply_model(st, st["sessions"][n], model, asked, pin=False)
     for n in [name, *plan["moves"]]:
         _pending_drop(st, n)
     for row in plan["pinned"]:
         n = row["name"]
         answer = decisions.get(n) or decisions.get("*")   # "*": every pinned one (the CLI's --pinned)
         if answer == "move":
-            _apply_model(st["sessions"][n], model, asked, pin=False)
+            _apply_model(st, st["sessions"][n], model, asked, pin=False)
             _pending_drop(st, n)
         elif answer == "keep":
             _pending_drop(st, n)
@@ -3968,7 +3994,7 @@ def _pin_answered(st, data, name, sess):
     if answer not in ("keep", "move"):
         raise Rejected(T("core.reducer.pin_answer", "the answer is keep or move"))
     if answer == "move":
-        _apply_model(sess, ask["model"], ask["effort"], pin=False)
+        _apply_model(st, sess, ask["model"], ask["effort"], pin=False)
     _pending_drop(st, name)
 
 

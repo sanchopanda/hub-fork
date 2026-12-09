@@ -3045,6 +3045,8 @@
  "core.views.auto_allow": "The core allowed it itself: {what}",
  "core.views.auto_allowed": "the core allowed it itself: {what}",
  "core.views.away": "you went away: sessions and the hub decide without you, your own decisions (money, prod, people) wait for you",
+ "core.views.handoff_turns": " — hand-over of work, turns: {n}",
+ "core.reducer.handoff_who": "the core writes the hand-over",
  "core.views.switched": "→ {choice}",
  "core.views.switched_cascade": "→ {choice} — the choice of {root}",
  "core.views.switched_default": "the default model",

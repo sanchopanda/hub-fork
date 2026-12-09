@@ -19,7 +19,7 @@ import time
 import uuid
 
 import platforms
-from core import admit, appwatch, askexpired, board, budget, busd, busstate, catalog, codexslot, configwatch, coretext, corewrite, cutout, delegations, executors, forms, i18n, journal, limitresume, lock, limitsboard, mcplogin, \
+from core import handoff, admit, appwatch, askexpired, board, budget, busd, busstate, catalog, codexslot, configwatch, coretext, corewrite, cutout, delegations, executors, forms, i18n, journal, limitresume, lock, limitsboard, mcplogin, \
     mcpwatch, minihub, modrun, modstate, modules, news, oldlayout, owner, parking, profcap, profiles, providers, redact, reducer, restart, schedule, specmode, spool, \
     statemark, system, taskrec, workspace, zones
 from core import machines, ownclaude, questions, runjobs
@@ -458,6 +458,10 @@ class Hub:
             self.delayed.append((self.clock() + action["delay"], {k: v for k, v in action.items() if k != "delay"}))
             return
         do = action["do"]
+        if do == "type":   # the session changed provider: the first message to the new engine carries the account of the work
+            action, paid = handoff.attach(self.state, action["session"], action, self.journal.path)
+            if paid is not None:
+                self.record("session.handoff", action["session"], paid)
         if do == "owner_notice":   # a module is paused, stopped or failed to start (core/modrun.py) — to the owner
             self.record("owner.notify", None, {"title": action["title"], "text": action["text"], "source": "modules",
                                                "channel": "core", "owner": False,
