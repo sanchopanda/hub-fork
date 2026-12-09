@@ -65,3 +65,7 @@ tools/fork_hub.sh stop
 tools/fork_hub.sh stop || true
 # ~/.hub-fork целиком, вместе с archive/ — только по слову владельца
 ```
+
+## Идеи
+
+Идеи, которые пока не делаем, — в [IDEAS.md](IDEAS.md).
