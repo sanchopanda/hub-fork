@@ -76,6 +76,20 @@ class SwitchWeb(unittest.TestCase):
         self.j.append("direction.moved", None, {"direction": "lead", "project": "paper", **OWNER})
         self.settle()
 
+    def test_the_project_commands_of_the_page_are_the_same_facts_as_the_cli(self):
+        for body, kind, data in (({"op": "new", "slug": "paper", "name": "Paper", "repos": ["/c"]}, "project.created", {"slug": "paper", "name": "Paper", "repos": ["/c"]}),
+                                 ({"op": "rename", "slug": "paper", "name": "P2"}, "project.renamed", {"slug": "paper", "name": "P2"}),
+                                 ({"op": "archive", "slug": "paper"}, "project.archived", {"slug": "paper"}),
+                                 ({"op": "unarchive", "slug": "paper"}, "project.unarchived", {"slug": "paper"}),
+                                 ({"op": "move", "direction": "lead", "project": "paper"}, "direction.moved", {"direction": "lead", "project": "paper"}),
+                                 ({"op": "move", "direction": "lead", "project": None}, "direction.moved", {"direction": "lead", "project": None})):
+            self.assertEqual(self.req("POST", "/api/project", body)[0], 202, body)
+            (ev,) = self.spooled()
+            self.assertEqual((ev["type"], {k: ev["data"].get(k) for k in data}, ev["data"]["owner"]), (kind, data, True))
+        for bad in ({"op": "burn"}, {"op": "new", "slug": 5}, {}):
+            self.assertEqual(self.req("POST", "/api/project", bad)[0], 400, bad)
+        self.assertEqual(self.spooled(), [])
+
     def test_the_project_window_asks_the_plan_of_the_project(self):
         self.tree_with_project()
         code, body = self.req("POST", "/api/project/model_plan", {"project": "paper"})

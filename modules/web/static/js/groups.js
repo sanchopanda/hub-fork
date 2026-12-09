@@ -7,6 +7,7 @@ import { banner, post } from "./api.js";
 import { locale, t } from "./i18n.js";
 import { hubMenu } from "./hubs.js";
 import { lifeItems, stopItems } from "./dialogs.js";
+import { moveItems, newProjectDlg } from "./projects.js";
 
 // the default groups — the same keys as hub.addOrder (core/layout.py DEFAULT_GROUPS)
 export const DEFAULT_GROUPS = [{ id: "agents", title: t("web.sidebar.group_agents") }, { id: "directions", title: t("web.sidebar.group_directions") },
@@ -268,6 +269,7 @@ export function rowMenu(anchor, s, natural) {
     p.replaceChildren(el("div", "gpop-t", sessionLabel(s)));
     items(p, [
       { label: t("web.groups.move_to"), mark: "›", onClick: moveTo },
+      ...(s.backlog ? [{ label: t("web.project.move_to"), mark: "›", onClick: moveToProject }] : []),
       { label: t("web.groups.icon_item"), mark: iconOf(s.name) || "☺", onClick: () => { closePop(); openPalette(anchor, s.name); } },
       ...acts(),
     ]);
@@ -284,6 +286,10 @@ export function rowMenu(anchor, s, natural) {
       render();
     } }));
     return list.length ? [{ sep: true }, ...list] : [];
+  };
+  const moveToProject = () => {   // a direction into a project or out of it (projects.js)
+    p.replaceChildren(el("div", "gpop-t", t("web.project.move_title", { name: sessionLabel(s) })));
+    items(p, moveItems(s, closePop));
   };
   const moveTo = () => {
     p.replaceChildren(el("div", "gpop-t", t("web.groups.move_title", { name: sessionLabel(s) })));
@@ -302,6 +308,7 @@ export function groupMenu(anchor, g) {
   items(p, [
     { label: t("web.groups.rename"), onClick: () => { closePop(); startRenaming(g.id); } },
     { label: t("web.groups.ungroup"), onClick: () => { closePop(); deleteGroup(g.id); } },
+    ...(g.id === "directions" ? [{ sep: true }, { label: t("web.project.new_item"), onClick: () => { closePop(); newProjectDlg(); } }] : []),
   ]);
 }
 

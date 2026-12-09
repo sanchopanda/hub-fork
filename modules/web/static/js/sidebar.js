@@ -5,6 +5,7 @@ import { askRemove, confirmDlg, go } from "./dialogs.js";
 import { account, post } from "./api.js";
 import { renderLimbar } from "./limbar.js";
 import { renderCutcard } from "./cutcard.js";
+import { projectSubgroups, projectItems } from "./projects.js";
 import { bare, isolate, locale, t, CLOSED } from "./i18n.js";
 import { scheduleNav } from "./schedule.js";
 import { modelTitle } from "./modelpicker.js";
@@ -16,7 +17,7 @@ import { starCard } from "./starcard.js";
 import { isOpen, setOpen, foldDefault } from "./fold.js";
 import { matcher, setKeyboards } from "./names.js";
 import { layout, explicitGroup, hasGroup, addGroup, resetLayout, renaming, renameField, keepingEditor, startRenaming,
-  groupMenu, iconButton, bindDrag, isDragging, markDirty, NONE } from "./groups.js";
+  groupMenu, iconButton, bindDrag, isDragging, markDirty, NONE, menuAt, closePop } from "./groups.js";
 
 const GLYPH = { idle: "●", busy: "⠋", starting: "⠋", dialog: "?", held: "⌨", asleep: "·", failed: "✕", closed: "·", absent: "·" };
 // the row icon follows the core status (a terminal window without a form — working, a sleeping session with a question —
@@ -198,7 +199,7 @@ function group(g, rows, forks = [], total = rows.length) {
   const ul = el("ul");
   if (!rows.length && !bare) ul.append(el("li", "g-empty", t("web.groups.empty")));
   // plugin subgroups (hub.addSubgroups, 1.31) — headers in the same list: rows are dragged and dropped as without them
-  const subs = bare ? null : subgroups(g.id, rows);
+  const subs = bare ? null : subgroups(g.id, rows) || projectSubgroups(g.id, rows);
   if (!subs) rowsInto(ul, rows, forks, "s");   // top level of groups: such rows can be dragged and dropped onto
   else for (const sg of subs) {
     const id = `${g.id}/${sg.id}`;
@@ -208,11 +209,21 @@ function group(g, rows, forks = [], total = rows.length) {
     li.dataset.sub = sg.id;
     sh.type = "button";
     sh.setAttribute("aria-expanded", String(open));
-    sh.append(chevron(open), el("span", "gt", sg.title), countBadge(sg.rows.length));
+    sh.append(chevron(open), el("span", "gt", sg.title), ...(sg.note ? [el("span", "sg-note", sg.note)] : []), countBadge(sg.rows.length));
     if (!open) foldDot(sh, sg.rows.concat(forks.filter((f) => sg.rows.some((r) => r.name === parentOf(f)))));
     sh.addEventListener("click", () => { foldClick("g:" + id, id, !open); renderList(); });
-    li.append(sh);
+    if (sg.project) {   // a project (projects.js): its menu — the model window, rename, archive
+      const hw = el("div", "sgroup-hw"), more = el("button", "gmore");
+      more.append(el("span", "gdots"));
+      more.type = "button";
+      more.title = t("web.project.menu_title");
+      more.setAttribute("aria-label", t("web.project.menu_aria", { name: sg.title }));
+      more.addEventListener("click", (e) => { e.stopPropagation(); menuAt(more.getBoundingClientRect(), sg.title, projectItems(sg.project, closePop)); });
+      hw.append(sh, more);
+      li.append(hw);
+    } else li.append(sh);
     ul.append(li);
+    if (open && !sg.rows.length && sg.project) ul.append(el("li", "g-empty", t("web.project.empty")));
     if (open) rowsInto(ul, sg.rows, forks, "s");
   }
   box.append(ul);

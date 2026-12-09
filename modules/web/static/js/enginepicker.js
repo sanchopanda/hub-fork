@@ -40,10 +40,15 @@ function row(label, ...kids) {
   return r;
 }
 
-export function openEnginePicker(s) {
+// project: the window is for a project (stage 5): its default model and the cascade over its directions; s is then the project
+// itself ({slug, name, model, effort}), the plan and the choice go to /api/project/…
+export function openEnginePicker(s, project = false) {
+  const label = s.name, planPath = project ? "/api/project/model_plan" : "/api/session/model_plan",
+    planBody = project ? { project: s.slug } : { session: s.name }, setPath = project ? "/api/project/model" : "/api/session/model",
+    setBody = project ? { project: s.slug } : { session: s.name };
   const now = parseModel(s.model || s.info?.model), pick = { provider: now.provider, model: now.model, effort: s.effort || "" };
   const dlg = el("dialog", "eng-dlg");
-  dlg.setAttribute("aria-label", t("web.engines.title", { name: s.name }));
+  dlg.setAttribute("aria-label", t("web.engines.title", { name: label }));
   const providers = el("div", "eng-choices"), models = el("div", "eng-models"), levels = el("div", "eng-choices");
   const status = el("div", "eng-status"), follow = el("div", "eng-follow"), apply = el("button", "btn", t("web.engines.apply")), cancel = el("button", "btn ghost", t("web.engines.cancel"));
   apply.type = cancel.type = "button";
@@ -125,7 +130,7 @@ export function openEnginePicker(s) {
   apply.onclick = async () => {
     apply.disabled = true;
     const model = modelString(pick.provider, pick.model);
-    const r = await post("/api/session/model", { session: s.name, model, ...(pick.effort ? { effort: pick.effort } : {}),
+    const r = await post(setPath, { ...setBody, model, ...(pick.effort ? { effort: pick.effort } : {}),
       ...(Object.keys(decisions).length ? { decisions } : {}) });
     if (r.error) { banner(r.error); apply.disabled = false; return; }
     if (r.data?.queued) banner(r.data.text);
@@ -135,13 +140,13 @@ export function openEnginePicker(s) {
   dlg.addEventListener("close", () => dlg.remove());
   const foot = el("div", "eng-foot");
   foot.append(cancel, apply);
-  dlg.append(el("h3", "eng-title", t("web.engines.title", { name: s.name })),
+  dlg.append(el("h3", "eng-title", t("web.engines.title", { name: label })),
     row(t("web.engines.provider"), providers), row(t("web.engines.model"), models), row(t("web.engines.effort"), levels), follow, status, foot);
   document.body.append(dlg);
   dlg.showModal();
   status.textContent = t("web.engines.loading");
   engines().then((d) => { data = d; draw(); }, () => { status.textContent = t("web.engines.load_failed"); });
-  post("/api/session/model_plan", { session: s.name }).then((r) => {   // who follows: from the snapshot, nothing is sent yet
+  post(planPath, planBody).then((r) => {   // who follows: from the snapshot, nothing is sent yet
     if (r.error || !r.data?.moves) return;
     plan = r.data;
     for (const p of plan.pinned) decisions[p.name] = p.preset;   // the window marks the choice beforehand: a limit — keep, used up — move

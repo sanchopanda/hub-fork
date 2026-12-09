@@ -1060,6 +1060,16 @@ class Web:
                 return 413, self.t("web.srv.layout_big")
             return self.put_decided("layout.set", None, {"layout": body.get("layout"), "base": body.get("base")},
                                     seq_out=True)
+        if path == "/api/project":   # the project commands of the page: make, rename, archive, a direction into one (core/projects.py)
+            op = body.get("op")
+            facts = {"new": ("project.created", ("slug", "name")), "rename": ("project.renamed", ("slug", "name")),
+                     "archive": ("project.archived", ("slug",)), "unarchive": ("project.unarchived", ("slug",)),
+                     "move": ("direction.moved", ("direction", "project"))}
+            if op not in facts or any(k in body and body[k] is not None and not isinstance(body[k], str) for k in facts[op][1]):
+                return 400, self.t("web.srv.project_bad")
+            repos = body.get("repos")
+            return self.put_decided(facts[op][0], None, {
+                **{k: body[k] for k in facts[op][1] if k in body}, **({"repos": repos} if op == "new" and isinstance(repos, list) else {})})
         if path == "/api/project/model_plan":   # the model window of a project: who follows, who is asked (read only, from the snapshot)
             from core import switch
             slug = str(body.get("project") or "")

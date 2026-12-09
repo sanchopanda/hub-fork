@@ -11601,6 +11601,62 @@ class PageInChrome(test_web.WebTest):
         asked = [e["data"] for e in self.spooled() if e["type"] == "cut.decided"]
         self.assertEqual([(d["choice"], d["decisions"]) for d in asked], [("codex", {"p": "move"})])
 
+    def test_projects_split_the_directions_and_the_project_has_its_own_model_window(self):
+        # stage 5: in the Directions group a header per project (name, model, menu) and "No project"; the project's menu opens the model
+        # window of the project (who follows, who is asked); a direction moves into a project from its row's menu
+        self.seed_engine_catalogs()
+        own = {"channel": "cli", "owner": True}
+        for n in ("dir-a", "dir-b"):
+            self.ev("session.requested", n, session_id=f"s-{n}", cwd=f"/w/{n}", **own)
+            self.ev("session.started", n, session_id=f"s-{n}")
+            self.ev("task.backlog", n, slug=n, **own)
+        self.ev("project.created", None, slug="paper", name="Paper", **own)
+        self.ev("project.created", None, slug="empty", name="Empty", **own)
+        self.ev("direction.moved", None, direction="dir-a", project="paper", **own)
+        heads = ("JSON.stringify([...document.querySelectorAll('.ssub')].map((li) => [li.querySelector('.gt').textContent, "
+                 "li.querySelector('.sg-note')?.textContent || '', li.querySelector('.gcount').textContent]))")
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/"}, {"until": "document.querySelector('.ssub .gmore')", "ms": 8000},
+                        {"eval": heads},
+                        {"eval": "(document.querySelector('.ssub .gmore').click(), 1)"}, {"sleep": 300},
+                        {"eval": "[...document.querySelectorAll('.gpop-i .gi-l')].map((x) => x.textContent).join('|')"},
+                        {"eval": "([...document.querySelectorAll('.gpop-i')].find((x) => x.textContent.startsWith('Model of the project')).click(), 1)"},
+                        {"until": "document.querySelector('.eng-dlg .eng-follow-line')", "ms": 8000},
+                        {"eval": "document.querySelector('.eng-dlg .eng-title').textContent"},
+                        {"eval": "document.querySelector('.eng-dlg .eng-follow').innerText"},
+                        {"eval": "([...document.querySelectorAll('.eng-dlg .eng-opt')].find((x) => x.textContent === 'Antigravity').click(), 1)"},
+                        {"eval": "(document.querySelector('.eng-foot .btn:not(.ghost)').click(), 1)"}, {"sleep": 800})
+        self.assertEqual(json.loads(got[2]["eval"]), [["Paper", "", "1"], ["Empty", "", "0"], ["No project", "", "1"]])
+        self.assertEqual(got[5]["eval"], "Model of the project…|Rename…|Archive")
+        self.assertEqual(got[8]["eval"], "Model: Paper")
+        self.assertIn("Will follow: 1 active — dir-a", got[9]["eval"])
+        asked = [e["data"] for e in self.spooled() if e["type"] == "project.switch_requested"]
+        self.assertEqual([(d["slug"], d["model"]) for d in asked], [("paper", "agy/")])
+
+    def test_a_direction_moves_into_a_project_and_a_project_is_made_from_the_page(self):
+        own = {"channel": "cli", "owner": True}
+        self.ev("session.requested", "dir-a", session_id="s-dir-a", cwd="/w/a", **own)
+        self.ev("session.started", "dir-a", session_id="s-dir-a")
+        self.ev("task.backlog", "dir-a", slug="dir-a", **own)
+        self.ev("project.created", None, slug="paper", name="Paper", **own)
+        menu = "[...document.querySelectorAll('.gpop-i .gi-l')].map((x) => x.textContent).join('|')"
+        press = lambda text: ("([...document.querySelectorAll('.gpop-i, .eng-dlg .btn')].find((x) => x.textContent.startsWith("
+                              f"{json.dumps(text)})).click(), 1)")
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/"}, {"until": "document.querySelector('[data-s=dir-a]')", "ms": 8000},
+                        {"eval": "document.querySelector('[data-s=dir-a] > .srow').dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, clientX: 200, clientY: 200})), 1"},
+                        {"sleep": 300}, {"eval": press("Move to project")}, {"sleep": 200}, {"eval": menu},
+                        {"eval": press("Paper")}, {"sleep": 500},
+                        {"eval": "(document.querySelector('section.sgroup[data-g=directions] > .sgroup-hw > .gmore').click(), 1)"}, {"sleep": 200},
+                        {"eval": press("New project")}, {"sleep": 200},
+                        {"eval": "(document.querySelector('.proj-dlg input').value = 'Coffee shop', document.querySelector('.proj-dlg input').dispatchEvent(new Event('input')), 1)"},
+                        {"eval": "([...document.querySelectorAll('.proj-dlg .proj-form input')][2].value = '/code/coffee', 1)"},
+                        {"eval": press("Make")}, {"sleep": 500})
+        sent = self.spooled()
+        moved = [e["data"] for e in sent if e["type"] == "direction.moved"]
+        self.assertEqual([(d["direction"], d["project"]) for d in moved], [("dir-a", "Paper".lower())])
+        self.assertEqual(got[6]["eval"], "Paper|New project…")
+        made = [e["data"] for e in sent if e["type"] == "project.created"]
+        self.assertEqual([(d["slug"], d["name"], d["repos"]) for d in made], [("coffee-shop", "Coffee shop", ["/code/coffee"])])
+
     def test_the_model_window_shows_each_providers_limit_under_it(self):
         self.seed_engine_catalogs()
         now = time.time()
