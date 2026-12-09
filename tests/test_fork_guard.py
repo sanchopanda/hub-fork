@@ -23,9 +23,11 @@ class Profile(unittest.TestCase):
         self.assertTrue(lines[-1].startswith("(deny file-write*") and "/h/.hub-personal" in lines[-1]
                         and "/h/.config/hub-personal" in lines[-1])
         self.assertIn('"/h/.hub-fork"', text)
-        for engine in (".claude-work", ".codex/auth.json", ".gemini", ".opencode"):
+        for engine in (".codex/auth.json", ".gemini", ".opencode"):
             self.assertIn(f'"/h/{engine}"', text)
         self.assertNotIn('"/h/.codex"', text)      # only the sign-in file of codex, not its folder
+        self.assertIn('"/h/.claude"', text)         # Claude Code's own folder: its native sign-in renews there
+        self.assertNotIn('.claude-work', text)      # the working hub's folder is never opened
         self.assertNotIn('"/h/.config"', text)     # nor the settings folder with the machine's hub registry
 
     def test_nothing_of_the_owners_own_is_in_the_allowances(self):
@@ -48,7 +50,7 @@ class Real(unittest.TestCase):
     def setUp(self):
         self.home = os.path.realpath(tempfile.mkdtemp(prefix="guard-home-"))
         self.addCleanup(platforms.current.rmtree, self.home)
-        for sub in (".hub-fork", ".hub-fork/config", ".hub-personal", ".config/hub-personal", ".claude-work", ".codex", ".gemini",
+        for sub in (".hub-fork", ".hub-fork/config", ".hub-personal", ".config/hub-personal", ".claude-work", ".claude", ".codex", ".gemini",
                     ".config/agents-hub/hubs", "Storage", "code/repo"):
             os.makedirs(os.path.join(self.home, sub))
         self.profile = fork_guard.profile(self.home, os.path.join(self.home, ".hub-fork"),
@@ -63,11 +65,11 @@ class Real(unittest.TestCase):
         return done.returncode == 0 and os.path.exists(path)
 
     def test_the_copys_own_folders_and_the_engines_are_writable(self):
-        for rel in (".hub-fork/x", ".hub-fork/config/x", ".claude-work/x", ".codex/auth.json", ".gemini/x"):
+        for rel in (".hub-fork/x", ".hub-fork/config/x", ".claude/x", ".claude.json", ".claude.json.backup", ".claude.json.lock", ".claude.json.tmp.1.2", ".codex/auth.json", ".gemini/x"):
             self.assertTrue(self.touch(rel), rel)
 
     def test_the_owners_files_and_repositories_are_not(self):
-        for rel in ("Storage/x.md", "code/repo/x", "top-level-file", ".config/agents-hub/hubs/fork.json", ".codex/other"):
+        for rel in ("Storage/x.md", "code/repo/x", "top-level-file", ".config/agents-hub/hubs/fork.json", ".codex/other", ".claude-work/x", ".claude.jsonx/y", ".claudeish/x"):
             self.assertFalse(self.touch(rel), rel)
 
     def test_the_personal_hub_is_not(self):

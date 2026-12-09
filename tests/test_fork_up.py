@@ -1,4 +1,5 @@
-"""tools/fork_up.sh: the copy's Claude sign-in comes only from the hub's vault (secret fork-claude-token), never printed."""
+"""tools/fork_up.sh: the copy's Claude runs on the machine's own Claude Code sign-in: no token, no vault secret, no folder of
+the calling session's."""
 import tests  # noqa: F401 — don't see the machine's settings
 import os
 import stat
@@ -11,21 +12,13 @@ import platforms
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCRIPT = os.path.join(ROOT, "tools", "fork_up.sh")
-TOKEN = "stub-token-value-12345"
 
-# a stand-in for `hub`: `secret list` names the secrets, `secret exec --env VAR=name -- cmd` runs cmd with VAR set
+# a stand-in for `hub`: it must not even be asked for a secret
 HUB = '''#!/usr/bin/env python3
-import os, sys
-a = sys.argv[1:]
-if a[:2] == ["secret", "list"]:
-    print("\\n".join(os.environ.get("STUB_SECRETS", "").split()) or "no secrets")
-elif a[:2] == ["secret", "exec"]:
-    var, _, name = a[3].partition("=")
-    i = a.index("--")
-    env = dict(os.environ)
-    env[var] = "%s"
-    os.execvpe(a[i + 1], a[i + 1:], env)
-''' % TOKEN
+import sys
+sys.stderr.write("hub was called: " + " ".join(sys.argv[1:]))
+sys.exit(3)
+'''
 
 
 class ForkUp(unittest.TestCase):
@@ -45,40 +38,36 @@ class ForkUp(unittest.TestCase):
                 f.write(body)
             os.chmod(path, os.stat(path).st_mode | stat.S_IXUSR)
 
-    def run_up(self, secrets="", **env):
+    def run_up(self, **env):
         e = {**os.environ, "PATH": self.bin + os.pathsep + os.environ["PATH"], "HOME": os.path.join(self.dir, "home"),
              "FORK_STATE": self.state, "FORK_PYTHON": sys.executable, "FORK_CODEX_BIN": os.path.join(self.bin, "codex"),
-             "FORK_UP_DRY_RUN": "1", "STUB_SECRETS": secrets, **env}
-        for k in ("FORK_SECRET_DONE", "FORK_CLAUDE_CONFIG_DIR", "CLAUDE_CONFIG_DIR", "FORK_CONFIG"):
+             "FORK_UP_DRY_RUN": "1", **env}
+        for k in ("FORK_SECRET_DONE", "FORK_CLAUDE_CONFIG_DIR", "CLAUDE_CONFIG_DIR", "FORK_CONFIG", "CLAUDE_CODE_OAUTH_TOKEN"):
             if k not in env:
                 e.pop(k, None)
         os.makedirs(e["HOME"], exist_ok=True)
         return subprocess.run(["bash", SCRIPT], env=e, capture_output=True, text=True, timeout=60,   # portable: the Mac's script
                               stdin=subprocess.DEVNULL)
 
-    def test_the_secret_becomes_the_copys_token_and_claude_gets_a_folder_inside_the_copy(self):
-        done = self.run_up(secrets="other fork-claude-token")
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn(f"token_length={len(TOKEN)} config={self.state}/claude-home", done.stdout)
-        self.assertTrue(os.path.isdir(os.path.join(self.state, "claude-home")))
-
-    def test_the_value_is_never_printed(self):
-        done = self.run_up(secrets="fork-claude-token")
-        self.assertNotIn(TOKEN, done.stdout + done.stderr)
-
-    def test_without_the_secret_claude_is_left_alone_and_the_callers_token_does_not_leak_in(self):
-        done = self.run_up(secrets="other", CLAUDE_CODE_OAUTH_TOKEN="callers-own-token")
+    def test_claude_gets_no_token_and_no_folder_of_its_own(self):
+        done = self.run_up()
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("token_length=0 config=\n", done.stdout)
         self.assertFalse(os.path.exists(os.path.join(self.state, "claude-home")))
 
-    def test_a_named_claude_folder_wins_over_the_default_one(self):
-        done = self.run_up(secrets="fork-claude-token", FORK_CLAUDE_CONFIG_DIR=os.path.join(self.dir, "named"))
-        self.assertIn(f"token_length={len(TOKEN)} config={os.path.join(self.dir, 'named')}", done.stdout)
+    def test_the_callers_token_and_folder_never_leak_in(self):
+        done = self.run_up(CLAUDE_CODE_OAUTH_TOKEN="callers-own-token", CLAUDE_CONFIG_DIR="/somewhere/else")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("token_length=0 config=\n", done.stdout)
+        self.assertNotIn("callers-own-token", done.stdout + done.stderr)
 
-    def test_the_secrets_name_can_be_changed(self):
-        done = self.run_up(secrets="mine", FORK_CLAUDE_SECRET="mine")
-        self.assertIn(f"token_length={len(TOKEN)}", done.stdout)
+    def test_the_vault_is_not_asked_for_anything(self):
+        done = self.run_up()
+        self.assertNotIn("hub was called", done.stderr)
+
+    def test_a_named_claude_folder_wins_over_the_default_one(self):
+        done = self.run_up(FORK_CLAUDE_CONFIG_DIR=os.path.join(self.dir, "named"))
+        self.assertIn(f"config={os.path.join(self.dir, 'named')}", done.stdout)
 
 
 if __name__ == "__main__":
