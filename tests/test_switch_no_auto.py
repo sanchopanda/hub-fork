@@ -14,10 +14,10 @@ WRITE = re.compile(r'\[\s*"(model|effort)"\s*\]\s*(,[^=\n]*)?=(?!=)|\.pop\(\s*"(
 
 # file -> how many places, and why each is allowed
 ALLOWED = {
-    # session.effort_set pop + set, session.model_set pop + set + the level the string carries: all behind _chooser (the
-    # owner's word); the executor's birth takes what the owner named (`sess.update(named)`, refused unless his word named
+    # session.effort_set pop + set, `_apply_model` (the one place a model or a level is put into a session, behind _chooser
+    # in model_set, switch_requested and pin_answered: the owner's word); the executor's birth takes what the owner named (`sess.update(named)`, refused unless his word named
     # it: delegations.pinned with the state); the two `action[...] = sess[...]` copy the session's choice into its launch
-    "core/reducer.py": 8,
+    "core/reducer.py": 10,
     "core/modsrc.py": 1,         # the module list in the settings, not a model
     "core/refusals.py": 1,       # a record of what Claude Code switched to after a refusal: nothing is written to the session
     "hosts/codex_cmds.py": 2,    # the Codex host's own thread parameters: what the session's choice became on the engine

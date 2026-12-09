@@ -1371,14 +1371,19 @@ class StreamHost(Trees):
                          first_party=place.get("first_party") is True)
 
     def _launch_env(self, name, account, agent_file, added, token=None):
-        from core import modlaunch
-        env = {"MCP_TIMEOUT": MCP_TIMEOUT, **platforms.current.owner_env(os.environ), **user_env(), "HUB_SESSION": name,
+        from core import catalog, modlaunch
+        folder = catalog.claude_dir_setting(self.state_dir)   # the Claude sign-in folder of hub.json, read at every launch
+        env = {"MCP_TIMEOUT": MCP_TIMEOUT, **platforms.current.owner_env(os.environ), **user_env(folder), "HUB_SESSION": name,
                "HUB_STATE_DIR": self.state_dir, **self.session_env(), **self.env,
                **({"HUB_AGENT_FILE": agent_file} if agent_file else {}),
                platforms.TREE_ENV: self.tree_tag(name),
                # a session never needs the interactive REPL; on Windows with Python 3.13+ `python -` on a NUL stdin (an empty heredoc)
                # starts PyREPL, which fails in getheightwidth and spins a core for days. Assigned, not the owner's to turn off
                "PYTHON_BASIC_REPL": "1"}
+        if folder:
+            env["CLAUDE_CONFIG_DIR"] = folder
+        elif folder == "":   # the default folder: with the variable Claude Code would look for .claude.json inside it
+            env.pop("CLAUDE_CONFIG_DIR", None)
         # the mid-turn window (compact_idle.mid_turn, hubd puts the shared one into self.env): an agent with its own
         # threshold (compact_idle.min_tokens_for) gets it in its own process only
         if self.env.get("CLAUDE_CODE_AUTO_COMPACT_WINDOW") and (self.compact_for or {}).get(name):

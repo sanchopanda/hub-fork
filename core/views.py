@@ -284,6 +284,8 @@ class Reader:
         if self.carried:
             self.carried["own"].setdefault(journal.session_of(event), event["seq"])
         before = set(self.state["messages"])
+        chose = {n: (x.get("model"), x.get("effort")) for n, x in self.state["sessions"].items()} \
+            if event["type"] in SWITCH_EVENTS else None   # whose model or level the event may change
         fresh = event["type"] == "session.requested" and \
             (self.state["sessions"].get(event.get("entity")) or {"state": "removed"})["state"] == "removed"
         self.state, _, why = reducer.reduce(self.state, event, known)
@@ -332,6 +334,8 @@ class Reader:
         if why is None:
             self._flow(event, before)
             produced = _items(self.state, event)
+            if chose is not None:
+                produced += _switch_rows(self.state, event, chose)
             if event["type"] == "session.stop_requested" and name in self.state["sessions"]:
                 produced.append((name, self._stopped_row(event, name)))
             said = _owner_command(event)
@@ -533,6 +537,8 @@ class Reader:
                                                         "pid")},
                              # who the session's own model runs on (core/engines.py; "" — the hub's default decides)
                              "provider": engines.provider_of(s.get("model")),
+                             # the owner chose its model himself (core/switch.py): a change at its parent asks about it
+                             "model_pin": bool(s.get("model_pin")),
                              # what the page and the clients read from the session's info; the rest (the built-in command
                              # list, plugins, cwd, MCP — hundreds of KB for the whole fleet) stays in the state
                              "info": {k: v for k, v in (s.get("info") or {}).items() if k in INFO_SHOWN} if s.get("info") else s.get("info"),
@@ -700,7 +706,7 @@ class Reader:
                           **({"links": dict(st["badge_links"])} if st.get("badge_links") else {})},
             # session list layout (docs/spec-session-groups.md): None — untouched, {rev} — "Reset" after edits
             "layout": st.get("layout"),
-            "limits": st.get("limits") or {}, "provider_limits": limitsboard.view(st, clock, age=False), "account": st.get("account") or {}, "updates": [{k: v for k, v in u.items() if k != "notes"} for u in list(st.get("updates") or [])[-20:]], "update_check": st.get("update_check"), "min_claude": _min_claude(),
+            "limits": st.get("limits") or {}, "provider_limits": limitsboard.view(st, clock, age=False), "switch_pending": st.get("switch_pending") or {}, "account": st.get("account") or {}, "updates": [{k: v for k, v in u.items() if k != "notes"} for u in list(st.get("updates") or [])[-20:]], "update_check": st.get("update_check"), "min_claude": _min_claude(),
             "update_testing": st.get("update_testing"),
             "private_modules": st.get("private_modules"),   # private modules: installed or why not ("About the hub")
             "search_fields": SEARCH_FIELDS,   # timeline search: where to look for text (the page has its own, the same list)
@@ -927,6 +933,26 @@ IMAGE = re.compile(r"\.(png|jpe?g|gif|webp)$", re.I)
 def _min_claude():
     from core import version
     return version.MIN_CLAUDE
+
+
+SWITCH_EVENTS = ("session.model_set", "session.effort_set", "session.switch_requested", "session.pin_answered")
+
+
+def _switch_rows(st, ev, chose):
+    """A row for every session whose model or level the event changed, whether the owner chose it for it or it followed
+    its parent's choice (design §8.6 rule 4): `→ Codex · gpt-6.2-sol · high`."""
+    rows = []
+    for name, sess in st["sessions"].items():
+        now = (sess.get("model"), sess.get("effort"))
+        if name not in chose or chose[name] == now:
+            continue
+        what = engines.label(now[0] or "", now[1] or "") or i18n.t("core.views.switched_default")
+        base = {"seq": ev["seq"], "ts": ev["ts"], "kind": "sys", "code": "switch", "provider": engines.provider_of(now[0] or "")}
+        if name != ev.get("entity") and ev["type"] == "session.switch_requested":
+            rows.append((name, {**base, "text": i18n.t("core.views.switched_cascade", choice=what, root=ev["entity"])}))
+        else:
+            rows.append((name, {**base, "text": i18n.t("core.views.switched", choice=what)}))
+    return rows
 
 
 OWNER_COMMANDS = ("session.compact_requested", "session.reload_requested", "session.model_set", "session.effort_set")

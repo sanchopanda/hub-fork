@@ -11534,8 +11534,38 @@ class PageInChrome(test_web.WebTest):
         self.assertEqual(agy[1][1][:3], ["Default*", "Gemini 4 Neon", "Orchestrator"])
         self.assertEqual(agy[2][1], ["Default*", "low", "medium", "high"])             # default model: the provider's levels
         self.assertEqual(picked[2][1], ["Default", "low*", "medium", "high"])          # only the levels agy has
-        sets = [(e["data"]["model"], e["data"].get("effort")) for e in self.spooled() if e["type"] == "session.model_set"]
+        sets = [(e["data"]["model"], e["data"].get("effort")) for e in self.spooled() if e["type"] == "session.switch_requested"]
         self.assertEqual(sets, [("agy/gemini-4-neon", "low")])
+
+    def test_the_model_window_says_who_follows_and_asks_about_the_pinned_ones(self):
+        # the choice goes down to the executors a session raised: the line under the rows names the ones that follow, a
+        # session the owner chose a model for himself is asked (marked beforehand), "Move all" and Apply send the answers
+        self.seed_engine_catalogs()
+        self.ev("session.requested", "lead", session_id="s-l", cwd="/w", channel="cli", owner=True, role="agent", about="Lead")
+        self.ev("session.started", "lead", session_id="s-l")
+        self.ev("session.info", "lead", model="claude-opus-5-5")
+        for n in ("e1", "e2"):
+            self.ev("session.requested", n, session_id=f"s-{n}", cwd=f"/w/{n}", executor=True, raised_by="lead")
+            self.ev("session.started", n, session_id=f"s-{n}")
+        self.ev("session.model_set", "e2", model="sonnet", channel="cli", owner=True)
+        text = "document.querySelector('.eng-dlg .eng-follow').innerText"
+        pins = ("JSON.stringify([...document.querySelectorAll('.eng-dlg .eng-pin')].map((r) => [r.querySelector('.eng-pin-name').textContent, "
+                "[...r.querySelectorAll('.eng-opt')].map((b) => b.textContent + (b.classList.contains('on') ? '*' : ''))]))")
+        press = lambda text_: ("(() => { const b = [...document.querySelectorAll('.eng-dlg .eng-opt, .eng-dlg .btn')].find((x) => "
+                               f"x.textContent === {json.dumps(text_)}); b.click(); return 1; }})()")
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/lead"}, {"until": "document.querySelector('.stat-mod .menu-btn')"},
+                        {"eval": "(document.querySelector('.stat-mod .menu-btn').click(), 1)"}, {"sleep": 300},
+                        {"eval": "(document.querySelector('.stat-mod .menu [role=menuitem]').click(), 1)"},
+                        {"until": "document.querySelector('.eng-dlg .eng-pin')", "ms": 8000},
+                        {"eval": text}, {"eval": pins},
+                        {"eval": press("Antigravity")}, {"eval": press("Move all")}, {"eval": pins},
+                        {"eval": "(document.querySelector('.eng-foot .btn:not(.ghost)').click(), 1)"}, {"sleep": 800})
+        self.assertIn("Will follow: 1 active — e1", got[6]["eval"])
+        self.assertIn("You chose a model for these yourself", got[6]["eval"])
+        self.assertEqual(json.loads(got[7]["eval"]), [["e2 · Claude · no data yet", ["keep*", "move to Claude"]]])   # marked: keep
+        self.assertEqual(json.loads(got[10]["eval"]), [["e2 · Claude · no data yet", ["keep", "move to Antigravity*"]]])
+        asked = [e["data"] for e in self.spooled() if e["type"] == "session.switch_requested"]
+        self.assertEqual([(d["model"], d["decisions"]) for d in asked], [("agy/", {"e2": "move"})])
 
     def test_the_model_window_shows_each_providers_limit_under_it(self):
         self.seed_engine_catalogs()

@@ -1,0 +1,62 @@
+"""The page's side of the cascade: the model window's line "who follows" (/api/session/model_plan), the choice with the
+owner's answers about pinned executors (/api/session/model), the answer about one that waited (/api/session/pin)."""
+import tests  # noqa: F401 — keep the machine's settings out, see tests/__init__.py
+import json
+import unittest
+
+from tests.test_web import WebTest
+
+OWNER = {"channel": "web", "owner": True}
+
+
+class SwitchWeb(unittest.TestCase):
+    # the page and journal scaffolding of tests/test_web.py (without its tests: they run there)
+    setUp, tearDown = WebTest.setUp, WebTest.tearDown
+    req, spooled, settle = WebTest.req, WebTest.spooled, WebTest.settle
+
+    def tree(self):
+        j = self.j
+        j.append("session.requested", "lead", {"session_id": "s-l", "cwd": "/l", "role": "agent", "about": "Lead", **OWNER})
+        j.append("session.started", "lead", {"session_id": "s-l"})
+        for n in ("a", "p"):
+            j.append("session.requested", n, {"session_id": f"s-{n}", "cwd": f"/l/{n}", "executor": True,
+                                              "raised_by": "lead", "channel": "core"}, src="core")
+            j.append("session.started", n, {"session_id": f"s-{n}"})
+        j.append("session.model_set", "p", {"model": "sonnet", **OWNER})
+        self.settle()
+
+    def test_the_plan_says_who_follows_and_who_is_asked(self):
+        self.tree()
+        code, body = self.req("POST", "/api/session/model_plan", {"session": "lead"})
+        self.assertEqual(code, 200)
+        plan = json.loads(body)
+        self.assertEqual(plan["moves"], ["a"])
+        self.assertEqual([(p["name"], p["provider"], p["preset"]) for p in plan["pinned"]], [("p", "claude", "keep")])
+
+    def test_the_choice_goes_as_one_fact_with_the_answers(self):
+        self.tree()
+        code, _ = self.req("POST", "/api/session/model", {"session": "lead", "model": "agy/gemini-4-neon", "effort": "low",
+                                                           "decisions": {"p": "move"}})
+        self.assertEqual(code, 202)
+        (ev,) = self.spooled()
+        self.assertEqual((ev["type"], ev["entity"]), ("session.switch_requested", "lead"))
+        self.assertEqual((ev["data"]["model"], ev["data"]["effort"], ev["data"]["decisions"]),
+                         ("agy/gemini-4-neon", "low", {"p": "move"}))
+
+    def test_a_bad_answer_is_refused(self):
+        self.tree()
+        for bad in ({"p": "maybe"}, ["p"], {"p": 1}):
+            code, _ = self.req("POST", "/api/session/model", {"session": "lead", "model": "opus", "decisions": bad})
+            self.assertEqual(code, 400, bad)
+        self.assertEqual(self.spooled(), [])
+
+    def test_the_answer_about_a_waiting_one(self):
+        self.tree()
+        self.assertEqual(self.req("POST", "/api/session/pin", {"session": "p", "answer": "move"})[0], 202)
+        (ev,) = self.spooled()
+        self.assertEqual((ev["type"], ev["entity"], ev["data"]["answer"]), ("session.pin_answered", "p", "move"))
+        self.assertEqual(self.req("POST", "/api/session/pin", {"session": "p", "answer": "x"})[0], 400)
+
+
+if __name__ == "__main__":
+    unittest.main()

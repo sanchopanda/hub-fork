@@ -5,6 +5,7 @@ whether it is basic or under the "Advanced" fold. Anything not listed here the p
 commands, lists (session rules, MCP, browsers, plugins) — otherwise the page would amount to running any command on
 the machine. The core and modules read hub.json themselves by mtime, so no restart is needed; the model and effort of
 sessions take effect from their next launch."""
+import os
 import re
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -38,6 +39,10 @@ S = [
     # model and effort are fallbacks (the hub picks them per task): under "Advanced", not among the main settings
     ("model", "hub", "enum", "", SESSIONS, True, "model", True, ["", "opus", "sonnet", "haiku", "fable"]),
     ("effort", "hub", "enum", "medium", SESSIONS, True, "effort", True, ["low", "medium", "high", "xhigh", "max"]),
+    # the Claude Code sign-in folder (CLAUDE_CONFIG_DIR) of the sessions on Claude (fork): empty — the machine's own sign-in;
+    # read at every launch of a Claude session, so a change needs no restart (the copy's sandbox opens the folder it was started
+    # with: a different one needs the copy restarted, the row says so)
+    ("claude_config_dir", "hub", "folder", "", SESSIONS, False, "claude_config_dir", True, None),
     ("park_after_hours", "hub", "num", 2, SESSIONS, False, "park_after_hours", True, (0, 168)),
     ("compact_idle.on_wake", "hub", "bool", True, SESSIONS, False, "compact_on_wake", True, None),
     ("compact_idle.after_minutes", "hub", "num", 30, SESSIONS, True, "compact_after_minutes", True, (0, 1440)),
@@ -149,7 +154,7 @@ GROUP_ON = {CRITIC: "critic.enabled", VOICE: "voice_reply.enabled", UPDATE: "upd
 # where the row appears on the page (simplified): the first screen of "Main" holds only what people change; a module's
 # settings are in its card on "Modules"; whatever is removed from the screen remains a hub.json key and stays in the
 # allowlist (the hub changes it on request)
-MAIN = {"title", "timezone", "language", "executors.parallel", "permissions.auto_allow"}
+MAIN = {"title", "timezone", "language", "executors.parallel", "permissions.auto_allow", "claude_config_dir"}
 HIDDEN = {"update.every", "update.branch",   # machine operations; they do not change session behavior
           "update.report"}   # drawn by "About the hub" beside the line of what a report holds (js/updates.js)
 LOOK = {"question_links_days"}   # how the feed shows things: on the "Look" tab beside the feed options (js/settings.js)
@@ -171,6 +176,7 @@ def texts(lang):
         "admit_mode": (t("web.settings.admit_mode"), t("web.settings.admit_mode_hint")),
         "model": (t("web.settings.model"), t("web.settings.model_hint")),
         "effort": (t("web.settings.effort"), t("web.settings.effort_hint")),
+        "claude_config_dir": (t("web.settings.claude_config_dir"), t("web.settings.claude_config_dir_hint")),
         "park_after_hours": (t("web.settings.park_after_hours"), t("web.settings.park_after_hours_hint")),
         "compact_on_wake": (t("web.settings.compact_on_wake"), t("web.settings.compact_on_wake_hint")),
         "compact_after_minutes": (t("web.settings.compact_after_minutes"), t("web.settings.compact_after_minutes_hint")),
@@ -325,6 +331,13 @@ def validate(key, value, lang=None, cfg=None):
     if kind == "title":
         title = " ".join(value.split())
         return (title, None) if 1 <= len(title) <= 40 else (None, t("web.settings.err_title"))
+    if kind == "folder":   # a folder that exists, as an absolute path or ~/…; empty — the machine's own sign-in
+        if value != value.strip() or "\n" in value or "\0" in value:
+            return None, t("web.settings.err_folder")
+        if value == "":
+            return "", None
+        full = os.path.expanduser(value)
+        return (value, None) if os.path.isabs(full) and os.path.isdir(full) else (None, t("web.settings.err_folder"))
     if kind == "tz":
         try:
             ZoneInfo(value)
@@ -418,6 +431,19 @@ def agent_rows(cfg, agents, lang, group, codex_models=None):
     return out
 
 
+def sandbox_stale(value):
+    """The fork copy's sandbox was opened (tools/fork_up.sh, HUB_FORK_CLAUDE_OPEN) for another Claude folder than the one the
+    setting names now: Claude is launched in the new one at once, but may not write there before the copy is restarted. False
+    in a hub that is not a fork copy (no such variable)."""
+    opened = os.environ.get("HUB_FORK_CLAUDE_OPEN")
+    if opened is None:
+        return False
+    chosen = os.path.abspath(os.path.expanduser(value)) if isinstance(value, str) and value.strip() else "@default"
+    if chosen != "@default" and os.path.realpath(chosen) == os.path.realpath(os.path.expanduser("~/.claude")):
+        chosen = "@default"
+    return chosen != (opened or "@default")
+
+
 def view(cfg, watch, lang=None, admit_now=None, agents=(), codex_models=None):
     """Rows for the page: the current value (the default if absent from the file), the group, whether under the fold;
     the label, hint and group name are in the language lang (or without it in the process language, core/i18n.py
@@ -453,9 +479,12 @@ def view(cfg, watch, lang=None, admit_now=None, agents=(), codex_models=None):
             value = not bool(raw)
         listed = codex_choices(cfg, row, codex_models) if kind == "enum" else row[8]
         choices = listed if kind != "enum" or value in listed or not isinstance(value, str) else listed + [value]
+        hint = rows[row[6]][1]
+        if key == "claude_config_dir" and sandbox_stale(value):
+            hint = f"{hint} {i18n.tr(lang, 'web.settings.claude_config_dir_restart')}".strip()
         out.append({"key": key, "kind": "bool" if kind == "boolnot" else kind, "value": value,
                     "group": groups[row[4]], "advanced": row[5], "place": place(key, row[4]),
-                    "label": rows[row[6]][0], "hint": rows[row[6]][1],
+                    "label": rows[row[6]][0], "hint": hint,
                     **({"choices": choices} if kind == "enum" else {}),
                     **({"names": {"": i18n.tr(lang, "web.settings.language_auto"), **i18n.SELF}} if key == "language" else {}),
                     **({"names": admit_names(lang, admit_now)} if key == "admit.mode" else {}),

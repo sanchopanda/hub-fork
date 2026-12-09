@@ -8,9 +8,10 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 : "${FORK_WEB_PORT:=8801}"
 : "${FORK_FILES_PORT:=8802}"
 : "${FORK_PYTHON:=python3.12}"
-# The copy's Claude runs on the machine's own Claude Code sign-in, as its Codex does on the machine's Codex one: nothing is
-# copied, no token, no vault secret. FORK_CLAUDE_CONFIG_DIR is an optional setting: set — exported as the copy's
-# CLAUDE_CONFIG_DIR; empty (the default) — Claude Code takes its usual folder (~/.claude).
+# The copy's Claude sign-in folder is a setting of the copy (hub.json `claude_config_dir`, Settings → Sessions); empty — the
+# machine's own sign-in, as its Codex runs on the machine's Codex one. FORK_CLAUDE_CONFIG_DIR is only the first value: it
+# goes into the settings when the key is not there yet. The sandbox below is opened for that one folder (a different one set
+# later on the page needs the copy restarted; the page says so).
 : "${FORK_CLAUDE_CONFIG_DIR:=}"
 : "${FORK_LIVE_STATE:=$HOME/.hub-personal}"
 : "${FORK_LIVE_CONFIG:=$HOME/.config/hub-personal}"
@@ -54,11 +55,11 @@ unset HUB_SESSION HUB_TREE HUB_AGENT_FILE HUB_ACCOUNT HUB_UP_CORE HUB_UP_CHILD H
       HUB_OWNER_CLAUDE_CONFIG_DIR HUB_SERVICE_INTERACTIVE
 
 # the calling session's own Claude token and folder must not become the copy's sign-in (a session of the working hub has
-# CLAUDE_CONFIG_DIR of the working hub's folder)
-unset CLAUDE_CODE_OAUTH_TOKEN FORK_SECRET_DONE CLAUDE_CONFIG_DIR
-if [ -n "$FORK_CLAUDE_CONFIG_DIR" ]; then
-    export CLAUDE_CONFIG_DIR="$FORK_CLAUDE_CONFIG_DIR"
-fi
+# CLAUDE_CONFIG_DIR of the working hub's folder): the copy's Claude sessions get the folder of the setting at every launch
+unset CLAUDE_CODE_OAUTH_TOKEN FORK_SECRET_DONE CLAUDE_CONFIG_DIR HUB_CONFIG
+FORK_CLAUDE_OPEN="$(FORK_CLAUDE_CONFIG_DIR="$FORK_CLAUDE_CONFIG_DIR" "$FORK_PYTHON" "$REPO/tools/fork_claude_dir.py" "$FORK_CONFIG")"
+export FORK_CLAUDE_OPEN
+export HUB_FORK_CLAUDE_OPEN="${FORK_CLAUDE_OPEN:-@default}"   # the page compares the setting with it
 export HUB_STATE_DIR="$FORK_STATE"
 export HUB_CONFIG_DIR="$FORK_CONFIG"
 export HUB_WEB_PORT="$FORK_WEB_PORT"
@@ -75,7 +76,7 @@ PROFILE="$("$FORK_PYTHON" "$REPO/tools/fork_guard.py" "$FORK_STATE" "$FORK_CONFI
 
 if [ -n "${FORK_UP_DRY_RUN:-}" ]; then   # tests: what the copy would get, not started
     dry_token="${CLAUDE_CODE_OAUTH_TOKEN:-}"
-    echo "token_length=${#dry_token} config=${CLAUDE_CONFIG_DIR:-}"
+    echo "token_length=${#dry_token} config=${CLAUDE_CONFIG_DIR:-} open=${FORK_CLAUDE_OPEN}"
     exit 0
 fi
 

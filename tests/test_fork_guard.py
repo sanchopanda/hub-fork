@@ -26,8 +26,8 @@ class Profile(unittest.TestCase):
         for engine in (".codex/auth.json", ".gemini", ".opencode"):
             self.assertIn(f'"/h/{engine}"', text)
         self.assertNotIn('"/h/.codex"', text)      # only the sign-in file of codex, not its folder
-        self.assertIn('"/h/.claude"', text)         # Claude Code's own folder: its native sign-in renews there
-        self.assertNotIn('.claude-work', text)      # the working hub's folder is never opened
+        self.assertIn('"/h/.claude"', text)         # no folder chosen: the machine's own sign-in renews there
+        self.assertNotIn('.claude-work', text)      # the working hub's folder opens only when the setting names it
         self.assertNotIn('"/h/.config"', text)     # nor the settings folder with the machine's hub registry
 
     def test_nothing_of_the_owners_own_is_in_the_allowances(self):
@@ -67,6 +67,16 @@ class Real(unittest.TestCase):
     def test_the_copys_own_folders_and_the_engines_are_writable(self):
         for rel in (".hub-fork/x", ".hub-fork/config/x", ".claude/x", ".claude.json", ".claude.json.backup", ".claude.json.lock", ".claude.json.tmp.1.2", ".codex/auth.json", ".gemini/x"):
             self.assertTrue(self.touch(rel), rel)
+
+    def test_a_chosen_claude_folder_is_the_only_claude_place_that_opens(self):
+        work = os.path.join(self.home, ".claude-work")
+        profile = fork_guard.profile(self.home, os.path.join(self.home, ".hub-fork"), os.path.join(self.home, ".hub-fork", "config"),
+                                     os.path.join(self.home, ".hub-personal"), os.path.join(self.home, ".config", "hub-personal"),
+                                     temp=(), claude_dir=work)
+        for rel, ok in ((".claude-work/x", True), (".claude/x", False), (".claude.json", False)):
+            path = os.path.join(self.home, rel)
+            done = subprocess.run([SANDBOX, "-p", profile, "/usr/bin/touch", path], capture_output=True, text=True, timeout=30)
+            self.assertEqual(done.returncode == 0 and os.path.exists(path), ok, rel)
 
     def test_the_owners_files_and_repositories_are_not(self):
         for rel in ("Storage/x.md", "code/repo/x", "top-level-file", ".config/agents-hub/hubs/fork.json", ".codex/other", ".claude-work/x", ".claude.jsonx/y", ".claudeish/x"):

@@ -1,7 +1,9 @@
 // The model window (fork stage 2): provider, model and level as three rows, for one session. The provider's models and
 // levels come from GET /api/engines (each engine lists its own); the choice goes through /api/session/model with the model
 // string (core/engines.py: claude has no prefix, the others `<provider>/<model>`) and the level, the session is restarted
-// with the same conversation. Nothing here chooses for the owner: the window opens on what the session has.
+// with the same conversation. Nothing here chooses for the owner: the window opens on what the session has. The choice goes
+// down to the executors the session raised (core/switch.py): the line under the rows says who follows, and for each one whose
+// model the owner chose himself the window asks (keep / move), marked beforehand by its provider's limit.
 import { el } from "./dom.js";
 import { banner, post } from "./api.js";
 import { t } from "./i18n.js";
@@ -43,9 +45,39 @@ export function openEnginePicker(s) {
   const dlg = el("dialog", "eng-dlg");
   dlg.setAttribute("aria-label", t("web.engines.title", { name: s.name }));
   const providers = el("div", "eng-choices"), models = el("div", "eng-models"), levels = el("div", "eng-choices");
-  const status = el("div", "eng-status"), apply = el("button", "btn", t("web.engines.apply")), cancel = el("button", "btn ghost", t("web.engines.cancel"));
+  const status = el("div", "eng-status"), follow = el("div", "eng-follow"), apply = el("button", "btn", t("web.engines.apply")), cancel = el("button", "btn ghost", t("web.engines.cancel"));
   apply.type = cancel.type = "button";
-  let data = null;
+  let data = null, plan = null;
+  const decisions = {};   // pinned name -> "keep" | "move": the owner's answers, marked beforehand by the plan
+  function drawFollow() {
+    follow.replaceChildren();
+    if (!plan) return;
+    if (!plan.moves.length && !plan.pinned.length) { follow.append(el("div", "eng-follow-line", t("web.engines.follow_none"))); return; }
+    if (plan.moves.length) follow.append(el("div", "eng-follow-line", t("web.engines.follow", { n: plan.moves.length, names: plan.moves.join(", ") })));
+    if (!plan.pinned.length) return;
+    const head = el("div", "eng-follow-line eng-pin-head", t("web.engines.pinned_head"));
+    const all = el("span", "eng-pin-all");
+    for (const [answer, key] of [["keep", "web.engines.keep_all"], ["move", "web.engines.move_all"]]) {
+      const b = el("button", "btn ghost", t(key));
+      b.type = "button";
+      b.onclick = () => { for (const p of plan.pinned) decisions[p.name] = answer; drawFollow(); };
+      all.append(b);
+    }
+    head.append(all);
+    follow.append(head);
+    for (const p of plan.pinned) {
+      const line = el("div", "eng-pin"), lim = plate(p.provider, S.snap?.provider_limits?.[p.provider], Date.now() / 1000);
+      line.append(el("span", "eng-pin-name", `${p.name} · ${providerName(p.provider)} · ${lim.short}`));
+      for (const [answer, text] of [["keep", t("web.engines.keep")], ["move", t("web.engines.move", { to: providerName(pick.provider) })]]) {
+        const b = el("button", "eng-opt" + (decisions[p.name] === answer ? " on" : ""), text);
+        b.type = "button";
+        b.setAttribute("aria-pressed", decisions[p.name] === answer ? "true" : "false");
+        b.onclick = () => { decisions[p.name] = answer; drawFollow(); };
+        line.append(b);
+      }
+      follow.append(line);
+    }
+  }
 
   const modelsOf = () => data?.[pick.provider]?.models || [];
   const levelsOf = () => {
@@ -93,7 +125,8 @@ export function openEnginePicker(s) {
   apply.onclick = async () => {
     apply.disabled = true;
     const model = modelString(pick.provider, pick.model);
-    const r = await post("/api/session/model", { session: s.name, model, ...(pick.effort ? { effort: pick.effort } : {}) });
+    const r = await post("/api/session/model", { session: s.name, model, ...(pick.effort ? { effort: pick.effort } : {}),
+      ...(Object.keys(decisions).length ? { decisions } : {}) });
     if (r.error) { banner(r.error); apply.disabled = false; return; }
     if (r.data?.queued) banner(r.data.text);
     dlg.close();
@@ -103,10 +136,16 @@ export function openEnginePicker(s) {
   const foot = el("div", "eng-foot");
   foot.append(cancel, apply);
   dlg.append(el("h3", "eng-title", t("web.engines.title", { name: s.name })),
-    row(t("web.engines.provider"), providers), row(t("web.engines.model"), models), row(t("web.engines.effort"), levels), status, foot);
+    row(t("web.engines.provider"), providers), row(t("web.engines.model"), models), row(t("web.engines.effort"), levels), follow, status, foot);
   document.body.append(dlg);
   dlg.showModal();
   status.textContent = t("web.engines.loading");
   engines().then((d) => { data = d; draw(); }, () => { status.textContent = t("web.engines.load_failed"); });
+  post("/api/session/model_plan", { session: s.name }).then((r) => {   // who follows: from the snapshot, nothing is sent yet
+    if (r.error || !r.data?.moves) return;
+    plan = r.data;
+    for (const p of plan.pinned) decisions[p.name] = p.preset;   // the window marks the choice beforehand: a limit — keep, used up — move
+    drawFollow();
+  });
   return dlg;
 }

@@ -1242,8 +1242,24 @@ class Web:
             return self.put_decided(ev[0], name, ev[1])
         if path == "/api/session/model":  # model choice under the input field (the model can be changed for any session)
             # provider, model and effort: the model string carries the provider (core/engines.py), the level is its own field
-            return self.put_decided("session.model_set", name, {"model": str(body.get("model") or ""),
-                                                                **({"effort": str(body["effort"])} if body.get("effort") else {})})
+            # the choice goes down to the executors below (core/switch.py); `decisions` answers about the ones the owner chose
+            # a model for himself: {name: "keep"|"move"}; without an answer they wait (snapshot: switch_pending)
+            decisions = body.get("decisions")
+            if decisions is not None and not (isinstance(decisions, dict) and all(
+                    isinstance(k, str) and v in ("keep", "move") for k, v in decisions.items())):
+                return 400, self.t("web.srv.decisions_bad")
+            return self.put_decided("session.switch_requested", name, {
+                "model": str(body.get("model") or ""), **({"effort": str(body["effort"])} if body.get("effort") else {}),
+                **({"decisions": decisions} if decisions else {})})
+        if path == "/api/session/model_plan":   # the model window's line "who follows": read only, from the snapshot
+            from core import switch
+            seen = {"sessions": {r["name"]: r for r in snap.get("sessions") or []},
+                    "provider_limits": snap.get("provider_limits") or {}}
+            return 200, switch.plan(seen, name, time.time())
+        if path == "/api/session/pin":   # the answer about a session whose model the owner chose and a change above it asks about
+            if body.get("answer") not in ("keep", "move"):
+                return 400, self.t("web.srv.pin_answer")
+            return self.put_decided("session.pin_answered", name, {"answer": body["answer"]})
         if path == "/api/interrupt":
             return self.act_decided("session.interrupt_requested", name, {}, {"*": "web.srv.session_idle"})
         if path == "/api/session/stop":   # "Stop executor": its process tree is killed now, it sleeps with the conversation
@@ -2640,6 +2656,8 @@ class Web:
             with self.market().editing() as cfg:
                 old = settings.put(cfg, row[0], value)
         self.put("settings.changed", None, {"what": key, "old": old, "new": value})   # the page gets a snapshot right away
+        if key == "claude_config_dir" and settings.sandbox_stale(value):   # new launches use it at once; the sandbox needs a restart
+            return 200, {"ok": True, "text": self.t("web.settings.claude_config_dir_restart")}
         return 200, {"ok": True, "text": self.t("web.settings.saved", label=settings.label(row, self.lang_now()))}
 
     def module_toggle(self, mid, enabled):

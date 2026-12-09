@@ -82,16 +82,28 @@ hub session effort [<name>] <low|medium|high|xhigh|max|default>
 $ hub session effort maps high
 ! an executor takes the model and effort of whoever raised it; only the owner names another: hub task run … --model M
 
-hub session model [<name>] <opus|sonnet|fable|haiku|claude-…|codex/<id>|agy/<id>|opencode/<provider>/<id>|default> [--effort <level>]
+hub session model [<name>] <opus|sonnet|fable|haiku|claude-…|codex/<id>|agy/<id>|opencode/<provider>/<id>|default> [--effort <level>] [--pinned keep|move]
 : the session's model: provider/model and the level; default — from settings again
-  An idle one is restarted with its conversation. Without a name — for yourself.
+  An idle one is restarted with its conversation; a running turn is not interrupted — the new model works from the next one. Without a name — for yourself.
+  The choice goes down to the executors the session raised, all levels, the active ones (not the finished). One the owner chose a model for himself keeps it or moves by --pinned keep|move (all of them); with neither it waits for the answer: hub session pins, hub session pin.
   The provider is claude (no prefix), codex, agy or opencode. A provider alone (agy) is its default model.
   A hub on Codex: codex/<id> of its model list (the page's model menu); a bare listed id becomes codex/<id>.
   The level must be one of the provider's: claude low…max, codex up to ultra, agy low, medium, high.
 --effort E  the level for the provider (claude low…max, codex up to ultra, agy low, medium, high)
+--pinned keep|move  for the executors below whose model the owner chose himself: keep them or move them all (without it they wait)
 @ owner, hub, self — a session only in a turn the owner's own message began
 $ hub session model maps sonnet
 $ hub session model maps agy/gemini-4-neon --effort high
+
+hub session pins
+: the sessions that wait for an answer: a change above them asked whether to keep the model the owner chose for them
+@ anyone
+$ hub session pins
+
+hub session pin <name> <keep|move>
+: the answer about one such session: keep its own model, or move it to the choice asked
+@ owner
+$ hub session pin maps move
 
 hub session cwd <name> <folder>
 : the session's folder moved: same session and conversation — in the new folder

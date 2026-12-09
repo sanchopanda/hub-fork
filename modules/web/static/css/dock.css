@@ -464,6 +464,12 @@ a.card-ref { text-decoration: underline dotted 1px; text-underline-offset: 3px; 
 .eng-opt.off, .eng-opt:disabled { opacity: 0.45; cursor: not-allowed; }
 .eng-none { color: var(--muted-foreground); padding-block: 6px; }
 .eng-status { min-height: 1.2em; color: var(--muted-foreground); font-size: var(--text-sm); }
+.eng-follow { margin-block: var(--space-3); display: grid; gap: var(--space-2); font-size: var(--text-sm); }
+.eng-follow:empty { display: none; }
+.eng-follow-line { color: var(--muted-foreground); }
+.eng-pin-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.eng-pin { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.eng-pin-name { flex: 1 1 100%; }
 .eng-foot { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-4); }
 
 /* the limits of the engines: one plate each at the top of the sidebar (static/js/limbar.js); shown, never a warning: no colour by level */

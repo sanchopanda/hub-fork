@@ -13,6 +13,7 @@ from collections import namedtuple
 
 PROVIDERS = ("claude", "codex", "agy", "opencode")
 DEFAULT_PROVIDER = "claude"
+NAMES = {"claude": "Claude", "codex": "Codex", "agy": "Antigravity", "opencode": "OpenCode"}   # as the owner reads them
 
 Choice = namedtuple("Choice", "provider model effort")
 EMPTY = Choice("", "", "")   # nothing chosen: the session inherits (from whoever raised it, then the hub)
@@ -124,3 +125,11 @@ def normalize(text, effort=""):
     if choice.provider and level not in caps(choice.provider).efforts:
         level = ""
     return dump(choice._replace(effort=level)), level
+
+
+def label(model, effort=""):
+    """A choice as one line for people: `Codex · gpt-6.2-sol · high`; nothing chosen — an empty string."""
+    choice = parse(model)
+    if not choice.provider:
+        return ""
+    return " · ".join(x for x in (NAMES[choice.provider], choice.model, effort or choice.effort) if x)

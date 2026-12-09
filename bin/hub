@@ -20,7 +20,7 @@ platforms.current.nested_args()   # the Git Bash wrapper's switch is not for wha
 platforms.current.utf8_mode([os.path.realpath(__file__)] + sys.argv[1:])
 from core import perms  # noqa: E402
 perms.private()   # hub files are for its user only (core/perms.py)
-from core import journal, layout, minihub, parking, reducer, restart, spool, workspace  # noqa: E402
+from core import engines, journal, layout, minihub, parking, reducer, restart, spool, workspace  # noqa: E402
 from core.daemon import claude_command, default_state_dir  # noqa: E402
 
 STATE = default_state_dir()
@@ -2067,16 +2067,30 @@ def main(argv):
         if not os.path.isdir(path):
             sys.exit(i18n.t("cli.session.cwd_missing", path=path))
         put("session.cwd_set", rest[1], {"cwd": path})
-    elif cmd == "session" and rest[:1] == ["model"] and len(rest) in (2, 3, 4, 5):
-        # session model: `hub session model <name> <provider>/<model> [--effort <level>]`; from a session for itself,
-        # `hub session model <provider>/<model>`. The provider is claude, codex, agy or opencode (core/engines.py)
+    elif cmd == "session" and rest[:1] == ["model"] and len(rest) in (2, 3, 4, 5, 6, 7):
+        # session model: `hub session model <name> <provider>/<model> [--effort <level>] [--pinned keep|move]`; from a
+        # session for itself, `hub session model <provider>/<model>`. The provider is claude, codex, agy or opencode
+        # (core/engines.py). The choice goes down to the executors the session raised (core/switch.py); the ones the owner
+        # gave a model himself keep it, or all move, by --pinned; with neither they wait for his answer (`hub session pin`)
         effort, words = value_of(rest[1:], "--effort")
-        if len(words) not in (1, 2):
+        pinned, words = value_of(words, "--pinned")
+        if len(words) not in (1, 2) or pinned not in (None, "keep", "move"):
             sys.exit(usage(["session", "model"]))
         name, model = (words[0], words[1]) if len(words) == 2 else (ME, words[0])
         if not name:
             sys.exit(i18n.t("cli.session.model_whom"))
-        put("session.model_set", name, {"model": codex_model(model), **({"effort": effort} if effort else {})})
+        put("session.switch_requested", name, {"model": codex_model(model), **({"effort": effort} if effort else {}),
+                                               **({"decisions": {"*": pinned}} if pinned else {})})
+    elif cmd == "session" and rest[:1] == ["pin"] and len(rest) == 3 and rest[2] in ("keep", "move"):
+        # the answer about a session whose model the owner chose himself and a change above it asks about
+        put("session.pin_answered", rest[1], {"answer": rest[2]})
+    elif cmd == "session" and rest[:1] == ["pins"] and len(rest) == 1:
+        waiting = current().get("switch_pending") or {}
+        for who, ask in sorted(waiting.items()):
+            print(i18n.t("cli.session.pin_line", name=who, root=ask["root"], choice=engines.label(ask["model"], ask.get("effort") or "")
+                         or ask["model"]))
+        if not waiting:
+            print(i18n.t("cli.session.pin_none"))
     elif cmd == "session" and rest[:1] == ["parallel"] and len(rest) == 3:
         # own executor count of a specialist or direction (owner, hub, agent-dev): 0 means "self" with the old event
         # session.solo_set (an old core after a rollback knows it), a number >= 1 and default use session.parallel_set

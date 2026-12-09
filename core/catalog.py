@@ -276,6 +276,27 @@ def pin_claude_dir(state_dir, env=None):
     return env
 
 
+def claude_dir_setting(state_dir):
+    """The Claude folder hub.json says now, read at every launch of a Claude session (the fork: the setting changes with no
+    restart): None — no usable setting, the process environment stays; "" — the default folder (~/.claude): the variable is
+    not set; else the absolute folder (CLAUDE_CONFIG_DIR). The same rules as pin_claude_dir, which sets the process's."""
+    try:
+        cfg = read_settings(config_path(state_dir))
+    except (OSError, ValueError):
+        return None
+    want = cfg.get("claude_config_dir") if isinstance(cfg, dict) else None
+    want = os.path.expanduser(want.strip()) if isinstance(want, str) else ""
+    if not want or not os.path.isabs(want):
+        return None
+    want = os.path.abspath(want)
+    default = os.path.expanduser("~/.claude")
+    try:
+        same = os.path.samefile(want, default)
+    except OSError:
+        same = os.path.normcase(os.path.realpath(want)) == os.path.normcase(os.path.realpath(default))
+    return "" if same else want
+
+
 def _git_version(path):
     try:
         # timeout: rereading the catalog is a step of the core's tick, and a hung git would keep the core from
@@ -1035,14 +1056,15 @@ USER_ENV = ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKE
             "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy", "NODE_EXTRA_CA_CERTS")
 
 
-def user_env():
+def user_env(claude_dir=None):
     """Login and network from the `env` of the owner's Claude Code settings (~/.claude/settings.json or
     $CLAUDE_CONFIG_DIR) go into the hub claude's environment. The hub loads settings without user (setting_sources),
     and claude lost the login from there: under launchd every turn gave "Not logged in · Please run /login" (a
     contributor's PR of 2026-10-02: the login token is in the settings env). Plugins, hooks, permissions and the
     rest of the owner's env still do not reach sessions, except the names he listed himself in hub.json `user_env`
     (credentials of work MCP and skills; the values come only from settings.json and are not copied into hub.json)."""
-    path = os.path.join(_claude_dir(), "settings.json")
+    # claude_dir: the folder a launch was given (hub.json claude_config_dir, "" — the default one), else the process's
+    path = os.path.join(_claude_dir() if claude_dir is None else claude_dir or os.path.expanduser("~/.claude"), "settings.json")
     try:
         with open(path, encoding="utf-8-sig") as f:
             env = json.load(f).get("env")

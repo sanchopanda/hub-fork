@@ -2356,33 +2356,15 @@ def _session_event(st, ev, data, actions):
         # the session's model (owner decision 2026-10-05: the ability to change the model for anyone): like the
         # reasoning level, the owner, the hub or the session itself; `default` is the default model again; a free
         # session restarts at once
-        from core.catalog import MODELS, known_model
         _chooser(st, sess, data)
-        model = str(data.get("model") or "")
-        choice = engines.parse(model)
-        # the older gate judges claude and codex strings; the other providers' are the command's and the host's to refuse
-        # (an old journal's `claude-agy-…` is a provider's string too: replay must not refuse what it once accepted)
-        if model != "default" and choice.provider in engines.GATED and not known_model(model, catalog.codex_state(st)):
-            if catalog.codex_state(st):   # the Codex host: its form (`hub session model` gives real ids itself)
-                raise Rejected(MODEL_BAD_CODEX.format(models=", ".join(MODELS)))
-            raise Rejected(T("core.reducer.model_bad", "the model is one of {models}, a full id claude-… or default")
-                           .format(models=", ".join(MODELS)))
-        asked = str(data.get("effort") or "")
-        if asked and asked not in engines.caps(choice.provider or engines.DEFAULT_PROVIDER).efforts:
-            raise Rejected(T("core.reducer.model_effort_bad", "the level {level} is not one of {levels} of {provider}")
-                           .format(level=asked, provider=choice.provider or engines.DEFAULT_PROVIDER,
-                                   levels=", ".join(engines.caps(choice.provider or engines.DEFAULT_PROVIDER).efforts)
-                                   or "—"))
-        if model == "default":
-            sess.pop("model", None)
-            sess.pop("model_pin", None)
-        else:
-            sess["model"], level = engines.normalize(model, asked)   # one form in the state, whatever the old string was
-            sess["model_pin"] = True   # the owner chose it for this session himself: a pin (core/switch.py)
-            if level:   # the level the string or the command carried (an agy id ends with it)
-                sess["effort"] = level
-        _respawn(sess)
+        model, asked = _model_checked(st, data)
+        _apply_model(sess, model, asked, pin=True)   # the owner chose it for this session himself: a pin (core/switch.py)
+        _pending_drop(st, name)   # a later word of his answers a question about it
         return
+    if kind == "session.switch_requested":
+        return _switch_requested(st, ev, data, name, sess)
+    if kind == "session.pin_answered":
+        return _pin_answered(st, data, name, sess)
     if kind == "session.minihub_set":
         return   # a per-session mini-hub flag exists only in old journals: now it is the hub's parallelism (core/minihub.py)
     if kind == "session.spec_set":
@@ -3903,6 +3885,91 @@ def _setter(st, sess, data, name, refusal, itself=False):
     who = st["sessions"].get(data.get("sender") or "") or {}
     if not (tools.from_owner(data) or who.get("kind") == "hub" or (itself and data.get("sender") == name)):
         raise Rejected(refusal)
+
+
+def _model_checked(st, data):
+    """(model string, level) of a request to choose a model, checked: a refusal names what is allowed."""
+    from core.catalog import MODELS, known_model
+    model = str(data.get("model") or "")
+    choice = engines.parse(model)
+    # the older gate judges claude and codex strings; the other providers' are the command's and the host's to refuse
+    # (an old journal's `claude-agy-…` is a provider's string too: replay must not refuse what it once accepted)
+    if model != "default" and choice.provider in engines.GATED and not known_model(model, catalog.codex_state(st)):
+        if catalog.codex_state(st):   # the Codex host: its form (`hub session model` gives real ids itself)
+            raise Rejected(MODEL_BAD_CODEX.format(models=", ".join(MODELS)))
+        raise Rejected(T("core.reducer.model_bad", "the model is one of {models}, a full id claude-… or default")
+                       .format(models=", ".join(MODELS)))
+    asked = str(data.get("effort") or "")
+    provider = choice.provider or engines.DEFAULT_PROVIDER
+    if asked and asked not in engines.caps(provider).efforts:
+        raise Rejected(T("core.reducer.model_effort_bad", "the level {level} is not one of {levels} of {provider}")
+                       .format(level=asked, provider=provider, levels=", ".join(engines.caps(provider).efforts) or "—"))
+    return model, asked
+
+
+def _apply_model(sess, model, asked, pin):
+    """Put a checked choice into a session and give it a new process with the same conversation (a running turn is not
+    interrupted: _respawn). pin: the owner chose it for this session himself — a pin (core/switch.py); a choice that came
+    down the cascade is not. A level the new provider does not have is dropped."""
+    if model == "default":
+        sess.pop("model", None)
+        sess.pop("model_pin", None)
+    else:
+        sess["model"], level = engines.normalize(model, asked)   # one form in the state, whatever the old string was
+        if pin:
+            sess["model_pin"] = True
+        else:
+            sess.pop("model_pin", None)
+        if level:   # the level the string or the command carried (an agy id ends with it)
+            sess["effort"] = level
+        elif sess.get("effort") not in engines.caps(engines.provider_of(sess["model"]) or engines.DEFAULT_PROVIDER).efforts:
+            sess.pop("effort", None)
+    _respawn(sess)
+
+
+def _switch_requested(st, ev, data, name, sess):
+    """The owner's choice for a session and everyone below it (design §8.6 rules 5 and 7, core/switch.plan): the session
+    and its active descendants take it; a pinned descendant keeps its own unless the owner answered "move" in the same
+    window (`decisions`); one with no answer waits (st["switch_pending"]) — `session.pin_answered` answers later."""
+    _chooser(st, sess, data)
+    model, asked = _model_checked(st, data)
+    decisions = data.get("decisions") if isinstance(data.get("decisions"), dict) else {}
+    plan = switch.plan(st, name, ev["ts"])
+    _apply_model(sess, model, asked, pin=True)
+    for n in plan["moves"]:
+        _apply_model(st["sessions"][n], model, asked, pin=False)
+    for n in [name, *plan["moves"]]:
+        _pending_drop(st, n)
+    for row in plan["pinned"]:
+        n = row["name"]
+        answer = decisions.get(n) or decisions.get("*")   # "*": every pinned one (the CLI's --pinned)
+        if answer == "move":
+            _apply_model(st["sessions"][n], model, asked, pin=False)
+            _pending_drop(st, n)
+        elif answer == "keep":
+            _pending_drop(st, n)
+        else:
+            st.setdefault("switch_pending", {})[n] = {"root": name, "model": model, "effort": asked, "ts": ev["ts"]}
+
+
+def _pending_drop(st, name):
+    (st.get("switch_pending") or {}).pop(name, None)
+    if "switch_pending" in st and not st["switch_pending"]:
+        del st["switch_pending"]
+
+
+def _pin_answered(st, data, name, sess):
+    """The owner's answer about one pinned descendant that waited: keep its own model or move it to the choice asked."""
+    _chooser(st, sess, data)
+    ask = (st.get("switch_pending") or {}).get(name)
+    if not ask:
+        raise Rejected(T("core.reducer.pin_none", "nothing waits for an answer about {name}").format(name=name))
+    answer = data.get("answer")
+    if answer not in ("keep", "move"):
+        raise Rejected(T("core.reducer.pin_answer", "the answer is keep or move"))
+    if answer == "move":
+        _apply_model(sess, ask["model"], ask["effort"], pin=False)
+    _pending_drop(st, name)
 
 
 def _chooser(st, sess, data):
