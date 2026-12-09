@@ -7803,8 +7803,8 @@ class PageInChrome(test_web.WebTest):
                         {"wait": "Parallelism"}, {"eval": look}, {"click": "Modules"},
                         {"until": "document.querySelector('.module-card')", "ms": 8000}, {"eval": card},
                         {"until": "document.body.innerText.includes('Saved')", "ms": 8000}, {"errors": 1500})
-        # 5 fields at once ("Language" was added later), one "Advanced" (the hubs block has its own "More"), nothing critical here
-        self.assertEqual(got[3]["eval"], [5, 1, False])
+        # 5 fields at once ("Language" was added later; the fork added the Claude sign-in folder), one "Advanced" (the hubs block has its own "More"), nothing critical here
+        self.assertEqual(got[3]["eval"], [6, 1, False])
         with open(cfg) as f:
             self.assertEqual(json.load(f)["critic"], {"enabled": True, "effort": "low"})
         self.assertEqual(got[-1]["errors"], [])
@@ -11363,7 +11363,7 @@ class PageInChrome(test_web.WebTest):
                                                       ["Haiku", "false"], ["Default", "true"]])
         self.assertEqual(got[8]["eval"], "true")                                 # focus is on the selected one
         self.assertFalse(got[9]["eval"])                                         # the explanation dialog is gone
-        changes = [(e["entity"], e["data"]["model"]) for e in self.spooled() if e["type"] == "session.model_set"]
+        changes = [(e["entity"], e["data"]["model"]) for e in self.spooled() if e["type"] == "session.switch_requested"]
         self.assertEqual(changes, [("a", "sonnet")])                             # exactly one change, for this session
 
     def test_model_menu_marks_the_own_model_and_warns_an_executor(self):
@@ -11388,7 +11388,7 @@ class PageInChrome(test_web.WebTest):
         self.assertEqual([r for r in rows if r[1] == "true"], [["Sonnet 5.5", "true"]])
         self.assertEqual(len(rows), 6)                                           # full id — on its own row
         self.assertIn("The hub picks the model and effort for executors", got[-1]["eval"])
-        self.assertFalse([e for e in self.spooled() if e["type"] == "session.model_set"])
+        self.assertFalse([e for e in self.spooled() if e["type"] == "session.switch_requested"])
 
     def test_model_change_waits_and_a_refusal_is_said(self):
         self.ev("session.requested", "a", session_id="s-a", cwd="/w", channel="cli", owner=True)
@@ -24479,7 +24479,7 @@ class CodexModels(PageInChrome):
         efforts = json.loads(got[9]["eval"])   # the hub's model knows no "max"
         self.assertEqual([e[0] for e in efforts][:4], ["low", "medium", "high", "xhigh"])
         self.assertNotIn("max", [e[0] for e in efforts])
-        changes = [(e["entity"], e["data"]["model"]) for e in self.spooled() if e["type"] == "session.model_set"]
+        changes = [(e["entity"], e["data"]["model"]) for e in self.spooled() if e["type"] == "session.switch_requested"]
         self.assertEqual(changes, [("a", "codex/gpt-a")])
 
     def test_slash_model_takes_a_codex_model(self):
