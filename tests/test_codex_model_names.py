@@ -40,8 +40,9 @@ class Base(unittest.TestCase):
         self.config({"host": "codex"})
         self.env = {**os.environ, "HUB_STATE_DIR": self.state, "HUB_CONFIG": self.cfg, "HUB_CLI_WAIT": "0",
                     "HUB_LANG": "en"}
-        for k in ("HUB_SESSION", "HUB_EXTENSION", "HUB_MODULE", "HUB_WEB_PORT", "HUB_CODEX"):
+        for k in ("HUB_SESSION", "HUB_EXTENSION", "HUB_MODULE", "HUB_WEB_PORT"):
             self.env.pop(k, None)
+        self.env["HUB_CODEX"] = "0"   # the Codex host only by the settings: the machine's own Codex is not looked for
 
     def config(self, cfg):
         with open(self.cfg, "w", encoding="utf-8") as f:

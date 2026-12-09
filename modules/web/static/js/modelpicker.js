@@ -6,7 +6,7 @@ import { moreMenu } from "./menu.js";
 import { banner, post } from "./api.js";
 import { t } from "./i18n.js";
 import { el } from "./dom.js";
-import { openEnginePicker, providerName, modelsOf } from "./enginepicker.js";
+import { openEnginePicker, providerName, modelsOf, installHint, isInstalled } from "./enginepicker.js";
 
 const changing = new Set();   // "model|effort" + the session whose change is still waiting for the core's answer: a second choice is not sent
 
@@ -79,7 +79,7 @@ export const modelLabel = (s) => current(s).label;
 
 // items for choosing one of the values, with the chosen one marked; the choice is post(path, {session, ...}); until the
 // core answers, this choice's button is disabled and a second choice is not sent
-function options(s, { key, own, ids, title, path, body }) {
+function options(s, { key, own, ids, title, path, body, lock }) {
   const choose = async (id) => {
     if (id === own || changing.has(key + s.name)) return;
     changing.add(key + s.name);
@@ -90,7 +90,7 @@ function options(s, { key, own, ids, title, path, body }) {
     else if (r.data?.queued) banner(r.data.text);
     render();
   };
-  return ids.map((id) => ({ label: title(id), checked: id === own, onClick: () => choose(id) }));
+  return ids.map((id) => ({ label: title(id), checked: id === own, onClick: () => choose(id), ...(lock && id !== own ? { disabled: true } : {}) }));
 }
 
 // the button under the input field: a caption (shorter when narrow), a menu above the row, focus on the marked item
@@ -153,9 +153,11 @@ export function modelControl(s) {
     const fam = parse(run)?.family.toLowerCase(), wide = /\[1m\]$/i.test(run);
     marked = set.ids.find((id) => id === run || id === "codex/" + run) || (fam && set.ids.find((id) => id === fam + (wide ? "[1m]" : ""))) || marked;
   }
-  const items = options(s, { key: "model", own: marked, ids: set.ids,
+  const gone = !isInstalled(s.provider || "claude");   // the session's engine is not on this machine: its models cannot be chosen
+  const items = options(s, { key: "model", own: marked, ids: set.ids, lock: gone,
     title: (id) => !s.provider || s.provider === "claude" ? (id === marked && id !== set.dflt ? label : set.name(id)) : set.name(id),   // Claude's marked row: the full name of the running model
     path: "/api/session/model", body: (id) => ({ model: id }) });
+  if (gone) items.unshift({ text: `${t("web.engines.not_installed")} — ${installHint(s.provider || "claude")}` }, { sep: true });
   items.unshift({ label: t("web.engines.open"), onClick: () => openEnginePicker(s) }, { sep: true });   // provider, model, level
   if (isRunner(s)) items.unshift({ text: t("web.dock.model_executor_note") }, { sep: true });
   items.push(...[{ sep: true }, effortHead(s), ...effortOptions(s, t("web.dock.effort_default"))].map((it) => ({ ...it, cls: "mod-eff" })));

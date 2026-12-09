@@ -20,22 +20,76 @@ from core import engines
 
 TTL = 300           # s: how long a list is fresh (design 8.4, as the Antigravity module kept it)
 TIMEOUT = 40        # s a source may take; `agy models` fetches over the network
-BIN_ENV = {"agy": "HUB_AGY_BIN", "opencode": "HUB_OPENCODE_BIN"}
-BIN_HOME = {"agy": os.path.join("~", ".local", "bin", "agy"), "opencode": os.path.join("~", ".opencode", "bin", "opencode")}
+BIN_ENV = {"agy": "HUB_AGY_BIN", "opencode": "HUB_OPENCODE_BIN", "codex": "HUB_CODEX_BIN"}
+BIN_HOME = {"agy": os.path.join("~", ".local", "bin", "agy"), "opencode": os.path.join("~", ".opencode", "bin", "opencode"),
+            "codex": os.path.join("~", ".local", "bin", "codex")}
+PINS_HOME = ("codex",)   # engines whose launcher script of the machine may send them to the owner's sign-in, and that the hub puts itself
+BIN_MORE = {"codex": ("/opt/homebrew/bin", "/usr/local/bin")}   # where Homebrew and the installers put it, outside a service's PATH
 CLAUDE = (("opus", "Opus"), ("sonnet", "Sonnet"), ("fable", "Fable"), ("haiku", "Haiku"))
+
+
+def pins_home(path):
+    """A script of the machine's own that sets CODEX_HOME before it starts Codex (the owner's ~/.local/bin/codex): it sends
+    the engine to the owner's sign-in. The hub does not find Codex by it; HUB_CODEX_BIN still names any program."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(4096)
+    except OSError:
+        return False
+    return head.startswith(b"#!") and b"CODEX_HOME=" in head
 
 
 def binary(provider):
     """The engine's command: the hub's variable, PATH, the engine's own install folder (a service starts with a short
-    PATH); None — not installed."""
+    PATH); None — not installed. Codex is also looked for in the hub's own copy and in Homebrew's folders, and a script that
+    pins CODEX_HOME is passed by (see pins_home)."""
     own = os.environ.get(BIN_ENV.get(provider, ""))
     if own:
         return own if os.path.isfile(own) else None
-    found = shutil.which(provider)
-    if found:
-        return found
-    home = os.path.expanduser(BIN_HOME.get(provider, ""))
-    return home if home and os.path.isfile(home) and os.access(home, os.X_OK) else None
+    found = [shutil.which(provider)]
+    if provider in PINS_HOME:   # every folder of PATH: the first may be the wrapper that is passed by
+        found += [os.path.join(d, provider) for d in os.environ.get("PATH", "").split(os.pathsep) if d]
+        from core import codexinstall, runtime
+        state = runtime.state_dir()
+        found.insert(0, codexinstall.own_place(state) if state else None)
+    found.append(os.path.expanduser(BIN_HOME.get(provider, "")))
+    found += [os.path.join(d, provider) for d in BIN_MORE.get(provider, ())]
+    for path in found:
+        if path and os.path.isfile(path) and os.access(path, os.X_OK) and not (provider in PINS_HOME and pins_home(path)):
+            return path
+    return None
+
+
+_seen = {}   # provider -> (when, installed): the page asks on every snapshot, a program is not looked for each time
+SEEN_FOR = 10   # s
+
+
+def forget():
+    _seen.clear()
+
+
+def _claude_here(_provider):
+    from core import ownclaude
+    cmd = (ownclaude.command() or [""])[0]
+    return bool(cmd) and (bool(shutil.which(cmd)) if not os.path.dirname(cmd) else os.path.isfile(cmd) and os.access(cmd, os.X_OK))
+
+
+CHECK = {"claude": _claude_here}   # the others: their program (binary)
+
+
+def installed(provider):
+    """Whether the engine's program is on this machine (for Claude — the one the hub runs: HUB_CLAUDE, its own copy, PATH)."""
+    now = time.time()
+    hit = _seen.get(provider)
+    if hit and now - hit[0] < SEEN_FOR:
+        return hit[1]
+    ok = CHECK.get(provider, lambda name: binary(name) is not None)(provider)
+    _seen[provider] = (now, ok)
+    return ok
+
+
+def installed_map():
+    return {p: installed(p) for p in engines.PROVIDERS}
 
 
 def _run(argv, timeout=TIMEOUT):
@@ -172,11 +226,12 @@ def read(provider, state_dir, now=None, run=_run, stale_ok=False):
 
 def read_all(state_dir, now=None, run=_run, stale_ok=False):
     """{provider: catalog} for the four engines, read side by side (each engine's own command takes its time); the
-    efforts of the engine (its passport) are given too."""
+    efforts of the engine (its passport) and whether its program is installed are given too."""
     out = {}
 
     def one(provider):
-        out[provider] = {**read(provider, state_dir, now, run, stale_ok), "efforts": list(engines.caps(provider).efforts)}
+        out[provider] = {**read(provider, state_dir, now, run, stale_ok), "efforts": list(engines.caps(provider).efforts),
+                         "installed": installed(provider)}
     threads = [threading.Thread(target=one, args=(p,)) for p in engines.PROVIDERS]
     for th in threads:
         th.start()

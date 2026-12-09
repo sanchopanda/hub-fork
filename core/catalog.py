@@ -644,9 +644,16 @@ def known_model(model, codex=False):
 
 
 def codex_host(cfg):
-    """Codex: the hub has the Codex host — hub.json "host": "codex", or HUB_CODEX=1 (sessions on a
-    codex/… model next to claude; core/daemon.make_host)."""
-    return (cfg or {}).get("host") == "codex" or os.environ.get("HUB_CODEX") == "1"
+    """Codex: the hub has the Codex host — hub.json "host": "codex", or HUB_CODEX=1 (sessions on a codex/… model next to
+    claude; core/daemon.make_host), or its program is installed on the machine (core/enginecatalog.binary; HUB_CODEX=0 —
+    off by hand)."""
+    if (cfg or {}).get("host") == "codex":
+        return True
+    flag = os.environ.get("HUB_CODEX")
+    if flag in ("0", "1"):
+        return flag == "1"
+    from core import enginecatalog
+    return enginecatalog.binary("codex") is not None
 
 
 def codex_state(st):

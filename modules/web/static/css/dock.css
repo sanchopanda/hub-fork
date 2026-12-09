@@ -493,6 +493,7 @@ a.card-ref { text-decoration: underline dotted 1px; text-underline-offset: 3px; 
 .limnote { grid-column: 2 / 4; overflow: hidden; text-overflow: ellipsis; }
 .limtrack { height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--muted-foreground) 22%, transparent); overflow: hidden; }
 .limfill { display: block; height: 100%; border-radius: 2px; background: color-mix(in srgb, var(--muted-foreground) 75%, var(--background)); }
+.eng-prov.missing { opacity: 0.55; }
 .eng-prov { display: grid; gap: 2px; justify-items: start; }
 .eng-lim { font-size: var(--text-xs, var(--text-sm)); color: var(--muted-foreground); max-width: 18ch; }
 

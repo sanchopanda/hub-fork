@@ -55,6 +55,15 @@ class ForkUp(unittest.TestCase):
         self.assertIn("token_length=0 config= open= isolated=1\n", done.stdout)
         self.assertFalse(os.path.exists(os.path.join(self.state, "claude-home")))
 
+    def test_codex_is_not_forced_on_the_copy_it_is_found_when_installed(self):
+        # the core finds an installed Codex itself (core/enginecatalog.binary): no HUB_CODEX=1, and a machine with no real codex
+        # still brings the copy up (the page says "not installed")
+        with open(SCRIPT, encoding="utf-8") as f:
+            text = f.read()
+        self.assertNotIn("export HUB_CODEX=1", text)
+        done = self.run_up(FORK_CODEX_BIN="")
+        self.assertEqual(done.returncode, 0, done.stderr)
+
     def test_the_callers_token_and_folder_never_leak_in(self):
         done = self.run_up(CLAUDE_CODE_OAUTH_TOKEN="callers-own-token", CLAUDE_CONFIG_DIR="/somewhere/else")
         self.assertEqual(done.returncode, 0, done.stderr)

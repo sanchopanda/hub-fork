@@ -51,6 +51,20 @@ class Engines(unittest.TestCase):
         self.assertEqual(got["opencode"]["efforts"], [])
         self.assertEqual(got["claude"]["models"][0]["id"], "m")
 
+    def test_each_engine_says_whether_it_is_installed(self):
+        fake = {"ok": True, "error": None, "age": 0, "models": []}
+        have = {"claude": True, "codex": False, "agy": True, "opencode": False}
+        with mock.patch.object(enginecatalog, "read", lambda p, *a, **k: {"provider": p, **fake}), \
+                mock.patch.object(enginecatalog, "installed", lambda p: have[p]):
+            _, got = ask(self.port, "GET", "/api/engines")
+        self.assertEqual({p: got[p]["installed"] for p in got}, have)
+
+    def test_the_snapshot_says_which_engines_are_installed(self):
+        from core import views
+        have = {"claude": False, "codex": True, "agy": False, "opencode": False}
+        with mock.patch.object(enginecatalog, "installed_map", lambda: have):
+            self.assertEqual(views.Reader().snapshot()["engines_installed"], have)
+
     def test_a_failing_engine_says_why_and_the_others_are_there(self):
         def read(provider, *a, **k):
             if provider == "agy":

@@ -16,8 +16,9 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 : "${FORK_LIVE_STATE:=$HOME/.hub-personal}"
 : "${FORK_LIVE_CONFIG:=$HOME/.config/hub-personal}"
 
-# The copy needs a codex binary that honours its own CODEX_HOME. A wrapper that pins CODEX_HOME (the machine's own
-# ~/.local/bin/codex does) would send the copy to the personal sign-in, so the first real binary wins and a wrapper is refused.
+# Codex: the core finds an installed one itself (core/enginecatalog.binary, no HUB_CODEX=1) and passes by a wrapper that pins
+# CODEX_HOME (the machine's own ~/.local/bin/codex does: it would send the copy to the personal sign-in). Here the first real
+# binary is named to it as HUB_CODEX_BIN; none — Codex is "not installed" on the copy's page, the copy comes up all the same.
 is_wrapper() { head -c 2 "$1" | grep -q '^#!' && grep -q 'CODEX_HOME=' "$1"; }
 if [ -z "${FORK_CODEX_BIN:-}" ]; then
     for cand in /opt/homebrew/bin/codex /usr/local/bin/codex "$HOME/.local/bin/codex"; do
@@ -27,9 +28,9 @@ if [ -z "${FORK_CODEX_BIN:-}" ]; then
         fi
     done
 fi
-if [ -z "${FORK_CODEX_BIN:-}" ] || is_wrapper "$FORK_CODEX_BIN"; then
-    echo "fork_up.sh: no codex binary that leaves CODEX_HOME alone (a wrapper that sets CODEX_HOME would use the personal sign-in) — set FORK_CODEX_BIN to the real binary." >&2
-    exit 1
+if [ -n "${FORK_CODEX_BIN:-}" ] && is_wrapper "$FORK_CODEX_BIN"; then
+    echo "fork_up.sh: $FORK_CODEX_BIN sets CODEX_HOME (it would use the personal sign-in) — not used; set FORK_CODEX_BIN to the real binary." >&2
+    FORK_CODEX_BIN=""
 fi
 
 if ! command -v sandbox-exec >/dev/null 2>&1; then
@@ -66,8 +67,7 @@ export HUB_STATE_DIR="$FORK_STATE"
 export HUB_CONFIG_DIR="$FORK_CONFIG"
 export HUB_WEB_PORT="$FORK_WEB_PORT"
 export HUB_FILES_PORT="$FORK_FILES_PORT"
-export HUB_CODEX=1
-export HUB_CODEX_BIN="$FORK_CODEX_BIN"
+[ -n "${FORK_CODEX_BIN:-}" ] && export HUB_CODEX_BIN="$FORK_CODEX_BIN"
 export HUB_NO_SYSTEM_AGENTS=1
 export HUB_NO_OFFICIAL_MARKETPLACE=1
 export HUB_NO_REPORT=1

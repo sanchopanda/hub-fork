@@ -1,0 +1,150 @@
+"""Engines by the fact of installation (fork): the core finds Codex itself when its program is on the machine (as agy and
+opencode), /api/engines and the snapshot say which engines are installed, and a hub with no engine at all says so in words."""
+import tests  # noqa: F401 — keep the machine's settings out, see tests/__init__.py
+import json
+import os
+import tempfile
+import unittest
+from unittest import mock
+
+import platforms
+
+from core import daemon, enginecatalog
+
+NOWHERE = "/nonexistent-engine-path"
+
+
+def program(folder, name, text="#!/bin/sh\nexit 0\n"):
+    path = os.path.join(folder, name)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.chmod(path, 0o755)
+    return path
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="engines-")
+        self.addCleanup(platforms.current.rmtree, self.dir)
+        self.bin = os.path.join(self.dir, "bin")
+        os.makedirs(self.bin)
+        self.home = os.path.join(self.dir, "home")
+        os.makedirs(self.home)
+        # a machine with nothing: PATH is a folder of ours, HOME is empty, no variable names a program
+        env = {"PATH": self.bin, "HOME": self.home, "HUB_STATE_DIR": os.path.join(self.dir, "state"),
+               "HUB_CODEX_BIN": "", "HUB_AGY_BIN": "", "HUB_OPENCODE_BIN": "", "HUB_CLAUDE": ""}
+        patch = mock.patch.dict(os.environ, env)
+        patch.start()
+        self.addCleanup(patch.stop)
+        for k in ("HUB_CODEX_BIN", "HUB_AGY_BIN", "HUB_OPENCODE_BIN", "HUB_CLAUDE", "HUB_CODEX"):
+            os.environ.pop(k, None)
+        more = mock.patch.object(enginecatalog, "BIN_MORE", {})   # Homebrew's folders are the real machine's
+        more.start()
+        self.addCleanup(more.stop)
+        enginecatalog.forget()
+
+class Found(Base):
+    def test_codex_on_the_path_is_found(self):
+        self.assertIsNone(enginecatalog.binary("codex"))
+        exe = program(self.bin, "codex")
+        self.assertEqual(enginecatalog.binary("codex"), exe)
+
+    def test_codex_in_the_usual_install_places_is_found_without_the_path(self):
+        local = os.path.join(self.home, ".local", "bin")
+        os.makedirs(local)
+        exe = program(local, "codex")
+        self.assertEqual(enginecatalog.binary("codex"), exe)
+
+    def test_a_wrapper_that_pins_codex_home_is_passed_by(self):
+        # the machine's ~/.local/bin/codex of the owner sends Codex to his own sign-in: the hub takes the real program after it
+        program(self.bin, "codex", "#!/bin/sh\nexport CODEX_HOME=$HOME/.codex\nexec /opt/real/codex \"$@\"\n")
+        self.assertIsNone(enginecatalog.binary("codex"))
+        other = os.path.join(self.dir, "other")
+        os.makedirs(other)
+        real = program(other, "codex", "\x7fELF-pretend\n")
+        os.environ["PATH"] = os.pathsep.join([self.bin, other])
+        self.assertEqual(enginecatalog.binary("codex"), real)
+
+    def test_the_variable_names_the_program_as_before(self):
+        exe = program(self.dir, "my-codex", "#!/bin/sh\nexport CODEX_HOME=/x\n")   # asked for by name: taken, wrapper or not
+        with mock.patch.dict(os.environ, {"HUB_CODEX_BIN": exe}):
+            self.assertEqual(enginecatalog.binary("codex"), exe)
+        with mock.patch.dict(os.environ, {"HUB_CODEX_BIN": os.path.join(self.dir, "gone")}):
+            self.assertIsNone(enginecatalog.binary("codex"))
+
+    def test_installed_says_it_for_each_engine(self):
+        self.assertEqual(enginecatalog.installed_map(), {"claude": False, "codex": False, "agy": False, "opencode": False})
+        program(self.bin, "codex")
+        program(self.bin, "claude")
+        program(self.bin, "opencode")
+        enginecatalog.forget()
+        self.assertEqual(enginecatalog.installed_map(), {"claude": True, "codex": True, "agy": False, "opencode": True})
+
+    def test_a_claude_named_by_the_hub_variable_counts(self):
+        exe = program(self.dir, "my-claude")
+        with mock.patch.dict(os.environ, {"HUB_CLAUDE": exe}):
+            enginecatalog.forget()
+            self.assertTrue(enginecatalog.installed("claude"))
+        with mock.patch.dict(os.environ, {"HUB_CLAUDE": os.path.join(self.dir, "gone")}):
+            enginecatalog.forget()
+            self.assertFalse(enginecatalog.installed("claude"))
+
+
+class MakeHost(Base):
+    def state(self):
+        path = os.path.join(self.dir, "state")
+        os.makedirs(path, exist_ok=True)
+        return path
+
+    def test_codex_is_a_host_when_its_program_is_installed_without_hub_codex(self):
+        from hosts.codex import MuxHost
+        program(self.bin, "claude")
+        host = daemon.make_host(self.state())
+        self.assertNotIn("codex", getattr(host, "hosts", {}))      # not installed: the host as it was
+        program(self.bin, "codex")
+        host = daemon.make_host(self.state())
+        self.addCleanup(host.shutdown, 1.0)
+        self.assertIsInstance(host, MuxHost)
+        self.assertEqual(sorted(host.hosts), ["codex", "stream"])
+        self.assertIs(host.key_for("codex/gpt-6.2-sol"), "codex")
+        self.assertIs(host.key_for("opus"), "stream")
+
+    def test_hub_codex_still_switches_it_on_and_off(self):
+        from hosts.codex import MuxHost
+        program(self.bin, "codex")
+        with mock.patch.dict(os.environ, {"HUB_CODEX": "0"}):       # off by hand: not found by itself
+            self.assertNotIsInstance(daemon.make_host(self.state()), MuxHost)
+        os.environ.pop("HUB_CODEX_BIN", None)
+        with mock.patch.dict(os.environ, {"HUB_CODEX": "1"}):       # on by hand, as before, even where nothing is found
+            os.unlink(os.path.join(self.bin, "codex"))
+            host = daemon.make_host(self.state())
+            self.addCleanup(host.shutdown, 1.0)
+            self.assertIsInstance(host, MuxHost)
+
+    def test_the_settings_of_the_hub_say_the_codex_host_too_when_it_is_installed(self):
+        from core import catalog
+        self.assertFalse(catalog.codex_host({}))
+        program(self.bin, "codex")
+        enginecatalog.forget()
+        self.assertTrue(catalog.codex_host({}))
+        with mock.patch.dict(os.environ, {"HUB_CODEX": "0"}):
+            self.assertFalse(catalog.codex_host({}))
+
+
+class NoEngine(Base):
+    def test_a_hub_with_no_engine_at_all_says_so(self):
+        text = daemon.no_engine_text()
+        self.assertIsNotNone(text)
+        for name in ("Claude Code", "Codex", "Antigravity", "OpenCode"):
+            self.assertIn(name, text)
+        program(self.bin, "opencode")
+        enginecatalog.forget()
+        self.assertIsNone(daemon.no_engine_text())          # one is enough
+        os.unlink(os.path.join(self.bin, "opencode"))
+        program(self.bin, "claude")
+        enginecatalog.forget()
+        self.assertIsNone(daemon.no_engine_text())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -21,7 +21,6 @@ if [ -z "${FORK_CODEX_BIN:-}" ]; then
         fi
     done
 fi
-FORK_CODEX_BIN="${FORK_CODEX_BIN:-codex}"
 
 # The copy is its own hub: nothing that names the calling session (or the hub that runs it) may leak in. A leaked
 # HUB_TREE would let the caller's hub kill the copy when that session ends; a leaked HUB_SESSION makes commands speak as it.
@@ -34,8 +33,7 @@ export HUB_STATE_DIR="$FORK_STATE"
 export HUB_CONFIG_DIR="$FORK_CONFIG"
 export HUB_WEB_PORT="$FORK_WEB_PORT"
 export HUB_FILES_PORT="$FORK_FILES_PORT"
-export HUB_CODEX=1
-export HUB_CODEX_BIN="$FORK_CODEX_BIN"
+[ -n "${FORK_CODEX_BIN:-}" ] && export HUB_CODEX_BIN="$FORK_CODEX_BIN"   # Codex itself is found by the core when installed
 export HUB_NO_SYSTEM_AGENTS=1
 export HUB_NO_OFFICIAL_MARKETPLACE=1
 export HUB_NO_REPORT=1

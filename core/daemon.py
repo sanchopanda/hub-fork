@@ -3434,6 +3434,15 @@ def native_hosts(state_dir):
     return found
 
 
+def no_engine_text():
+    """None while the machine has at least one engine's program; else the words for the owner: nothing to run sessions on."""
+    from core import enginecatalog, engines
+    if any(enginecatalog.installed(p) for p in engines.PROVIDERS):
+        return None
+    return ("no engine is installed on this machine: install Claude Code (`hub setup claude`), Codex (`hub setup codex`), "
+            "Antigravity (`agy`) or OpenCode (`opencode`) — sessions have nothing to run on")
+
+
 def make_host(state_dir):
     """The session host per the HUB_HOST setting: stream (default, any OS) or tmux (Mac/Linux). Codex (experimental):
     hub.json "host": "codex" — the whole hub on Codex CLI, claude is not needed (above HUB_HOST); HUB_CODEX=1 — sessions
@@ -3455,7 +3464,7 @@ def make_host(state_dir):
         host = StreamHost(state_dir, claude=claude_command())
         host.claude_from = claude_command
         native = native_hosts(state_dir)   # agy, opencode: the engines installed on this machine (hosts/router.py)
-        if os.environ.get("HUB_CODEX") == "1":
+        if catalog.codex_host(cfg):   # HUB_CODEX=1, or Codex installed on the machine (HUB_CODEX=0 — not)
             from hosts.codex import CodexHost, MuxHost
             return MuxHost(host, CodexHost(state_dir), **native)   # codex_bin at every use: installed later — found
         if native:
@@ -3483,6 +3492,9 @@ def main():
     if refusal:   # a core rollback after a module with core.write: the old fold would diverge from the journal (core/modules.py)
         sys.exit(f"hubd is not starting: {refusal}")
     oldlayout.migrate(state_dir)   # the earlier Linux service layout — then as usual: the installer stops the service itself
+    nothing = no_engine_text()
+    if nothing:
+        print(f"hubd: {nothing}", flush=True)
     hub = Hub(state_dir, make_host(state_dir))   # make_host takes the release's own copy (and its switches) when it is there
     # its version active, the folder tidied up — aside: the check of what a program runs from (lsof) may take a while
     threading.Thread(target=ownclaude.started, args=(state_dir, hub.claude_release), daemon=True).start()

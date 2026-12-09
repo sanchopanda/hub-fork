@@ -13,6 +13,11 @@ import { plate } from "./limbar.js";
 const NAMES = { claude: "Claude", codex: "Codex", agy: "Antigravity", opencode: "OpenCode" };
 const ORDER = ["claude", "codex", "agy", "opencode"];
 export const providerName = (p) => NAMES[p] || p;
+// how to get an engine that is not on this machine: one line (shown as the hint of its button and its row in the menu)
+export const installHint = (p) => ({ claude: t("web.engines.how_claude"), codex: t("web.engines.how_codex"),
+  agy: t("web.engines.how_agy"), opencode: t("web.engines.how_opencode") })[p] || "";
+// whether the engine's program is installed; unknown (an older core) — yes
+export const isInstalled = (p) => S.snap?.engines_installed?.[p] !== false;
 
 // a model string as the core keeps it -> {provider, model}; an old extension string is read as what it meant
 export function parseModel(str) {
@@ -109,12 +114,19 @@ export function openEnginePicker(s, project = false) {
   function draw() {
     providers.replaceChildren();
     for (const p of ORDER) {
-      const c = data?.[p], dead = c && !c.ok && !c.models.length;
-      const cell = el("div", "eng-prov");
+      const c = data?.[p], missing = (c ? c.installed : S.snap?.engines_installed?.[p]) === false;
+      const dead = missing || c && !c.ok && !c.models.length;
+      const cell = el("div", "eng-prov" + (missing ? " missing" : ""));
       providers.append(cell);
-      const b = choice(cell, providerName(p), pick.provider === p, () => { pick.provider = p; pick.model = ""; if (!levelsOf().includes(pick.effort)) pick.effort = ""; draw(); }, dead ? c.error : "");
+      const b = choice(cell, providerName(p), pick.provider === p, () => { pick.provider = p; pick.model = ""; if (!levelsOf().includes(pick.effort)) pick.effort = ""; draw(); }, missing ? installHint(p) : dead ? c.error : "");
       b.disabled = !!dead;
       if (dead) b.classList.add("off");
+      if (missing) {   // not on this machine: pale, said in words, how to get it (a line), cannot be chosen
+        const cap = el("div", "eng-lim", t("web.engines.not_installed"));
+        cap.title = installHint(p);
+        cell.append(cap);
+        continue;
+      }
       const lim = plate(p, S.snap?.provider_limits?.[p], Date.now() / 1000);   // the engine's limit under it
       const cap = el("div", "eng-lim", lim.short);
       cap.dataset.level = lim.level;
@@ -132,6 +144,8 @@ export function openEnginePicker(s, project = false) {
       for (const e of have) choice(levels, e, pick.effort === e, () => { pick.effort = e; draw(); });
     } else levels.append(el("span", "eng-none", t("web.engines.effort_none")));
     const c = data?.[pick.provider];
+    const none = data && ORDER.every((p) => data[p]?.installed === false);
+    if (none) { status.textContent = t("web.engines.none_installed"); return; }
     status.textContent = c && !c.ok ? t("web.engines.unavailable", { why: c.error || "" }) : c?.age > 60 ? t("web.engines.age", { min: Math.round(c.age / 60) }) : "";
   }
   cancel.onclick = () => dlg.close();

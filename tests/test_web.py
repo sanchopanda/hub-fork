@@ -15,7 +15,7 @@ import zlib
 from unittest import mock
 
 import platforms
-from core import i18n, journal, spool
+from core import enginecatalog, i18n, journal, spool
 from modules.web.server import Web
 from tests.fakes import exe, lang, tz
 from tests.fakes import cut
@@ -66,6 +66,10 @@ def square_png(side):
 
 class WebTest(unittest.TestCase):
     def setUp(self):
+        # every engine is installed unless a test says otherwise: the page hides what is not (core/enginecatalog.installed)
+        here = mock.patch.object(enginecatalog, "installed", lambda provider: True)
+        here.start()
+        self.addCleanup(here.stop)
         self.state = tempfile.mkdtemp(prefix="hubweb-")
         self.j = journal.Journal(os.path.join(self.state, "journal.jsonl"))
         self.web = Web(self.state)

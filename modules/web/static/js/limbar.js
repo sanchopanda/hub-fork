@@ -89,7 +89,8 @@ export function renderLimbar(host) {
   host.hidden = false;
   host.setAttribute("aria-label", t("web.limbar.label"));
   const now = Date.now() / 1000;
-  host.replaceChildren(...ORDER.map((p) => {
+  const have = S.snap?.engines_installed || {};   // only the engines whose program is on this machine (an older core: all four)
+  host.replaceChildren(...ORDER.filter((p) => have[p] !== false).map((p) => {
     const pl = plate(p, board[p], now), b = el("div", "limplate");
     if (pl.note) b.append(el("span", "limn", pl.name), el("span", "limnote", pl.note));
     else {

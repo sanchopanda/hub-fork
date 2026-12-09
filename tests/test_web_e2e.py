@@ -11770,6 +11770,75 @@ class PageInChrome(test_web.WebTest):
         self.assertIsNone(rows["codex"][7])
         self.assertIsNone(rows["opencode"][7])
 
+    def installed_only(self, *names):
+        """The engines whose program the machine has, for the page of this test (core/enginecatalog.installed)."""
+        from unittest import mock
+        from core import enginecatalog
+        patch = mock.patch.object(enginecatalog, "installed", lambda provider: provider in names)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_the_limit_plates_are_only_for_the_installed_engines(self):
+        self.installed_only("claude", "agy")
+        self.ev("session.requested", "a", session_id="s-a", cwd="/w", channel="cli", owner=True)   # a new fact: the snapshot is made anew
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/"}, {"until": "document.querySelector('#limbar .limplate')", "ms": 8000},
+                        {"eval": "JSON.stringify([...document.querySelectorAll('#limbar .limplate')].map((e) => e.dataset.provider))"})
+        self.assertEqual(json.loads(got[-1]["eval"]), ["claude", "agy"])
+
+    def test_the_model_window_pales_an_engine_that_is_not_installed_and_does_not_let_it_be_chosen(self):
+        self.seed_engine_catalogs()
+        self.installed_only("claude", "agy", "opencode")          # Codex is not on this machine
+        self.ev("session.requested", "a", session_id="s-a", cwd="/w", channel="cli", owner=True)
+        self.ev("session.started", "a", session_id="s-a")
+        self.ev("session.info", "a", model="claude-opus-5-5")
+        cell = ("JSON.stringify([...document.querySelectorAll('.eng-dlg .eng-prov')].map((c) => [c.querySelector('.eng-opt').textContent, "
+                "c.classList.contains('missing'), c.querySelector('.eng-opt').disabled, c.querySelector('.eng-lim').textContent, "
+                "c.querySelector('.eng-lim').title, Number(getComputedStyle(c).opacity)]))")
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a"}, {"until": "document.querySelector('.stat-mod .menu-btn')"},
+                        {"eval": "(document.querySelector('.stat-mod .menu-btn').click(), 1)"}, {"sleep": 300},
+                        {"eval": "(document.querySelector('.stat-mod .menu [role=menuitem]').click(), 1)"},
+                        {"until": "document.querySelectorAll('.eng-dlg .eng-prov').length === 4 && document.querySelector('.eng-dlg .eng-prov.missing')", "ms": 8000},
+                        {"eval": cell},
+                        {"eval": "(document.querySelector('.eng-dlg .eng-prov.missing .eng-opt').click(), document.querySelector('.eng-dlg .eng-opt.on').textContent)"})
+        rows = {r[0]: r[1:] for r in json.loads(got[-2]["eval"])}
+        self.assertEqual(rows["Codex"][:3], [True, True, "not installed"])
+        self.assertIn("hub setup codex", rows["Codex"][3])
+        self.assertLess(rows["Codex"][4], 0.9)                                       # pale
+        for name in ("Claude", "Antigravity", "OpenCode"):
+            self.assertEqual(rows[name][:2], [False, False], name)
+            self.assertEqual(rows[name][4], 1.0, name)
+        self.assertEqual(got[-1]["eval"], "Claude")                                  # a click on it chooses nothing
+
+    def test_a_session_on_an_engine_that_is_gone_cannot_choose_its_models_and_is_told_how(self):
+        self.seed_engine_catalogs()
+        self.installed_only("claude")
+        own = {"channel": "cli", "owner": True}
+        self.ev("session.requested", "g", session_id="s-g", cwd="/w", **own)
+        self.ev("session.started", "g", session_id="s-g")
+        self.ev("session.model_set", "g", model="agy/gemini-4-neon", **own)
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/g"}, {"until": "document.querySelector('.stat-mod .menu-btn')", "ms": 8000}, {"sleep": 1200},
+                        {"eval": "(document.querySelector('.stat-mod .menu-btn').click(), 1)"}, {"sleep": 500},
+                        {"eval": "JSON.stringify({text: document.querySelector('.stat-mod .menu .menu-text')?.textContent, "
+                                 "off: [...document.querySelectorAll('.stat-mod .menu [role=menuitemcheckbox]:not(.mod-eff)')].map((b) => [b.textContent.trim(), b.getAttribute('aria-disabled')])})"})
+        menu = json.loads(got[-1]["eval"])
+        self.assertIn("not installed", menu["text"])
+        self.assertIn("run agy", menu["text"])
+        self.assertEqual(menu["off"], [["Gemini 4 Neon", None], ["Orchestrator", "true"], ["Default", "true"]])   # the one it has stays marked
+
+    def test_a_hub_with_no_engine_says_so_in_the_window(self):
+        self.seed_engine_catalogs()
+        self.installed_only()
+        self.ev("session.requested", "a", session_id="s-a", cwd="/w", channel="cli", owner=True)
+        self.ev("session.started", "a", session_id="s-a")
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a"}, {"until": "document.querySelector('.stat-mod .menu-btn')"},
+                        {"eval": "(document.querySelector('.stat-mod .menu-btn').click(), 1)"}, {"sleep": 300},
+                        {"eval": "(document.querySelector('.stat-mod .menu [role=menuitem]').click(), 1)"},
+                        {"until": "document.querySelector('.eng-dlg .eng-prov.missing')", "ms": 8000}, {"sleep": 300},
+                        {"eval": "document.querySelector('.eng-dlg').textContent"},
+                        {"eval": "document.querySelectorAll('#limbar .limplate').length"})
+        self.assertIn("No engine is installed on this machine", got[-2]["eval"])
+        self.assertEqual(got[-1]["eval"], 0)
+
     def test_a_plate_tells_a_passed_reset_an_old_reading_and_an_error(self):
         got = self.page({"go": f"http://127.0.0.1:{self.port}/"}, {"until": "!!document.querySelector('#list')"},
                         {"eval": "import('/static/js/limbar.js').then((m) => { const now = 2000000000; window.__p = ["
