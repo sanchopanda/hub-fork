@@ -133,3 +133,16 @@ def label(model, effort=""):
     if not choice.provider:
         return ""
     return " · ".join(x for x in (NAMES[choice.provider], choice.model, effort or choice.effort) if x)
+
+
+# the engines whose limit cut the core recognizes by itself, from the words of a failed turn and the limits board (core/reducer.
+# _provider_cut); Claude's and Codex's hosts say it in their own facts. The limit of an engine may be split into groups of models
+# (agy: Gemini and Claude/GPT, each with its own windows): the group a model belongs to is the prefix of the board's window keys
+CUT_OWN = ("agy", "opencode")
+
+
+def limit_group(provider, model):
+    """The group of the provider's limit windows a model counts against, "" when the limit is one for all its models."""
+    if provider == "agy":
+        return "gemini" if str(model).startswith("gemini") else "3p"
+    return ""

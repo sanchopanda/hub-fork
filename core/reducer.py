@@ -1207,7 +1207,7 @@ def _apply(st, ev, actions):
             sess["account"] = None
             sess.pop("account_gen", None)
         if sess and not blocked and _account_cut(sess, data) and not sess.get("limit_cut") \
-                and sess.get("turn_by") not in ("agy", "opencode"):   # (those two have their own cut below)
+                and sess.get("turn_by") not in engines.CUT_OWN:   # (those have their own cut below)
             # a second result of the same turn (hubd writes a result after the next one starts too) comes from the
             # previous process: the account of the cut stays the first, otherwise a session raised on the new one will
             # not continue (cleared on turn.started)
@@ -6989,7 +6989,6 @@ def _run_chain(st, sess):
 # LIMIT_TEXT and their hosts' facts)
 PROVIDER_LIMIT_TEXT = re.compile(r"quota|rate.?limit|resource.?exhausted|too many requests|\b429\b|usage limit|limit reached|"
                                  r"insufficient (credit|balance|funds)|out of credit|\b402\b", re.I)
-AGY_GROUPS = ("gemini", "3p")   # the groups of `agy usage` (core/limitsboard.py)
 
 
 def _provider_cut(st, sess, data, ts):
@@ -6997,12 +6996,9 @@ def _provider_cut(st, sess, data, ts):
     the failed turn, or — agy — by the limits board showing the model's group used up. The reset comes from the board when it knows
     one (OpenCode is billed by tokens: it has none, the cut waits for the owner)."""
     provider = sess.get("turn_by") or _provider_key(st, sess)
-    if provider not in ("agy", "opencode"):
+    if provider not in engines.CUT_OWN:
         return None
-    group = ""
-    if provider == "agy":
-        model = engines.parse(sess.get("model") or "").model
-        group = "gemini" if model.startswith("gemini") else "3p"
+    group = engines.limit_group(provider, engines.parse(sess.get("model") or "").model)
     at = limitsboard.exhausted_reset(st, provider, ts, group)
     if not (PROVIDER_LIMIT_TEXT.search(data.get("text") or "") or at is not None):
         return None

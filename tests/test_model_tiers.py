@@ -87,6 +87,7 @@ class Rule(unittest.TestCase):
                          ["self-x", "loop-a", "orphan", "old-x", "nobody"])            # broken or looped: itself
         self.assertIsNone(modelrule.agent_of({"sessions": {}}, None))                    # no hub, the owner: nobody's
 
+    @NO_PAIRS
     def test_an_own_endpoint_gets_no_model_by_default(self):
         os.environ["ANTHROPIC_BASE_URL"] = "https://llm.example.com"
         self.assertEqual((modelrule.pin("normal", {}), modelrule.pin("risky", {})), ({}, {}))
@@ -105,6 +106,7 @@ class Rule(unittest.TestCase):
         self.assertEqual(modelrule.pin("normal", cfg), {"effort": "high"})
         self.assertEqual(modelrule.pin("risky", cfg), {"model": "opus", "effort": "max"})   # unknown — the default
 
+    @NO_PAIRS
     def test_the_rule_names_risk_first(self):
         i18n.use("en")   # a session's process reads English
         try:

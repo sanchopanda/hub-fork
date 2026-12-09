@@ -63,6 +63,11 @@ class Journal(unittest.TestCase):
                          [("Owner", "one"), ("Assistant", "answer one"), ("Owner", "two"), ("Assistant", "answer two"),
                           ("Request", "a task")])
 
+    def test_slash_commands_are_not_conversation(self):
+        self.talk()
+        self.add("message.received", None, 17, to="maps", text="/effort max", owner=True)
+        self.assertNotIn("/effort max", [t for _, t in handoff.collect(self.path, "maps")])
+
     def test_only_what_the_engine_has_not_seen(self):
         self.talk()
         self.assertEqual([t for _, t in handoff.collect(self.path, "maps", since=13)], ["two", "answer two", "a task"])

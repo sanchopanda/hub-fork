@@ -82,7 +82,7 @@ class SessionModel(Base):
         r = self.hub("session", "model", "maps", "gpt-9-astra")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         (ev,) = self.spooled()
-        self.assertEqual((ev["type"], ev["data"]["model"]), ("session.model_set", "codex/gpt-9-astra"))
+        self.assertEqual((ev["type"], ev["data"]["model"]), ("session.switch_requested", "codex/gpt-9-astra"))
 
     def test_the_codex_form_and_default_go_as_typed(self):
         self.listed()

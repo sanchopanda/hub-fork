@@ -90,6 +90,8 @@ def collect(path, name, since=0.0, limit=LIMIT * 3):
         text = str(data.get("text") or "").strip()
         if not text or (kind == "message" and data.get("to") != name) or (kind == "said" and ev.get("entity") != name):
             continue
+        if kind == "message" and text.startswith("/"):
+            continue   # a slash command (/effort, /compact, a skill) is no part of the conversation the other engine must read
         out.append((who, text))
         size += len(text)
         if size >= limit:

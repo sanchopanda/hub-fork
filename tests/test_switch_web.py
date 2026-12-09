@@ -4,15 +4,15 @@ import tests  # noqa: F401 — keep the machine's settings out, see tests/__init
 import json
 import unittest
 
-from tests.test_web import WebTest
+from tests import test_web
 
 OWNER = {"channel": "web", "owner": True}
 
 
 class SwitchWeb(unittest.TestCase):
     # the page and journal scaffolding of tests/test_web.py (without its tests: they run there)
-    setUp, tearDown = WebTest.setUp, WebTest.tearDown
-    req, spooled, settle = WebTest.req, WebTest.spooled, WebTest.settle
+    setUp, tearDown = test_web.WebTest.setUp, test_web.WebTest.tearDown
+    req, spooled, settle = test_web.WebTest.req, test_web.WebTest.spooled, test_web.WebTest.settle
 
     def tree(self):
         j = self.j
