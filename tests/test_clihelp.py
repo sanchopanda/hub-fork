@@ -30,6 +30,7 @@ NOT_FLAGS = set(clihelp.HELP_WORDS)
 # commands whose parsing lives in another file: (file, the functions that parse its words — only their own flags, not
 # what they call: that builds other programs' command lines), and flags passed on to another program (claude, tmux)
 ELSEWHERE = {
+    "project": [("core/projectcli.py", ("main", "_read"))],
     "shot": [("modules/proof/shot.py", ("parse",))],
     "video": [("modules/proof/video.py", ("main",))],
     "critic": [("modules/critic/critic.py", ("main", "parse"))],
@@ -134,6 +135,8 @@ def code_flags():
                 out.setdefault(cmd, set()).update(flags_in(mfuncs[name]) - PASSED_ON.get(cmd, set()))
     from modules.directions import direction   # decide reads "--" + a section name
     out["direction"] |= {"--" + s for s in direction.SECTIONS}
+    _, mfuncs = parse_file("core/projectcli.py")   # `hub direction move` is read by the projects' module
+    out["direction"] |= flags_in(mfuncs["move"])
     return out
 
 
@@ -249,7 +252,7 @@ class TheFile(unittest.TestCase):
 
     def test_the_index_is_short_and_names_every_command(self):
         index = self.h.index()
-        self.assertLess(len(index), 11_400)   # it was 40 KB: (fork: +800 hub session model --pinned, pins, pin, cuts, cuts decide) sessions read it through `| head` (+100: hub export/import; +100: hub tools remove/risk; +300: hub direction unarchive widens the key column)
+        self.assertLess(len(index), 12_200)   # it was 40 KB: (fork: +800 hub session model --pinned, pins, pin, cuts, cuts decide; +800 hub project …, direction move) sessions read it through `| head` (+100: hub export/import; +100: hub tools remove/risk; +300: hub direction unarchive widens the key column)
         for e in self.h.entries:
             self.assertIn(f"  {e.key} ", index)
 
@@ -316,7 +319,7 @@ class AgainstTheCode(unittest.TestCase):
         # bin/hub narrows the flags to a subcommand's own entry only for these: each must be dispatched where
         # sub_flags() looks (main() by rest[:1], schedule_cmd and tools_cmd by sub), or the narrowing is unchecked
         h = clihelp.load()
-        several = {t for t in h.tops() if len([e for e in h.of_top(t) if " " in e.key]) >= 2} - {"direction"}
+        several = {t for t in h.tops() if len([e for e in h.of_top(t) if " " in e.key]) >= 2} - {"direction", "project"}
         covered = {cmd for cmd, _ in sub_flags()}
         self.assertEqual(sorted(several - covered), [])
 

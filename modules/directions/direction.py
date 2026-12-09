@@ -33,7 +33,7 @@ from core import i18n  # noqa: E402
 from modules.directions import minibacklog  # noqa: E402
 
 SLUG = re.compile(r"[a-z0-9][a-z0-9-]{1,39}")
-RESERVED = ("archive", "board", "boards", "decide", "lead", "list", "new", "rename", "repo", "resume", "unarchive", "where")
+RESERVED = ("archive", "board", "boards", "decide", "lead", "list", "move", "new", "rename", "repo", "resume", "unarchive", "where")
 USAGE = "directions.cli.usage"   # a catalog key: translated where it is shown (main)
 
 

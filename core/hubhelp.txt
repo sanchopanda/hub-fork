@@ -609,9 +609,61 @@ $ hub profile evicted --grep "tiles"
 $ hub profile restore e1a2b3c4d5e6f
 ! an evicted item is changed by restore and an edit of the file, not in the evicted file
 
-hub projects
-: this machine's projects from settings: name, folder, about
+hub project [list] [--all] [--json]
+: the projects of the hub: slug, name, how many directions, the model choice; then the directions that are in no project
+  A project has repositories, a file of rules and a default model; a direction is in one project or on its own.
+--all  also the archived ones
+--json  the tree as JSON: the projects with their directions, and the directions without a project
 @ anyone
+$ hub project list --all
+
+hub project new <slug> [--name <name>] [--repo <path>]…
+: make a project (Latin lowercase letters, digits, hyphens, 2 to 40)
+--name N  the name shown on the page (the slug by default)
+--repo PATH  a repository of the project; may be repeated
+@ owner, hub
+$ hub project new project-d --name "Project D" --repo ~/code/project-d
+
+hub project show <slug>
+: one project: its model, repositories and directions
+@ anyone
+$ hub project show project-d
+
+hub project rename <slug> <name>
+: change the name shown on the page
+@ owner, hub
+$ hub project rename project-d Project D
+
+hub project archive <slug>
+: put a project away: it takes no directions and is not shown; its directions stay where they were
+@ owner, hub
+$ hub project archive project-d
+
+hub project unarchive <slug>
+: bring a project back from the archive
+@ owner, hub
+$ hub project unarchive project-d
+
+hub project rules <slug>
+: where the rules file of the project is and its size; the file is written by the owner and goes into the instructions of every session of the project
+@ anyone
+$ hub project rules project-d
+
+hub project import
+: make projects of the records of `projects` in settings (one record — one project with its folder); the ones that exist are skipped
+@ owner, hub
+
+hub projects
+: the old name of `hub project list`
+@ anyone
+
+hub direction move <slug> --project <slug>
+hub direction move <slug> --none
+: put a direction into a project, or out of it, on its own
+--project P  the project
+--none  out of its project
+@ owner, hub
+$ hub direction move project-a-dev --project project-a
 
 hub coach
 : observer: which executors get returned to, where an agent is needed

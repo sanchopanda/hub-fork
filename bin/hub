@@ -389,6 +389,11 @@ def speaker(type, data):
     return data
 
 
+def put_ok(*args, **kwargs):
+    """put, answering whether the core did not refuse it (spooled for the core to take counts as taken)."""
+    return put(*args, **kwargs) not in REJECTED
+
+
 def put(type, entity=None, data=None, wait=None, quiet=False, say=True):
     """Put a fact into the spool and wait until the core records it: prints the outcome, accepted or rejected with a
     reason. Without waiting the state right after the command would be stale (on 29.09 the hub saw "replied" after its
@@ -3191,13 +3196,13 @@ def main(argv):
     elif cmd == "coach":  # fleet observer: what it would suggest now (modules/coach)
         from modules.coach import coach
         print(coach.report(STATE, time.time()))
-    elif cmd == "projects":
-        from core import catalog
-        projects = catalog.load_config(STATE).get("projects") or {}
-        for name, p in projects.items():
-            print(f"  {name:<20} {p.get('path', ''):<40} {p.get('about', '')}")
-        if not projects:
-            print(i18n.t("cli.projects.none_in", path=catalog.config_path(STATE)))
+    elif cmd in ("project", "projects"):   # the projects of the hub (core/projects.py); `projects` is the old name of `project list`
+        from core import catalog, projectcli
+        try:
+            cfg = catalog.load_config(STATE)
+        except ValueError:
+            cfg = {}
+        sys.exit(projectcli.main(rest if cmd == "project" else ["list", *rest], current(), put_ok, cfg=cfg, state_dir=STATE))
     elif cmd == "schedule":
         schedule_cmd(rest)
     elif cmd == "wait":
@@ -3251,6 +3256,9 @@ def main(argv):
         from modules.contacts.contacts import main as contacts_main
         sys.exit(contacts_main(rest, view=busd.read_view(STATE), owner=not (ME or OUTSIDER), by=ME or OUTSIDER,
                                deputies=current().get("deputies")))
+    elif cmd == "direction" and rest[:1] == ["move"]:   # a direction into a project or out of it (core/projectcli.py)
+        from core import projectcli
+        sys.exit(projectcli.move(rest[1:], put_ok))
     elif cmd == "direction":  # the "Directions" module: the backlog of a large task of a long-lived session (modules/directions)
         from modules.directions.direction import main as direction_main
         from modules.directions import minibacklog
@@ -3296,7 +3304,12 @@ def main(argv):
                 gone = direction.names_of(rest[1])   # the folder goes with the archive: its names are read first
             except direction.Fail:
                 pass
+        was_in = None
+        if rest[:1] == ["rename"] and len(rest) == 3:   # the project link is by the direction's slug: it follows the rename
+            was_in = (current().get("direction_project") or {}).get(rest[1])
         code = direction_main(rest)
+        if not code and was_in:
+            put("direction.moved", None, {"direction": rest[2], "project": was_in}, quiet=True)
         if not code and minibacklog.last and rest[:1] and rest[0] not in ("new", "decide"):
             # a board card edit as a fact: who touched it and when (core/board.py, dir-sync spec K1); adds nothing to the
             # command output
