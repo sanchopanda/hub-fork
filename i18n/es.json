@@ -5332,7 +5332,6 @@
  "web.dock.effort_change": "Cambiar el nivel de razonamiento: la sesión se reinicia con la misma conversación",
  "web.dock.effort_default": "Nivel predeterminado",
  "web.dock.effort_now": "Nivel de razonamiento: {effort}. Una sesión libre se reinicia enseguida con la misma conversación; una ocupada, tras su turno",
- "web.dock.effort_unset": "nivel",
  "web.dock.hint_asleep": "La sesión está dormida: el mensaje la despierta con la conversación anterior",
  "web.dock.hint_busy": "La sesión está trabajando: el mensaje se envía tras el turno actual",
  "web.dock.hint_default": "Enter: enviar. Shift+Enter: nueva línea",

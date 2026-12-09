@@ -5245,7 +5245,6 @@
  "web.dock.effort_change": "更改推理强度:会话将以同一对话重新启动",
  "web.dock.effort_default": "默认推理强度",
  "web.dock.effort_now": "推理强度:{effort}。空闲的会话会立即以同一对话重新启动,忙碌的会话在本轮结束后重启",
- "web.dock.effort_unset": "推理强度",
  "web.dock.hint_asleep": "会话已休眠：该消息会连同之前的对话一起唤醒它",
  "web.dock.hint_busy": "会话正在工作：消息将在当前一轮结束后发出",
  "web.dock.hint_default": "Enter：发送。Shift+Enter：换行",

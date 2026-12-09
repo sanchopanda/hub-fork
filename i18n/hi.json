@@ -5296,7 +5296,6 @@
  "web.dock.effort_change": "तर्क स्तर बदलें: सत्र उसी बातचीत के साथ फिर से शुरू होगा",
  "web.dock.effort_default": "डिफ़ॉल्ट तर्क स्तर",
  "web.dock.effort_now": "तर्क स्तर: {effort}। खाली सत्र उसी बातचीत के साथ तुरंत फिर से शुरू होता है, व्यस्त सत्र अपनी बारी के बाद",
- "web.dock.effort_unset": "तर्क स्तर",
  "web.dock.hint_asleep": "सत्र निद्रा में है: संदेश उसे पिछली बातचीत के साथ जगाता है",
  "web.dock.hint_busy": "सत्र काम कर रहा है: संदेश वर्तमान टर्न के बाद जाएगा",
  "web.dock.hint_default": "Enter: भेजें। Shift+Enter: नई पंक्ति",

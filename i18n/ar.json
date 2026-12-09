@@ -5500,7 +5500,6 @@
  "web.dock.effort_change": "تغيير مستوى التفكير: ستُعاد الجلسة بالمحادثة نفسها",
  "web.dock.effort_default": "المستوى الافتراضي",
  "web.dock.effort_now": "مستوى التفكير: {effort}. الجلسة المتفرغة تُعاد فورًا بالمحادثة نفسها، والمشغولة بعد دورها",
- "web.dock.effort_unset": "المستوى",
  "web.dock.hint_asleep": "الجلسة نائمة: الرسالة توقظها بالمحادثة السابقة",
  "web.dock.hint_busy": "الجلسة تعمل: تُرسل الرسالة بعد الدور الحالي",
  "web.dock.hint_default": "Enter: إرسال. Shift+Enter: سطر جديد",

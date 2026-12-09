@@ -1,5 +1,7 @@
-// The limits of the four engines, one plate each (fork stage 3): "Claude 62% · resets Thu 09:00 (in 2 h 10 min)". The data is the
-// core's board (snapshot.provider_limits: what each engine said last, core/limitsboard.py); nothing here warns or acts, it only shows.
+// The limits of the four engines, one row each at the top of the sidebar: name, a thin bar, the percent. The reset ("in 3 d 15 h")
+// and the age of a stale reading are in the row's tooltip. The data is the core's board (snapshot.provider_limits: what each
+// engine said last, core/limitsboard.py); nothing here warns or acts, it only shows. `plate` keeps the one-line text the model
+// window and the cut card use.
 import { el, time } from "./dom.js";
 import { clock } from "./clock.js";
 import { S } from "./state.js";
@@ -7,7 +9,7 @@ import { locale, t } from "./i18n.js";
 
 const NAMES = { claude: "Claude", codex: "Codex", agy: "Antigravity", opencode: "OpenCode" };
 const ORDER = ["claude", "codex", "agy", "opencode"];
-const STALE = 600;   // s: older than this the plate says how old it is
+const STALE = 1800;   // s: an older reading is dimmed and says how old it is
 const GROUPS = { gemini: "Gemini", "3p": "Claude/GPT" };
 
 function when(ts) {
@@ -21,6 +23,12 @@ function left(ts, now) {
   if (mins >= 60) return t("web.limbar.in_h", { h: Math.floor(mins / 60), m: String(mins % 60).padStart(2, "0") });
   return t("web.limbar.in_m", { m: mins });
 }
+function ago(age) {
+  const mins = Math.round(age / 60);
+  if (mins < 60) return t("web.limbar.age", { min: mins });
+  if (mins < 2880) return t("web.limbar.age_h", { h: Math.round(mins / 60) });
+  return t("web.limbar.age_d", { d: Math.round(mins / 1440) });
+}
 const reset = (ts, now) => t("web.limbar.reset", { when: when(ts), left: left(ts, now) });
 const tokens = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} M` : n >= 1e3 ? `${Math.round(n / 1e3)} k` : String(n));
 
@@ -31,29 +39,46 @@ function windowName(w) {
   return win(w.key) || w.label || w.key;
 }
 
+// the short name of a window for the row's second line: "5 h", "week", "Gemini · week"
+function windowShort(w) {
+  const m = /^(?:(gemini|3p)_)?(five_hour|seven_day)$/.exec(w.key);
+  if (!m) return w.label || w.key;
+  const win = m[2] === "five_hour" ? t("web.limbar.w5") : t("web.limbar.w7");
+  return m[1] ? `${GROUPS[m[1]]} · ${win}` : win;
+}
+
 // one plate: {text, title, level, stale}; pure — the page and its tests call it with the row and the clock (seconds)
 export function plate(provider, row, now) {
   const name = NAMES[provider] || provider;
   const wins = (row?.windows || []).map((w) => ({ ...w, gone: !!w.resets && w.resets <= now }));
   const age = row?.ts ? now - row.ts : null;
-  const old = age !== null && age > STALE ? t("web.limbar.age", { min: Math.round(age / 60) }) : "";
+  const old = age !== null && age > STALE ? ago(age) : "";
   const err = row?.error ? t("web.limbar.error", { error: row.error }) : "";
   let text, level = "none";
-  const lines = wins.map((w) => `${windowName(w)}: ${w.gone ? t("web.limbar.passed") : `${Math.round(w.used * 100)}%`}${!w.gone && w.resets ? `, ${reset(w.resets, now)}` : ""}`);
+  const lines = wins.map((w) => `${windowName(w)}: ${w.gone ? t("web.limbar.passed") : `${Math.round(w.used * 100)}%`}${!w.gone && w.resets ? `, ${left(w.resets, now)}` : ""}`);
+  let pct = null, note = "", info = "";
   if (wins.length) {
     const live = wins.filter((w) => !w.gone), top = (live.length ? live : wins).reduce((a, b) => (b.used > a.used ? b : a));
     const used = top.gone ? null : Math.round(top.used * 100);
     level = used === null ? "ok" : used >= 80 ? "high" : used >= 60 ? "warn" : "ok";
+    pct = used;
+    info = top.gone ? `${windowShort(top)} · ${t("web.limbar.passed")}`
+      : t(top.resets ? "web.limbar.row_reset" : "web.limbar.row_win", { window: windowShort(top), left: top.resets ? left(top.resets, now) : "" });
     text = `${name} ${used === null ? "—" : used + "%"}` + (!top.gone && top.resets ? ` · ${reset(top.resets, now)}` : "");
   } else if (row?.spend) {
     const day = row.spend.day.in + row.spend.day.out, week = row.spend.week.in + row.spend.week.out;
-    text = `${name} · ${t("web.limbar.spend", { tokens: tokens(day) })}`;
+    note = t("web.limbar.spend", { tokens: tokens(day) });
+    text = `${name} · ${note}`;
     lines.push(t("web.limbar.spend_week", { day: tokens(day), week: tokens(week) }));
     level = "ok";
-  } else text = `${name} · ${t("web.limbar.none")}`;
+  } else {
+    note = t("web.limbar.none");
+    text = `${name} · ${note}`;
+  }
   if (old) text += ` · ${old}`;
   const short = text.startsWith(name) ? text.slice(name.length).replace(/^ · | /, "") : text;   // the same without the engine's name (the model window)
-  return { text, short, title: [...lines, err].filter(Boolean).join("\n"), level, stale: !!old || !!err };
+  const age_line = old ? t("web.limbar.stale", { age: old }) : "";
+  return { text, short, name, pct, note, info, title: [age_line, ...lines, err].filter(Boolean).join("\n"), level, stale: !!old || !!err };
 }
 
 // the strip at the top of the sidebar: one plate per engine, whether or not it has said anything yet
@@ -65,7 +90,20 @@ export function renderLimbar(host) {
   host.setAttribute("aria-label", t("web.limbar.label"));
   const now = Date.now() / 1000;
   host.replaceChildren(...ORDER.map((p) => {
-    const pl = plate(p, board[p], now), b = el("div", "limplate", pl.text);
+    const pl = plate(p, board[p], now), b = el("div", "limplate");
+    if (pl.note) b.append(el("span", "limn", pl.name), el("span", "limnote", pl.note));
+    else {
+      const bar = el("span", "limtrack"), fill = el("span", "limfill");
+      fill.style.width = `${pl.pct ?? 0}%`;
+      bar.append(fill);
+      bar.setAttribute("role", "meter");
+      bar.setAttribute("aria-label", pl.name);
+      bar.setAttribute("aria-valuemin", "0");
+      bar.setAttribute("aria-valuemax", "100");
+      if (pl.pct !== null) bar.setAttribute("aria-valuenow", String(pl.pct));
+      b.append(el("span", "limn", pl.name), bar, el("span", "limp", pl.pct === null ? "—" : `${pl.pct}%`));
+      if (pl.info) b.append(el("span", "limin", pl.info));
+    }
     b.dataset.provider = p;
     b.dataset.level = pl.level;
     if (pl.stale) b.classList.add("stale");

@@ -5296,7 +5296,6 @@
  "web.dock.effort_change": "Akıl yürütme düzeyini değiştir: oturum aynı konuşmayla yeniden başlar",
  "web.dock.effort_default": "Varsayılan düzey",
  "web.dock.effort_now": "Akıl yürütme düzeyi: {effort}. Boştaki oturum aynı konuşmayla hemen yeniden başlar, meşgul olan sırasından sonra",
- "web.dock.effort_unset": "düzey",
  "web.dock.hint_asleep": "Oturum uyuyor: mesaj onu önceki konuşmasıyla uyandırır",
  "web.dock.hint_busy": "Oturum çalışıyor: mesaj mevcut turdan sonra iletilir",
  "web.dock.hint_default": "Enter: gönder. Shift+Enter: yeni satır",

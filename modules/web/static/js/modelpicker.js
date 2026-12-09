@@ -27,7 +27,7 @@ export function modelTitle(id) {
   const cx = codexTitle(id);
   if (cx) return cx;
   const bare = /^(agy|opencode|codex)\/$/.exec(id);   // a provider alone: its default model, not the raw string
-  if (bare) return `${providerName(bare[1])} · ${t("web.dock.model_default")}`;
+  if (bare) return t("web.dock.model_provider_default", { provider: providerName(bare[1]) });
   const other = /^(agy|opencode)\/(.+)$/.exec(id);   // the engines the core drives itself (core/engines.py)
   if (other) return `${providerName(other[1])} · ${other[2]}`;
   if (id.startsWith("codex/")) id = id.slice(6) || id;
@@ -44,12 +44,38 @@ const shortTitle = (id) => parse(id)?.family || modelTitle(id).replace(/ \(1M\)$
 // button disagree
 function shown(s) {
   const own = s.model || "default", run = s.info?.model;
-  if (/^(agy|opencode|codex)\/$/.test(own) && run) return own + run.replace(/^codex\//, "").replace(/-(low|medium|high|xhigh)$/, "");   // a provider alone: the model it runs on, without its level
   const same = run === own || "codex/" + run === own   // a Codex session reports the bare id
     || parse(run || "")?.family.toLowerCase() === own.replace(/\[1m\]$/i, "");   // an alias matches by family
   return run && (own === "default" || same) ? run : own;
 }
-export const modelLabel = (s) => modelTitle(shown(s));
+
+// the model a session of another engine runs on, as a row of its provider's list: {id: "<provider>/<model>", level, name}
+// (name — from the list, null until it is read). The engine names the level inside the id (gemini-4-neon-low), the list does not
+const LEVEL = /-(low|medium|high|xhigh)$/;
+function onProvider(s) {
+  const provider = s.provider, run = s.info?.model;
+  if (!provider || provider === "claude" || !run) return null;
+  const listed = modelsOf(provider, render) || [], names = new Map(listed.map((m) => [m.id, m.label || m.id]));
+  let base = run.startsWith(provider + "/") ? run.slice(provider.length + 1) : run, level = "";
+  const m = !names.has(base) && LEVEL.exec(base);
+  if (m && (names.has(base.slice(0, -m[0].length)) || !listed.length)) { level = m[1]; base = base.slice(0, -m[0].length); }
+  return { id: `${provider}/${base}`, level, name: names.get(base) || null };
+}
+
+// what the button says and which row is marked: the model the session really runs on (info.model), while it is the chosen one
+// or nothing specific is chosen; until the engine has said, the provider's default; a chosen model the session has not
+// restarted on yet — the chosen one
+function current(s) {
+  const own = s.model || "default", bare = own === "default" || /^(agy|opencode|codex)\/$/.test(own), run = onProvider(s);
+  if (run && (bare || own === run.id || own === `${run.id}-${run.level}`)) {
+    const name = run.name || modelTitle(run.id);
+    const label = run.level ? `${name} · ${run.level}` : name;
+    return { label, short: label, marked: run.id, now: run.id };
+  }
+  const now = shown(s);
+  return { label: modelTitle(now), short: shortTitle(now), marked: own, now };
+}
+export const modelLabel = (s) => current(s).label;
 
 // items for choosing one of the values, with the chosen one marked; the choice is post(path, {session, ...}); until the
 // core answers, this choice's button is disabled and a second choice is not sent
@@ -83,17 +109,20 @@ function button(s, { key, cls, items, label, short, change, aria }) {
 // reasoning level: its own (s.effort) — until the session has restarted with it, the chosen one is captioned; without
 // its own — the one the core started the session with (info.effort), marked "Default"; before the first start —
 // just "effort"
-export const effortLabel = (s) => s.effort || s.info?.effort || t("web.dock.effort_unset");
+// the level the session really has: the chosen one, the one the engine reported, the one inside the model's id (agy), and when
+// nothing says — "Default effort"
+const effortNow = (s) => s.effort || s.info?.effort || onProvider(s)?.level || "";
+export const effortLabel = (s) => effortNow(s) || t("web.dock.effort_default");
 const effortHead = (s) => ({ text: t("web.dock.effort_now", { effort: effortLabel(s) }) });
 // the levels the session's model knows (a hub on Codex: commands.model_efforts; elsewhere every level); its own level
 // stays listed even when the model does not know it — the menu shows what is set
 function efforts(s) {
   const all = S.snap?.commands?.efforts || [], per = S.snap?.commands?.model_efforts;
   const known = per && (per[s.model || "default"] || (s.info?.model && per["codex/" + s.info.model]));
-  return [...new Set([...(known ? all.filter((e) => known.includes(e)) : all), ...(s.effort ? [s.effort] : []), "default"])];
+  return [...new Set([...(known ? all.filter((e) => known.includes(e)) : all), ...(effortNow(s) ? [effortNow(s)] : []), "default"])];
 }
 // dflt — the "default" caption: the model menu has its own "Default" next to it, the level has its own
-const effortOptions = (s, dflt) => options(s, { key: "effort", own: s.effort || "default",
+const effortOptions = (s, dflt) => options(s, { key: "effort", own: effortNow(s) || "default",
   title: (id) => id === "default" ? dflt : id, ids: efforts(s),
   path: "/api/session/effort", body: (id) => ({ level: id }) });
 
@@ -101,7 +130,7 @@ const effortOptions = (s, dflt) => options(s, { key: "effort", own: s.effort || 
 // style shows the section only there — so the level can be changed from a phone too
 // the models of the session's own provider (core/engines.py): Claude's from the snapshot, the other engines' from their lists
 // (GET /api/engines). "Default" is the provider's default model — `<provider>/` — not the hub's, which may be another provider
-function rows(s, own) {
+function rows(s, own, runId) {
   const provider = s.provider && s.provider !== "claude" ? s.provider : null;
   if (!provider) {
     const ids = [...new Set([...(S.snap?.commands?.models || []), "default"])];
@@ -110,22 +139,27 @@ function rows(s, own) {
   }
   const listed = modelsOf(provider, render) || [], names = new Map(listed.map((m) => [`${provider}/${m.id}`, m.label || m.id]));
   const dflt = provider + "/", ids = [...names.keys(), dflt];
-  if (!ids.includes(own)) ids.splice(-1, 0, own);   // what the session has and the list lacks — its own row
+  for (const id of [own, runId]) if (id && id !== dflt && !ids.includes(id)) ids.splice(-1, 0, id);   // what the session has and the list lacks — its own row
   return { ids, dflt, name: (id) => id === dflt ? t("web.dock.model_default") : names.get(id) || id.slice(provider.length + 1) };
 }
 
 export function modelControl(s) {
   // the choice is only s.model; info.model merely captions the button and the marked row
-  const own = s.model || "default", now = shown(s), label = modelTitle(now), set = rows(s, own);
-  // the marked row: a provider alone is the provider's default row, as "default" is Claude's
-  const marked = own === "default" ? set.dflt : own;
+  const own = s.model || "default", cur = current(s), label = cur.label, set = rows(s, own, cur.marked);
+  // the marked row: the model the session runs on; before the engine has said — the provider's default row ("default" is Claude's)
+  let marked = cur.marked === "default" || /^(agy|opencode|codex)\/$/.test(cur.marked) ? set.dflt : cur.marked;
+  const run = s.info?.model;
+  if (!s.provider || s.provider === "claude") if (run && own === "default") {   // Claude: the alias row of the running model
+    const fam = parse(run)?.family.toLowerCase(), wide = /\[1m\]$/i.test(run);
+    marked = set.ids.find((id) => id === run || id === "codex/" + run) || (fam && set.ids.find((id) => id === fam + (wide ? "[1m]" : ""))) || marked;
+  }
   const items = options(s, { key: "model", own: marked, ids: set.ids,
-    title: set.name,
+    title: (id) => !s.provider || s.provider === "claude" ? (id === marked && id !== set.dflt ? label : set.name(id)) : set.name(id),   // Claude's marked row: the full name of the running model
     path: "/api/session/model", body: (id) => ({ model: id }) });
   items.unshift({ label: t("web.engines.open"), onClick: () => openEnginePicker(s) }, { sep: true });   // provider, model, level
   if (isRunner(s)) items.unshift({ text: t("web.dock.model_executor_note") }, { sep: true });
   items.push(...[{ sep: true }, effortHead(s), ...effortOptions(s, t("web.dock.effort_default"))].map((it) => ({ ...it, cls: "mod-eff" })));
-  const m = button(s, { key: "model", cls: "stat-mod", items, label, short: shortTitle(now),
+  const m = button(s, { key: "model", cls: "stat-mod", items, label, short: cur.short,
     change: t("web.dock.model_change"), aria: t("web.dock.model_aria", { model: label }) });
   m.querySelector(".menu-btn").classList.add("stat-model");
   return m;

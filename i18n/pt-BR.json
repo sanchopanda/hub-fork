@@ -5306,7 +5306,6 @@
  "web.dock.effort_change": "Mudar o nível de raciocínio: a sessão reinicia com a mesma conversa",
  "web.dock.effort_default": "Nível padrão",
  "web.dock.effort_now": "Nível de raciocínio: {effort}. Uma sessão livre reinicia na hora com a mesma conversa; uma ocupada, depois do turno",
- "web.dock.effort_unset": "esforço",
  "web.dock.hint_asleep": "A sessão está adormecida: a mensagem a desperta com a conversa anterior",
  "web.dock.hint_busy": "A sessão está trabalhando: a mensagem sai após o turno atual",
  "web.dock.hint_default": "Enter: enviar. Shift+Enter: nova linha",

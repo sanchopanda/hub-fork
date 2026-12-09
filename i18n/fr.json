@@ -5315,7 +5315,6 @@
  "web.dock.effort_change": "Changer le niveau de réflexion : la session redémarre avec la même conversation",
  "web.dock.effort_default": "Niveau par défaut",
  "web.dock.effort_now": "Niveau de réflexion : {effort}. Une session libre redémarre aussitôt avec la même conversation, une session occupée après son tour",
- "web.dock.effort_unset": "réflexion",
  "web.dock.hint_asleep": "La session est en veille : le message la réveille avec la conversation précédente",
  "web.dock.hint_busy": "La session travaille : le message part après le tour en cours",
  "web.dock.hint_default": "Entrée : envoyer. Maj+Entrée : nouvelle ligne",

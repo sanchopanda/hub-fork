@@ -3942,7 +3942,7 @@ class PageInChrome(test_web.WebTest):
         self.assertEqual((effort, eff), (0, 0))
         self.assertLess(got[6]["eval"], 30)                                     # on one line
         rows = json.loads(got[9]["eval"])
-        self.assertEqual([r for r in rows if r[1] == "true"], [["Default", "true"], ["Default effort", "true"]])
+        self.assertEqual([r for r in rows if r[1] == "true"], [["Sonnet 5.5", "true"], ["high", "true"]])   # the model and level it really runs on
         self.assertEqual([r[0] for r in rows][-6:], ["low", "medium", "high", "xhigh", "max", "Default effort"])
         self.assertIn("Reasoning effort: high", got[10]["eval"])
         self.assertEqual([(e["type"], e["data"].get("level")) for e in self.spooled() if e["type"].startswith("session.")],
@@ -11340,7 +11340,7 @@ class PageInChrome(test_web.WebTest):
 
     def test_model_in_the_bottom_line_opens_the_models_and_changes_this_session(self):
         # the model under the input field — by full name; a click opens the model menu above the row with the selected one
-        # marked (PR #132); with no model of its own, "Default" is marked and there is no extra "Opus 5.5" row; selecting
+        # marked (PR #132); with no model of its own, the row of the model it runs on is marked (there is no extra "Opus 5.5" row); selecting
         # uses the existing /api/session/model
         self.ev("session.requested", "a", session_id="s-a", cwd="/w", channel="cli", owner=True)
         self.ev("session.started", "a", session_id="s-a")
@@ -11359,8 +11359,8 @@ class PageInChrome(test_web.WebTest):
         self.assertFalse(got[2]["eval"])                                         # no model picker in the input field
         self.assertEqual(got[3]["eval"], "Opus 5.5")
         self.assertTrue(got[6]["eval"])                                          # menu above the row
-        self.assertEqual(json.loads(got[7]["eval"]), [["Opus", "false"], ["Sonnet", "false"], ["Fable", "false"],
-                                                      ["Haiku", "false"], ["Default", "true"]])
+        self.assertEqual(json.loads(got[7]["eval"]), [["Opus 5.5", "true"], ["Sonnet", "false"], ["Fable", "false"],
+                                                      ["Haiku", "false"], ["Default", "false"]])
         self.assertEqual(got[8]["eval"], "true")                                 # focus is on the selected one
         self.assertFalse(got[9]["eval"])                                         # the explanation dialog is gone
         changes = [(e["entity"], e["data"]["model"]) for e in self.spooled() if e["type"] == "session.switch_requested"]
@@ -11469,7 +11469,7 @@ class PageInChrome(test_web.WebTest):
 
     def test_effort_in_the_bottom_line_opens_the_levels_and_changes_this_session(self):
         # next to the model — the reasoning level, same mechanism: a click opens the level menu above the row, the current
-        # one is marked (with none of its own — "Default"), selecting uses the existing /api/session/effort; the level is
+        # one is marked (with none of its own — the level the engine reported), selecting uses the existing /api/session/effort; the level is
         # not repeated in the row
         self.ev("session.requested", "a", session_id="s-a", cwd="/w", channel="cli", owner=True)
         self.ev("session.started", "a", session_id="s-a")
@@ -11487,8 +11487,8 @@ class PageInChrome(test_web.WebTest):
         self.assertEqual(got[2]["eval"], "high")
         self.assertEqual(got[3]["eval"], "")                                     # not duplicated as text in the row
         self.assertTrue(got[6]["eval"])                                          # menu above the row
-        self.assertEqual(json.loads(got[7]["eval"]), [["low", "false"], ["medium", "false"], ["high", "false"],
-                                                      ["xhigh", "false"], ["max", "false"], ["Default", "true"]])
+        self.assertEqual(json.loads(got[7]["eval"]), [["low", "false"], ["medium", "false"], ["high", "true"],     # the level it really has
+                                                      ["xhigh", "false"], ["max", "false"], ["Default", "false"]])
         self.assertEqual(got[8]["eval"], "true")                                 # focus is on the marked one
         self.assertIn("restarts with the same conversation", got[9]["eval"])
         changes = [(e["entity"], e["data"]["level"]) for e in self.spooled() if e["type"] == "session.effort_set"]
@@ -11659,35 +11659,56 @@ class PageInChrome(test_web.WebTest):
 
     def test_the_model_menu_under_the_input_field_lists_the_models_of_the_sessions_own_provider(self):
         # the menu of the bottom line (js/modelpicker.js) is not Claude's list for everyone: an agy session sees agy's models, a Codex
-        # one Codex's, an OpenCode one OpenCode's; "Default" is its provider's default (<provider>/), the marked row is the one it has
+        # one Codex's, an OpenCode one OpenCode's; "Default" is its provider's default (<provider>/). The caption and the mark show
+        # the model the engine really runs on (session.info.model) and its level; before the engine has said — the provider's default
         self.seed_engine_catalogs()
         own = {"channel": "cli", "owner": True}
-        sessions = {"s-claude": "opus", "s-codex": "codex/gpt-6.2-sol", "s-agy": "agy/", "s-agy2": "agy/gemini-4-neon",
-                    "s-oc": "opencode/deepseek/deepseek-v4-pro"}
+        # name: (the choice, what the engine reported)
+        sessions = {"s-claude": ("default", {"model": "claude-opus-5-5", "effort": "high"}),
+                    "s-codex": ("codex/gpt-6.2-sol", {"model": "gpt-6.2-sol", "effort": "medium"}),
+                    "s-agy": ("agy/", {"model": "gemini-4-neon-low"}),
+                    "s-agy0": ("agy/", None),
+                    "s-agy2": ("agy/gemini-4-neon", {"model": "gemini-4-neon-high"}),
+                    "s-oc": ("opencode/", {"model": "deepseek/deepseek-v4-pro"})}
         self.ev("codex.host", None, on=True, channel="core")   # the hub has the Codex host: codex/<model> is accepted
-        for n, model in sessions.items():
+        for n, (model, info) in sessions.items():
             self.ev("session.requested", n, session_id=n, cwd="/w", **own)
             self.ev("session.started", n, session_id=n)
-            self.ev("session.model_set", n, model=model, **own)
+            if model != "default":
+                self.ev("session.model_set", n, model=model, **own)
+            if info:
+                self.ev("session.info", n, **info)
         rows = ("JSON.stringify([...document.querySelectorAll('.stat-mod .menu [role=menuitemcheckbox]:not(.mod-eff)')]"
                 ".map((x) => [x.textContent.trim(), x.getAttribute('aria-checked')]))")
         steps = []
         for n in sessions:
             steps += [{"go": f"http://127.0.0.1:{self.port}/#/s/{n}"}, {"until": "document.querySelector('.stat-mod .menu-btn')", "ms": 8000}, {"sleep": 1200},   # the lists of the engines come in
                       {"eval": "(document.querySelector('.stat-mod .menu-btn').click(), 1)"}, {"sleep": 700}, {"eval": rows},
-                      {"eval": "document.querySelector('.stat-mod .menu-btn').innerText"}]
+                      {"eval": "document.querySelector('.stat-mod .menu-btn').innerText"},
+                      {"eval": "document.querySelector('.stat-eff .menu-btn').innerText"}]
         got = self.page(*steps)
-        menu = {n: json.loads(got[5 + 7 * i]["eval"]) for i, n in enumerate(sessions)}
-        label = {n: got[6 + 7 * i]["eval"] for i, n in enumerate(sessions)}
-        self.assertEqual([r[0] for r in menu["s-claude"]][:4], ["Opus", "Sonnet", "Fable", "Haiku"])
+        menu = {n: json.loads(got[5 + 8 * i]["eval"]) for i, n in enumerate(sessions)}
+        label = {n: got[6 + 8 * i]["eval"] for i, n in enumerate(sessions)}
+        level = {n: got[7 + 8 * i]["eval"] for i, n in enumerate(sessions)}
+        self.assertEqual([r[0] for r in menu["s-claude"]][:4], ["Opus 5.5", "Sonnet", "Fable", "Haiku"])
+        self.assertEqual(menu["s-claude"][0], ["Opus 5.5", "true"])                               # the running model, not "Default"
         self.assertEqual(menu["s-codex"], [["GPT-6.2-Sol", "true"], ["Default", "false"]])
-        self.assertEqual(menu["s-agy"], [["Gemini 4 Neon", "false"], ["Orchestrator", "false"], ["Default", "true"]])
+        self.assertEqual(menu["s-agy"], [["Gemini 4 Neon", "true"], ["Orchestrator", "false"], ["Default", "false"]])   # the level is not a row
+        self.assertEqual(menu["s-agy0"], [["Gemini 4 Neon", "false"], ["Orchestrator", "false"], ["Default", "true"]])  # not reported yet
         self.assertEqual(menu["s-agy2"], [["Gemini 4 Neon", "true"], ["Orchestrator", "false"], ["Default", "false"]])
         self.assertEqual(menu["s-oc"], [["deepseek/deepseek-v4-pro", "true"], ["Default", "false"]])
-        for n in ("s-codex", "s-agy", "s-agy2", "s-oc"):
+        for n in ("s-codex", "s-agy", "s-agy0", "s-agy2", "s-oc"):
             self.assertNotIn("Opus", [r[0] for r in menu[n]], n)
         self.assertNotIn("Agy/", " ".join(label.values()))                                        # never the raw provider string
-        self.assertIn("Antigravity · Default", label["s-agy"])                                    # a provider alone: its default model
+        # the caption: the actual model and (agy) its level; before the engine has said — "<provider> · default model"
+        self.assertIn("Gemini 4 Neon · low", label["s-agy"])
+        self.assertIn("Gemini 4 Neon · high", label["s-agy2"])
+        self.assertIn("Antigravity · default model", label["s-agy0"])
+        self.assertIn("GPT-6.2-Sol", label["s-codex"])
+        self.assertNotIn("Default", label["s-agy"])
+        # the level selector: a concrete value, never the bare word "effort"
+        self.assertEqual([level[n] for n in ("s-claude", "s-codex", "s-agy", "s-agy2")], ["high", "medium", "low", "high"])
+        self.assertEqual(level["s-agy0"], "Default effort")
 
     def test_the_model_window_shows_each_providers_limit_under_it(self):
         self.seed_engine_catalogs()
@@ -11721,34 +11742,55 @@ class PageInChrome(test_web.WebTest):
         self.ev("session.started", "oc", session_id="s-oc")
         self.ev("session.info", "oc", host="opencode", model="y")
         self.ev("turn.result", "oc", text="ok", turns=1, tokens_in=12000, tokens_out=500)
-        plates = ("JSON.stringify([...document.querySelectorAll('#limbar .limplate')].map((e) => [e.dataset.provider, e.textContent, "
-                  "e.title]))")
+        plates = ("JSON.stringify([...document.querySelectorAll('#limbar .limplate')].map((e) => [e.dataset.provider, "
+                  "e.querySelector('.limn').textContent, e.querySelector('.limp')?.textContent || null, "
+                  "e.querySelector('.limfill')?.style.width || null, e.querySelector('.limnote')?.textContent || null, e.title, "
+                  "e.getBoundingClientRect().height, e.textContent, e.querySelector('.limin')?.textContent || null, "
+                  "e.querySelector('.limin')?.getBoundingClientRect().height || 0]))")
         got = self.page({"go": f"http://127.0.0.1:{self.port}/"},
-                        {"until": "document.querySelector('#limbar .limplate[data-provider=opencode]')?.textContent.includes('tokens')",
+                        {"until": "document.querySelector('#limbar .limplate[data-provider=opencode] .limnote')?.textContent.includes('tokens')",
                          "ms": 8000}, {"eval": plates})
-        rows = {p: (text, title) for p, text, title in json.loads(got[-1]["eval"])}
+        rows = {p: row for p, *row in json.loads(got[-1]["eval"])}
         self.assertEqual(list(rows), ["claude", "codex", "agy", "opencode"])
-        self.assertRegex(rows["claude"][0], r"^Claude 62% · resets .+ \(in 2 h 10 min\)$")
-        self.assertIn("5 hours: 62%", rows["claude"][1])
-        self.assertIn("week: 31%", rows["claude"][1])
-        self.assertEqual(rows["codex"][0], "Codex · no data yet")
-        self.assertRegex(rows["agy"][0], r"^Antigravity 59% · resets .+ \(in 4 d 0 h\)$")   # the most used window
-        self.assertIn("Gemini · 5 hours: 1%", rows["agy"][1])
-        self.assertEqual(rows["opencode"][0], "OpenCode · 13 k tokens today")
+        # a row: the name, a thin bar, the percent; no date and no "resets" in the text, the reset only in the tooltip
+        name, pct, fill, note, title, height, text, info, info_h = rows["claude"]
+        self.assertEqual((name, pct, fill, note), ("Claude", "62%", "62%", None))
+        self.assertEqual(info, "5 h · resets in 2 h 10 min")                                       # which window and when it resets, without hovering
+        self.assertTrue(text.startswith("Claude62%"))
+        self.assertEqual(rows["agy"][7], "Gemini · week · resets in 4 d 0 h")                      # the window closest to the limit, named
+        self.assertIn("5 hours: 62%, in 2 h 10 min", title)
+        self.assertIn("week: 31%", title)
+        self.assertEqual(rows["agy"][:4], ["Antigravity", "59%", "59%", None])                     # the most used window
+        self.assertIn("Gemini · 5 hours: 1%", rows["agy"][4])
+        self.assertEqual(rows["codex"][0:4], ["Codex", None, None, "no data yet"])                # no bar
+        self.assertEqual(rows["opencode"][0:4], ["OpenCode", None, None, "13 k tokens today"])    # tokens in the same grid, no bar
+        for p, row in rows.items():
+            self.assertLess(row[5], 40 if row[7] else 24, p)                                       # the row and its small line: two lines at most
+            self.assertLess(row[8], 16, p)                                                         # the small line is not wrapped
+        self.assertIsNone(rows["codex"][7])
+        self.assertIsNone(rows["opencode"][7])
 
     def test_a_plate_tells_a_passed_reset_an_old_reading_and_an_error(self):
         got = self.page({"go": f"http://127.0.0.1:{self.port}/"}, {"until": "!!document.querySelector('#list')"},
                         {"eval": "import('/static/js/limbar.js').then((m) => { const now = 2000000000; window.__p = ["
                                  "m.plate('claude', {ts: now - 10, windows: [{key: 'five_hour', used: 0.9, resets: now - 5}]}, now),"
-                                 "m.plate('claude', {ts: now - 1300, windows: [{key: 'five_hour', used: 0.85, resets: now + 600}]}, now),"
+                                 "m.plate('claude', {ts: now - 2400, windows: [{key: 'five_hour', used: 0.85, resets: now + 600}]}, now),"
+                                 "m.plate('claude', {ts: now - 1500, windows: [{key: 'five_hour', used: 0.5, resets: now + 600}]}, now),"
+                                 "m.plate('codex', {ts: now - 10 * 3600, windows: [{key: 'five_hour', used: 0.5, resets: now + 600}]}, now),"
+                                 "m.plate('codex', {ts: now - 3 * 86400, windows: [{key: 'five_hour', used: 0.5, resets: now + 600}]}, now),"
                                  "m.plate('agy', {ts: now - 10, windows: [], error: 'agy usage exited with 1'}, now),"
                                  "m.plate('codex', {ts: null, windows: []}, now)]; }); 1"}, {"until": "window.__p"},
                         {"eval": "JSON.stringify(window.__p)"})
-        passed, old, failed, empty = json.loads(got[-1]["eval"])
+        passed, old, fresh, hours, days, failed, empty = json.loads(got[-1]["eval"])
         self.assertEqual(passed["text"], "Claude —")                       # a reset has passed: not the old percent
         self.assertIn("window reset", passed["title"])
         self.assertEqual(old["level"], "high")
-        self.assertTrue(old["text"].endswith("· 22 min ago") and old["stale"])
+        self.assertTrue(old["text"].endswith("· 40 min ago") and old["stale"])
+        self.assertIn("data 40 min ago", old["title"])
+        self.assertFalse(fresh["stale"])                                    # 25 min: still fresh (stale from 30 min)
+        self.assertNotIn("ago", fresh["text"] + fresh["title"])
+        self.assertIn("data 10 h ago", hours["title"])                      # hours and days, not "606 min"
+        self.assertIn("data 3 d ago", days["title"])
         self.assertEqual(failed["text"], "Antigravity · no data yet")
         self.assertIn("last read failed: agy usage exited with 1", failed["title"])
         self.assertEqual(empty["text"], "Codex · no data yet")
@@ -24562,8 +24604,8 @@ class CodexModels(PageInChrome):
                         {"eval": self.ITEMS}, {"key": "Escape"}, {"sleep": 200},
                         {"eval": f"({btn}.click(), 1)"}, {"sleep": 300}, {"click": "GPT-A"}, {"sleep": 500})
         self.assertTrue(got[1]["until"])
-        self.assertEqual(json.loads(got[4]["eval"]), [["GPT-A", "false"], ["GPT-Old", "false"],
-                                                      ["Default", "true"]])
+        self.assertEqual(json.loads(got[4]["eval"]), [["GPT-A", "false"], ["GPT-Old", "true"],      # the model it runs on is marked
+                                                      ["Default", "false"]])
         efforts = json.loads(got[9]["eval"])   # the hub's model knows no "max"
         self.assertEqual([e[0] for e in efforts][:4], ["low", "medium", "high", "xhigh"])
         self.assertNotIn("max", [e[0] for e in efforts])

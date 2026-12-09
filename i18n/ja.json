@@ -5245,7 +5245,6 @@
  "web.dock.effort_change": "推論レベルを変更:セッションは同じ会話のまま再起動します",
  "web.dock.effort_default": "既定の推論レベル",
  "web.dock.effort_now": "推論レベル: {effort}。空いているセッションは同じ会話のまますぐ再起動し、作業中のものはターンの後に再起動します",
- "web.dock.effort_unset": "推論レベル",
  "web.dock.hint_asleep": "セッションはスリープ中です。メッセージを送ると、以前の会話のまま起動します",
  "web.dock.hint_busy": "セッションは作業中です。メッセージは現在のターンの後に送信されます",
  "web.dock.hint_default": "Enter: 送信。Shift+Enter: 改行",

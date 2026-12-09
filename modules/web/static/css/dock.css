@@ -474,8 +474,9 @@ a.card-ref { text-decoration: underline dotted 1px; text-underline-offset: 3px; 
 .eng-pin-name { flex: 1 1 100%; }
 .eng-foot { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-4); }
 
-/* the limits of the engines: one plate each at the top of the sidebar (static/js/limbar.js); shown, never a warning: no colour by level */
-.limbar { display: grid; gap: 3px; padding: 4px var(--space-3) 8px; font-size: var(--text-xs); line-height: 1.25; color: var(--muted-foreground); }
+/* the limits of the engines: one row each at the top of the sidebar (static/js/limbar.js): name, a thin bar, the percent; shown,
+   never a warning: no colour by level */
+.limbar { display: grid; gap: 5px; padding: 4px var(--space-3) 8px; font-size: var(--text-xs); line-height: 1.25; color: var(--muted-foreground); }
 .limbar[hidden] { display: none; }
 .cutcards { display: grid; gap: var(--space-2); padding: 0 var(--space-3) var(--space-2); }
 .cutcards[hidden] { display: none; }
@@ -484,8 +485,14 @@ a.card-ref { text-decoration: underline dotted 1px; text-underline-offset: 3px; 
 .cutcard-line { color: var(--muted-foreground); }
 .cutcard .btn { justify-self: start; }
 .cut-options { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-block: var(--space-3); }
-.limplate { overflow-wrap: anywhere; }
-.limplate.stale { opacity: 0.7; }
+.limplate { display: grid; grid-template-columns: 6.5em minmax(0, 1fr) 3.5em; align-items: center; column-gap: var(--space-2); row-gap: 1px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.limplate.stale { opacity: 0.55; }
+.limn { overflow: hidden; text-overflow: ellipsis; }
+.limp { text-align: right; color: var(--foreground); }
+.limin { grid-column: 1 / 4; overflow: hidden; text-overflow: ellipsis; font-size: 0.92em; opacity: 0.8; }   /* which window and when it resets: under the row, small */
+.limnote { grid-column: 2 / 4; overflow: hidden; text-overflow: ellipsis; }
+.limtrack { height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--muted-foreground) 22%, transparent); overflow: hidden; }
+.limfill { display: block; height: 100%; border-radius: 2px; background: color-mix(in srgb, var(--muted-foreground) 75%, var(--background)); }
 .eng-prov { display: grid; gap: 2px; justify-items: start; }
 .eng-lim { font-size: var(--text-xs, var(--text-sm)); color: var(--muted-foreground); max-width: 18ch; }
 

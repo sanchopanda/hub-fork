@@ -5245,7 +5245,6 @@
  "web.dock.effort_change": "추론 수준 변경: 세션이 같은 대화로 다시 시작됩니다",
  "web.dock.effort_default": "기본 추론 수준",
  "web.dock.effort_now": "추론 수준: {effort}. 쉬고 있는 세션은 같은 대화로 바로 다시 시작하고, 작업 중인 세션은 턴이 끝난 뒤 다시 시작합니다",
- "web.dock.effort_unset": "추론",
  "web.dock.hint_asleep": "세션이 잠든 상태입니다. 메시지를 보내면 이전 대화와 함께 깨어납니다",
  "web.dock.hint_busy": "세션이 작업 중입니다. 현재 턴이 끝난 뒤 메시지가 전달됩니다",
  "web.dock.hint_default": "Enter: 보내기. Shift+Enter: 줄바꿈",

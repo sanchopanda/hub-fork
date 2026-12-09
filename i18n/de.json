@@ -5296,7 +5296,6 @@
  "web.dock.effort_change": "Denkaufwand ändern: die Sitzung startet mit demselben Gespräch neu",
  "web.dock.effort_default": "Standard-Denkaufwand",
  "web.dock.effort_now": "Denkaufwand: {effort}. Eine freie Sitzung startet sofort mit demselben Gespräch neu, eine beschäftigte nach ihrem Zug",
- "web.dock.effort_unset": "Denkaufwand",
  "web.dock.hint_asleep": "Die Sitzung schläft: Die Nachricht weckt sie mit dem bisherigen Gespräch",
  "web.dock.hint_busy": "Die Sitzung arbeitet: Die Nachricht geht nach dem aktuellen Zug raus",
  "web.dock.hint_default": "Enter: senden. Umschalt+Enter: neue Zeile",
