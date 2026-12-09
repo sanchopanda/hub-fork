@@ -11567,6 +11567,40 @@ class PageInChrome(test_web.WebTest):
         asked = [e["data"] for e in self.spooled() if e["type"] == "session.switch_requested"]
         self.assertEqual([(d["model"], d["decisions"]) for d in asked], [("agy/", {"e2": "move"})])
 
+    def test_a_limit_cut_gets_one_card_and_a_window_with_the_other_providers(self):
+        # the sessions one provider's limit cut: a card under the limit plates, a window with the other providers that have room and
+        # "Wait for the reset"; the choice is one fact for the group, with the answers about the pinned executors below
+        now = time.time()
+        self.ev("account.limits", None, engine="codex", status="allowed", windows={"five_hour": {"used": 0.62, "resets": now + 7800}})
+        self.ev("limits.read", None, provider="agy", channel="core", error=None, windows=[
+            {"key": "gemini_five_hour", "label": "g", "used": 1.0, "resets": now + 5400}])
+        self.ev("session.requested", "lead", session_id="s-l", cwd="/w", channel="cli", owner=True)
+        self.ev("session.started", "lead", session_id="s-l")
+        self.ev("session.model_set", "lead", model="agy/gemini-4-neon", channel="cli", owner=True)
+        self.ev("session.requested", "p", session_id="s-p", cwd="/w/p", executor=True, raised_by="lead")
+        self.ev("session.started", "p", session_id="s-p")
+        self.ev("session.model_set", "p", model="agy/gemini-4-neon", channel="cli", owner=True)   # pinned by the owner
+        self.ev("turn.started", "lead", marker=None)
+        self.ev("turn.result", "lead", text="Quota exceeded for this model group", is_error=True, turns=1)
+        self.ev("turn.stopped", "lead")
+        card = "document.querySelector('#cutcards .cutcard').innerText"
+        opts = "JSON.stringify([...document.querySelectorAll('.cut-dlg .cut-opt')].map((b) => b.textContent))"
+        pins = "JSON.stringify([...document.querySelectorAll('.cut-dlg .eng-pin')].map((r) => [r.querySelector('.eng-pin-name').textContent, [...r.querySelectorAll('.eng-opt')].map((b) => b.textContent + (b.classList.contains('on') ? '*' : ''))]))"
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/"}, {"until": "document.querySelector('#cutcards .cutcard')", "ms": 8000},
+                        {"eval": card}, {"eval": "(document.querySelector('#cutcards .cutcard .btn').click(), 1)"},
+                        {"until": "document.querySelector('.cut-dlg .eng-pin')", "ms": 8000},
+                        {"eval": opts}, {"eval": pins},
+                        {"eval": "(document.querySelector('.cut-dlg .cut-opt[data-provider=codex]').click(), 1)"}, {"sleep": 800})
+        self.assertIn("Antigravity: the limit cut your sessions", got[2]["eval"])
+        self.assertIn("Cut: lead", got[2]["eval"])
+        names = json.loads(got[5]["eval"])
+        self.assertTrue(names[0].startswith("Claude") or names[0].startswith("Codex"), names)
+        self.assertNotIn("Antigravity", " ".join(names))        # its limit is used up: not offered
+        self.assertEqual(names[-1], "Wait for the reset")
+        self.assertEqual(json.loads(got[6]["eval"]), [["p · Antigravity", ["keep", "move to the new choice*"]]])   # its limit is used up: marked "move"
+        asked = [e["data"] for e in self.spooled() if e["type"] == "cut.decided"]
+        self.assertEqual([(d["choice"], d["decisions"]) for d in asked], [("codex", {"p": "move"})])
+
     def test_the_model_window_shows_each_providers_limit_under_it(self):
         self.seed_engine_catalogs()
         now = time.time()

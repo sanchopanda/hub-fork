@@ -3409,8 +3409,9 @@ def claude_present(cmd):
 
 # steps of the tick that start work or touch the world without the owner asking: a fork copy (core/schedule.dry) skips them —
 # reminders to wake sessions, executors' queues and clean-ups in the owner's repositories, git of the folders. What the owner asks
-# for (messages, `hub task run`, a session's turn) is not here
-COPY_SKIPS = frozenset({"revive_asks", "resume_cut", "forward_folders", "check_merged", "retire_executors",
+# for (messages, `hub task run`, a session's turn) is not here; nor is resume_cut: a turn the limit cut is the owner's own turn,
+# and it continues at the window's reset on the same model unless he chose otherwise (design §8.6 rule 9)
+COPY_SKIPS = frozenset({"revive_asks", "forward_folders", "check_merged", "retire_executors",
                         "clean_worktrees", "prune_due", "compact_idle"})
 
 

@@ -57,6 +57,18 @@ class SwitchWeb(unittest.TestCase):
         self.assertEqual((ev["type"], ev["entity"], ev["data"]["answer"]), ("session.pin_answered", "p", "move"))
         self.assertEqual(self.req("POST", "/api/session/pin", {"session": "p", "answer": "x"})[0], 400)
 
+    def test_the_choice_for_a_group_of_cut_sessions(self):
+        code, _ = self.req("POST", "/api/cut", {"group": "agy:123", "choice": "codex/gpt-6.2-sol", "effort": "high",
+                                                "decisions": {"p": "keep"}})
+        self.assertEqual(code, 202)
+        (ev,) = self.spooled()
+        self.assertEqual((ev["type"], ev["entity"], ev["data"]["group"], ev["data"]["choice"], ev["data"]["decisions"]),
+                         ("cut.decided", None, "agy:123", "codex/gpt-6.2-sol", {"p": "keep"}))
+        self.assertEqual(self.req("POST", "/api/cut", {"group": "agy:123", "choice": "wait"})[0], 202)
+        for bad in ({"choice": "wait"}, {"group": "g"}, {"group": "g", "choice": ""}, {"group": "g", "choice": "wait", "decisions": {"p": "x"}}):
+            self.assertEqual(self.req("POST", "/api/cut", bad)[0], 400, bad)
+        self.spooled()
+
 
 if __name__ == "__main__":
     unittest.main()

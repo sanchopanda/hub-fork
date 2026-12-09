@@ -10,7 +10,7 @@ import os
 import re
 import traceback
 
-from core import (appcode, appwatch, askexpired, backbone, board, budget, busstate, catalog, chain, chats, codeedits, configwatch, coretext, corewrite, delegations, deputies, deputyroute, engines, executors, gitaccess, guards, hubrun, identity, journal, layout,
+from core import (cutgroup, appcode, appwatch, askexpired, backbone, board, budget, busstate, catalog, chain, chats, codeedits, configwatch, coretext, corewrite, delegations, deputies, deputyroute, engines, executors, gitaccess, guards, hubrun, identity, journal, layout,
                   langdata, i18n, lessons, liaison, forms, limitresume, limitsboard, mcpwatch, minihub, modelrule, modprompt, modrun, modstate, news, owner, parking, pathmap, profcap, questions, redact, refusals, restart, schedule, specmode, switch, system,
                   tools)
 from core.coretext import T
@@ -1206,7 +1206,8 @@ def _apply(st, ev, actions):
             # login (_account_stale); without a cut — with no token yet it would fail again in a loop of restarts
             sess["account"] = None
             sess.pop("account_gen", None)
-        if sess and not blocked and _account_cut(sess, data) and not sess.get("limit_cut"):
+        if sess and not blocked and _account_cut(sess, data) and not sess.get("limit_cut") \
+                and sess.get("turn_by") not in ("agy", "opencode"):   # (those two have their own cut below)
             # a second result of the same turn (hubd writes a result after the next one starts too) comes from the
             # previous process: the account of the cut stays the first, otherwise a session raised on the new one will
             # not continue (cleared on turn.started)
@@ -1221,6 +1222,10 @@ def _apply(st, ev, actions):
             if _moved_during_turn(st, sess, ev["ts"]):
                 # accounts gateway: the account changed already during this turn, the refusal came from the old one; continue at once
                 _continue_cut(st, ev, sess)
+        if sess and not blocked and not sess.get("limit_cut") and data.get("is_error"):
+            other = _provider_cut(st, sess, data, ev["ts"])   # agy and OpenCode: their limit cut the turn (core/cutgroup.py)
+            if other is not None:
+                sess["limit_cut"] = {"ts": ev["ts"], "account": None, **other, **_continues(st, _head(sess), cut_task)}
         if sess and not blocked and net_cut(data) and not sess.get("limit_cut") and not sess.get("net_cut"):
             # the network cut the turn (Claude Code retried for minutes and gave up; the owner on the road, sessions stood
             # until the owner wrote again): hubd fires the n: timer when the term is up and the API answers (core/netprobe.py),
@@ -1876,6 +1881,8 @@ def _apply(st, ev, actions):
         return
     if kind == "watch.promise":
         return _watch_promise(st, ev, data)
+    if kind == "cut.decided":   # the owner's choice for the sessions one limit cut (core/cutgroup.py)
+        return _cut_decided(st, ev, data, actions)
     if kind == "limits.read":   # an engine's limits read by the hub (agy usage): for showing only (core/limitsboard.py)
         provider = limitsboard.provider_of_fact(data)
         if isinstance(data.get("windows"), list):
@@ -3948,7 +3955,8 @@ def _apply_model(st, sess, model, asked, pin):
             sess.pop("effort", None)
     after = _provider_key(st, sess)
     if after != before:   # another engine, another conversation: it is handed the work when the next message reaches it
-        sess["owes_handoff"] = {"from": engines.NAMES.get(before, before), "to": engines.NAMES.get(after, after),
+        sess["owes_handoff"] = {**({"cut": True} if sess.get("limit_cut") else {}),   # the turn was cut: the account says where
+                                "from": engines.NAMES.get(before, before), "to": engines.NAMES.get(after, after),
                                "since": (sess.get("seen_by") or {}).get(after, 0)}
     _respawn(sess)
 
@@ -3959,7 +3967,11 @@ def _switch_requested(st, ev, data, name, sess):
     window (`decisions`); one with no answer waits (st["switch_pending"]) — `session.pin_answered` answers later."""
     _chooser(st, sess, data)
     model, asked = _model_checked(st, data)
-    decisions = data.get("decisions") if isinstance(data.get("decisions"), dict) else {}
+    _switch_apply(st, ev, name, sess, model, asked, data.get("decisions") if isinstance(data.get("decisions"), dict) else {})
+
+
+def _switch_apply(st, ev, name, sess, model, asked, decisions):
+    """The choice goes to `sess` (a pin: the owner chose it) and down its cascade; `decisions` answers about the pinned ones."""
     plan = switch.plan(st, name, ev["ts"])
     _apply_model(st, sess, model, asked, pin=True)
     for n in plan["moves"]:
@@ -3976,6 +3988,48 @@ def _switch_requested(st, ev, data, name, sess):
             _pending_drop(st, n)
         else:
             st.setdefault("switch_pending", {})[n] = {"root": name, "model": model, "effort": asked, "ts": ev["ts"]}
+
+
+CUT_MOVED = T("core.msg.cut_moved",
+              "The {src} limit cut off your turn; the owner moved you to {dst}, a new engine with a hand-over of the work. Look "
+              "at where you stopped and continue the work from there. Nothing to continue — answer with one line «{nothing}».",
+              nothing=NOTHING)
+
+
+def _cut_decided(st, ev, data, actions):
+    """The owner's choice for a group of sessions one limit cut (core/cutgroup.py): another provider — each session of the group
+    takes it with its cascade (rules 5 and 7) and its cut turn continues on it, with the hand-over; or "wait" — the turns
+    wait for the reset and continue on the same model. Not decided — nothing changes: the turns wait for the reset anyway."""
+    if not switch.may_choose(st, data):
+        raise Rejected(MODEL_WHO)
+    group = cutgroup.find(st, str(data.get("group") or ""), ev["ts"])
+    if not group:
+        raise Rejected(T("core.reducer.cut_none", "no group of cut sessions waits for this choice (decided already?)"))
+    names = [n for n in group["sessions"] if (st["sessions"].get(n) or {}).get("limit_cut")]
+    if data.get("choice") == "wait":
+        for n in names:
+            st["sessions"][n]["limit_cut"].update(decided=ev["ts"], wait=True)
+        return
+    model, asked = _model_checked(st, {"model": str(data.get("choice") or ""), "effort": data.get("effort")})
+    if model == "default" or engines.provider_of(model) == group["provider"]:
+        raise Rejected(T("core.reducer.cut_same", "choose another provider, or wait for the reset: {provider}'s limit cut these")
+                       .format(provider=engines.NAMES.get(group["provider"], group["provider"])))
+    decisions = data.get("decisions") if isinstance(data.get("decisions"), dict) else {}
+    src, dst = engines.NAMES.get(group["provider"], group["provider"]), engines.label(model, asked)
+    for n in names:   # each cut session is the root of its own cascade
+        sess = st["sessions"][n]
+        _switch_apply(st, ev, n, sess, model, asked, decisions)
+    for n in names:
+        sess = st["sessions"][n]
+        cut = sess.get("limit_cut")
+        if not cut:
+            continue
+        cut["decided"] = ev["ts"]
+        text = CUT_MOVED.format(src=src, dst=dst)
+        if executors.dormant(sess):
+            _wake_cut(st, ev, sess, text)
+        else:
+            _continue_cut(st, ev, sess, text)
 
 
 def _pending_drop(st, name):
@@ -6929,6 +6983,30 @@ def _run_chain(st, sess):
     an assignment or the owner's message, as a turn cut by a restart is continued (_continues)."""
     return {**({"root": sess["turn_root"]} if sess.get("turn_root") else {}),
             **_continues(st, _head(sess), sess.get("delegation"))}
+
+
+# an engine's own words for "no more of this": a quota, a rate limit, a refused payment (agy, OpenCode — Claude's and Codex's are
+# LIMIT_TEXT and their hosts' facts)
+PROVIDER_LIMIT_TEXT = re.compile(r"quota|rate.?limit|resource.?exhausted|too many requests|\b429\b|usage limit|limit reached|"
+                                 r"insufficient (credit|balance|funds)|out of credit|\b402\b", re.I)
+AGY_GROUPS = ("gemini", "3p")   # the groups of `agy usage` (core/limitsboard.py)
+
+
+def _provider_cut(st, sess, data, ts):
+    """The cut a turn of agy or OpenCode has when its provider's limit stopped it: {"provider", "resets"?} or None. By the words of
+    the failed turn, or — agy — by the limits board showing the model's group used up. The reset comes from the board when it knows
+    one (OpenCode is billed by tokens: it has none, the cut waits for the owner)."""
+    provider = sess.get("turn_by") or _provider_key(st, sess)
+    if provider not in ("agy", "opencode"):
+        return None
+    group = ""
+    if provider == "agy":
+        model = engines.parse(sess.get("model") or "").model
+        group = "gemini" if model.startswith("gemini") else "3p"
+    at = limitsboard.exhausted_reset(st, provider, ts, group)
+    if not (PROVIDER_LIMIT_TEXT.search(data.get("text") or "") or at is not None):
+        return None
+    return {"provider": provider, **({"resets": at} if at else {})}
 
 
 def _cut_resets(st, ts):

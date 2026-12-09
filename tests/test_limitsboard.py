@@ -103,7 +103,9 @@ class OnlyForShowing(unittest.TestCase):
         import glob
         import os
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        shown = {"limitsboard.py", "reducer.py", "views.py", "modclaims.py"}   # modclaims: the list of snapshot keys
+        # modclaims: the list of snapshot keys; switch.py: marks the choice the owner's window offers beforehand (keep or move, the
+        # providers with room) — he confirms it, nothing changes by the limit alone (stage 4)
+        shown = {"limitsboard.py", "reducer.py", "views.py", "modclaims.py", "switch.py"}
         readers = []
         for path in glob.glob(os.path.join(root, "core", "*.py")) + glob.glob(os.path.join(root, "hosts", "*.py")):
             with open(path, encoding="utf-8") as f:

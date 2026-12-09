@@ -129,7 +129,7 @@ def attach(state, name, action, journal_path):
     mid = action.get("message")
     if mid and items and msg.get("text") and items[-1][1] == str(msg["text"]).strip():
         items = items[:-1]
-    text = block(items, due.get("from"), due.get("to"), cut=bool(sess.get("limit_cut")))
+    text = block(items, due.get("from"), due.get("to"), cut=bool(sess.get("limit_cut") or due.get("cut")))
     data = {"from": due.get("from"), "to": due.get("to"), "turns": turns(items), "chars": len(text)}
     if not text:
         return action, data

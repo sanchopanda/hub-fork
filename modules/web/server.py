@@ -1060,6 +1060,16 @@ class Web:
                 return 413, self.t("web.srv.layout_big")
             return self.put_decided("layout.set", None, {"layout": body.get("layout"), "base": body.get("base")},
                                     seq_out=True)
+        if path == "/api/cut":   # the choice for a group of sessions one limit cut (core/cutgroup.py): another provider or "wait"
+            choice, decisions = body.get("choice"), body.get("decisions")
+            if not isinstance(choice, str) or not choice or not isinstance(body.get("group"), str):
+                return 400, self.t("web.srv.cut_bad")
+            if decisions is not None and not (isinstance(decisions, dict) and all(
+                    isinstance(k, str) and v in ("keep", "move") for k, v in decisions.items())):
+                return 400, self.t("web.srv.decisions_bad")
+            return self.put_decided("cut.decided", None, {
+                "group": body["group"], "choice": choice, **({"effort": str(body["effort"])} if body.get("effort") else {}),
+                **({"decisions": decisions} if decisions else {})})
         if path == "/api/spec":   # "Accept" / "Drop" of an executor's spec (core/specmode.py); peek — what to accept
             return self.spec_act(snap, body)
         name = body.get("session")

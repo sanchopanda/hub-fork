@@ -475,6 +475,13 @@ a.card-ref { text-decoration: underline dotted 1px; text-underline-offset: 3px; 
 /* the limits of the engines: one plate each at the top of the sidebar (static/js/limbar.js); shown, never a warning: no colour by level */
 .limbar { display: grid; gap: 3px; padding: 4px var(--space-3) 8px; font-size: var(--text-xs); line-height: 1.25; color: var(--muted-foreground); }
 .limbar[hidden] { display: none; }
+.cutcards { display: grid; gap: var(--space-2); padding: 0 var(--space-3) var(--space-2); }
+.cutcards[hidden] { display: none; }
+.cutcard { display: grid; gap: 4px; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: var(--text-xs); line-height: 1.3; }
+.cutcard-head { font-weight: 600; }
+.cutcard-line { color: var(--muted-foreground); }
+.cutcard .btn { justify-self: start; }
+.cut-options { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-block: var(--space-3); }
 .limplate { overflow-wrap: anywhere; }
 .limplate.stale { opacity: 0.7; }
 .eng-prov { display: grid; gap: 2px; justify-items: start; }

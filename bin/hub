@@ -2084,6 +2084,26 @@ def main(argv):
     elif cmd == "session" and rest[:1] == ["pin"] and len(rest) == 3 and rest[2] in ("keep", "move"):
         # the answer about a session whose model the owner chose himself and a change above it asks about
         put("session.pin_answered", rest[1], {"answer": rest[2]})
+    elif cmd == "cuts" and len(rest) == 0:
+        # the sessions a provider's limit cut, grouped by provider and window: one choice for each group (core/cutgroup.py)
+        from core import cutgroup
+        found = cutgroup.groups(current(), time.time())
+        for g in found:
+            others = ", ".join(engines.NAMES[o["provider"]] + (f" {round(o['left'] * 100)}%" if o["left"] is not None else "")
+                               + (" (" + i18n.t("cli.cuts.pay") + ")" if o["pay"] else "") for o in g["options"]) or "—"
+            print(i18n.t("cli.cuts.group", group=g["key"], provider=engines.NAMES[g["provider"]], sessions=", ".join(g["sessions"]),
+                         resets=(time.strftime("%d.%m %H:%M", time.localtime(g["resets"])) if g["resets"] else "—"), options=others))
+        if not found:
+            print(i18n.t("cli.cuts.none"))
+    elif cmd == "cuts" and rest[:1] == ["decide"] and len(rest) in (3, 5, 7):
+        # `hub cuts decide <group> wait|<provider>/<model> [--effort L] [--pinned keep|move]`
+        effort, words = value_of(rest[1:], "--effort")
+        pinned, words = value_of(words, "--pinned")
+        if len(words) != 2 or pinned not in (None, "keep", "move"):
+            sys.exit(usage(["cuts", "decide"]))
+        group, choice = words
+        put("cut.decided", None, {"group": group, "choice": choice if choice == "wait" else codex_model(choice),
+                                  **({"effort": effort} if effort else {}), **({"decisions": {"*": pinned}} if pinned else {})})
     elif cmd == "session" and rest[:1] == ["pins"] and len(rest) == 1:
         waiting = current().get("switch_pending") or {}
         for who, ask in sorted(waiting.items()):

@@ -95,6 +95,19 @@ hub session model [<name>] <opus|sonnet|fable|haiku|claude-…|codex/<id>|agy/<i
 $ hub session model maps sonnet
 $ hub session model maps agy/gemini-4-neon --effort high
 
+hub cuts
+: the sessions a provider's limit cut, grouped by provider and window: one line per group with the other providers that have room
+  Nothing is changed without your choice: the cut turns wait for the reset and continue on the same model.
+@ anyone
+$ hub cuts
+
+hub cuts decide <group> <wait|provider/model> [--effort <level>] [--pinned keep|move]
+: the choice for a group: another provider (each session of the group takes it with the executors below it and its cut turn continues on it, with a hand-over of the work), or wait for the reset
+--effort E  the level for the provider
+--pinned keep|move  for the executors below whose model the owner chose himself: keep them or move them all (without it they wait)
+@ owner
+$ hub cuts decide agy:1797146333 codex/gpt-6.2-sol --effort high
+
 hub session pins
 : the sessions that wait for an answer: a change above them asked whether to keep the model the owner chose for them
 @ anyone

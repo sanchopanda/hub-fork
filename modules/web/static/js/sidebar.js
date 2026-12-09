@@ -4,6 +4,7 @@ import { S, isRunner, resting, crewOf, crewNote, hubLabel, sessionLabel, session
 import { askRemove, confirmDlg, go } from "./dialogs.js";
 import { account, post } from "./api.js";
 import { renderLimbar } from "./limbar.js";
+import { renderCutcard } from "./cutcard.js";
 import { bare, isolate, locale, t, CLOSED } from "./i18n.js";
 import { scheduleNav } from "./schedule.js";
 import { modelTitle } from "./modelpicker.js";
@@ -884,6 +885,7 @@ function buildList() {
   awayStrip();
   queuePausedStrip();
   renderLimbar($("limbar"));   // the four engines' limits, one plate each
+  renderCutcard($("cutcards"));   // sessions a limit cut: the owner chooses another provider or waits
   tabSignal();
   starCard();   // "Star on GitHub" over ☰ and the limits, after the hub's first answer
   placeNodes($("aside-foot"), [...slotNodes("sidebar.footer"), stateCounts()]);   // plugin nodes stay in place: a field in the footer keeps focus

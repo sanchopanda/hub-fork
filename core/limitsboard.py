@@ -111,6 +111,15 @@ def note_spend(st, sess, data, ts):
     note(st, host, (st.get("provider_limits") or {}).get(host, {}).get("windows") or [], ts)   # the row's ts: it said something
 
 
+def exhausted_reset(st, provider, ts, prefix=""):
+    """When the used-up window of the provider resets (the latest one ahead of ts), or None: none is used up, or no reset is
+    known. prefix: only the windows of one group (agy: `gemini_…` or `3p_…`)."""
+    row = (st.get("provider_limits") or {}).get(provider) or {}
+    ahead = [w["resets"] for w in row.get("windows") or [] if (w.get("used") or 0) >= 0.999 and str(w.get("key") or "").startswith(prefix)
+             and isinstance(w.get("resets"), (int, float)) and w["resets"] > ts]
+    return max(ahead) if ahead else None
+
+
 def spend_of(st, provider, now):
     """{"day": {"in","out"}, "week": {…}} of a provider billed by tokens: the owner's local today and the last seven local
     days, today included; None for an engine that is not billed by tokens or has nothing counted."""

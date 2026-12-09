@@ -249,7 +249,7 @@ class TheFile(unittest.TestCase):
 
     def test_the_index_is_short_and_names_every_command(self):
         index = self.h.index()
-        self.assertLess(len(index), 11_000)   # it was 40 KB: (fork: +400 hub session model --pinned, pins, pin) sessions read it through `| head` (+100: hub export/import; +100: hub tools remove/risk; +300: hub direction unarchive widens the key column)
+        self.assertLess(len(index), 11_400)   # it was 40 KB: (fork: +800 hub session model --pinned, pins, pin, cuts, cuts decide) sessions read it through `| head` (+100: hub export/import; +100: hub tools remove/risk; +300: hub direction unarchive widens the key column)
         for e in self.h.entries:
             self.assertIn(f"  {e.key} ", index)
 
