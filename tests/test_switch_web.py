@@ -69,6 +69,33 @@ class SwitchWeb(unittest.TestCase):
             self.assertEqual(self.req("POST", "/api/cut", bad)[0], 400, bad)
         self.spooled()
 
+    def tree_with_project(self):
+        self.tree()
+        self.j.append("task.backlog", "lead", {"slug": "lead", **OWNER})
+        self.j.append("project.created", None, {"slug": "paper", "name": "Paper", **OWNER})
+        self.j.append("direction.moved", None, {"direction": "lead", "project": "paper", **OWNER})
+        self.settle()
+
+    def test_the_project_window_asks_the_plan_of_the_project(self):
+        self.tree_with_project()
+        code, body = self.req("POST", "/api/project/model_plan", {"project": "paper"})
+        self.assertEqual(code, 200)
+        plan = json.loads(body)
+        self.assertEqual(plan["moves"], ["lead", "a"])                       # the direction and its executor
+        self.assertEqual([p["name"] for p in plan["pinned"]], ["p"])         # the owner's own choice: asked
+        self.assertEqual(self.req("POST", "/api/project/model_plan", {"project": "ghost"})[0], 404)
+
+    def test_the_choice_for_a_project_is_one_fact_with_the_answers(self):
+        self.tree_with_project()
+        code, _ = self.req("POST", "/api/project/model", {"project": "paper", "model": "agy/gemini-4-neon", "effort": "low",
+                                                           "decisions": {"p": "keep"}})
+        self.assertEqual(code, 202)
+        (ev,) = self.spooled()
+        self.assertEqual((ev["type"], ev["data"]["slug"], ev["data"]["model"], ev["data"]["effort"], ev["data"]["decisions"]),
+                         ("project.switch_requested", "paper", "agy/gemini-4-neon", "low", {"p": "keep"}))
+        for bad in ({"model": "opus"}, {"project": "paper"}, {"project": "paper", "model": "opus", "decisions": {"p": "x"}}):
+            self.assertEqual(self.req("POST", "/api/project/model", bad)[0], 400, bad)
+
 
 if __name__ == "__main__":
     unittest.main()

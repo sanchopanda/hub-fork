@@ -57,6 +57,18 @@ def line(p, st):
                   archived=i18n.t("cli.project.archived") if p.get("archived") else "")
 
 
+def model_form(text):
+    """The model as the core takes it (a bare listed Codex id becomes codex/<id>: bin/hub codex_model); set by bin/hub."""
+    return MODEL_FORM(text)
+
+
+def _same(text):
+    return text
+
+
+MODEL_FORM = _same
+
+
 def main(rest, st, put, cfg=None, state_dir=None, say=print):
     """Run `hub project <rest>`; returns the exit code."""
     sub, args = (rest[0], rest[1:]) if rest else ("list", [])
@@ -70,6 +82,14 @@ def main(rest, st, put, cfg=None, state_dir=None, say=print):
             repos = [os.path.abspath(os.path.expanduser(r)) for r in many.get("--repo", [])]
             return _done(put("project.created", None, {"slug": pos[0], **({"name": one["--name"]} if "--name" in one else {}),
                                                        **({"repos": repos} if repos else {})}))
+        if sub == "model":
+            # `hub project model <slug> <provider>/<model> [--effort L] [--pinned keep|move]`: the project's default and the cascade
+            pos, one, _ = _opts(args, values=("--effort", "--pinned"))
+            if len(pos) != 2 or one.get("--pinned") not in (None, "keep", "move"):
+                raise Bad(i18n.t("cli.project.usage_model"))
+            return _done(put("project.switch_requested", None, {
+                "slug": pos[0], "model": model_form(pos[1]), **({"effort": one["--effort"]} if "--effort" in one else {}),
+                **({"decisions": {"*": one["--pinned"]}} if "--pinned" in one else {})}))
         if sub == "rename" and len(args) >= 2:
             return _done(put("project.renamed", None, {"slug": args[0], "name": " ".join(args[1:])}))
         if sub in ("archive", "unarchive") and len(args) == 1:

@@ -3202,6 +3202,7 @@ def main(argv):
             cfg = catalog.load_config(STATE)
         except ValueError:
             cfg = {}
+        projectcli.MODEL_FORM = codex_model   # the same reading of a typed model as `hub session model`
         sys.exit(projectcli.main(rest if cmd == "project" else ["list", *rest], current(), put_ok, cfg=cfg, state_dir=STATE))
     elif cmd == "schedule":
         schedule_cmd(rest)

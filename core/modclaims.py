@@ -28,7 +28,7 @@ CORE_PATHS = frozenset("/api/" + p for p in (
     "interrupt", "keyboards", "layout", "marketplaces", "marketplaces/icon", "mcp/callback", "mcp/dismiss", "mcp/link", "mcp/login", "mod", "module-model", "modules", "modules/toggle", "modules/enable", "modules/model", "modules/reset", "modules/forget", "owner/back", "page-key", "signin", "signout", "paths", "permission", "plugins/fix",
     "plugins/icon", "plugins/install", "plugins/remove", "plugins/review", "plugins/toggle", "plugins/update",
     "profile", "push/register", "question/dismiss", "queue/cancel", "react", "restart", "schedule", "secrets", "secrets/fill", "seen", "send",
-    "send/receipt", "session/close", "session/compact", "session/effort", "session/fire", "session/icon", "session/kit", "session/model", "session/model_plan", "session/pin",
+    "send/receipt", "session/close", "session/compact", "session/effort", "session/fire", "session/icon", "session/kit", "session/model", "session/model_plan", "session/pin", "project", "project/model", "project/model_plan",
     "session/parallel", "session/reload", "session/remove", "session/resume", "session/solo", "session/spec", "session/stop", "session/train", "settings/set", "spec",
     "setup", "setup/bundle", "setup/cancel", "setup/host", "setup/input", "setup/run",
     "settings/title", "snapshot", "stats", "stream", "subagent", "themes", "themes/art", "themes/file", "timeline",
@@ -40,7 +40,7 @@ CORE_PREFIXES = ("/api/flow", "/api/plugins/updates", "/api/plugins/search", "/a
 # only if the test's state has that data (tests/test_modapi_claims.CoreList): a new one goes there too.
 CORE_KEYS = frozenset((
     "seq", "sessions", "catalog", "delegations", "owner", "messages", "schedule", "browsers", "queue", "parallel",
-    "budget", "queue_paused", "mcp_waits", "mcp_logins", "reactions", "layout", "limits", "provider_limits", "switch_pending", "cuts", "account", "updates", "update_check", "min_claude",
+    "budget", "queue_paused", "mcp_waits", "mcp_logins", "reactions", "layout", "limits", "provider_limits", "switch_pending", "cuts", "projects", "direction_project", "account", "updates", "update_check", "min_claude",
     "update_testing", "private_modules", "search_fields", "timelines", "epoch", "timeline_rev", "feeds", "mods", "mod_versions", "core_written", "clock", "voice", "jira",
     "files_port", "hub_title", "hub_name", "directions", "direction_tasks", "version", "features", "upload", "context_limit",
     "extensions", "plugins", "plugin_api", "accounts", "codex", "settings", "commands", "code", "_gone", "_delta", "_n", "alerts",

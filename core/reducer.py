@@ -3906,16 +3906,19 @@ def _setter(st, sess, data, name, refusal, itself=False):
         raise Rejected(refusal)
 
 
-PROJECT_EVENTS = ("project.created", "project.renamed", "project.archived", "project.unarchived", "direction.moved")
+PROJECT_EVENTS = ("project.created", "project.renamed", "project.archived", "project.unarchived", "direction.moved",
+                  "project.switch_requested")
 
 
 def _project_event(st, ev, kind, data):
     """The owner's or the hub's change of the projects (fork stage 5, design §8.5): a project made, renamed, archived, a direction
     moved into one or out of it. Nothing else writes them; a journal without these facts has no st["projects"] at all."""
+    slug = str(data.get("slug") or data.get("project") or "")
+    if kind == "project.switch_requested":   # a model choice: the owner's word, as for a session (core/switch.may_choose)
+        return _project_switch(st, ev, data, slug)
     if guards.from_owner_or_hub(st, data):
         raise Rejected(T("core.reducer.project_who", "projects are changed by the owner or the hub"))
     table = st.get("projects") or {}
-    slug = str(data.get("slug") or data.get("project") or "")
     if kind == "direction.moved":
         direction = str(data.get("direction") or "")
         known = {s.get("backlog") for s in st["sessions"].values() if s.get("state") != "removed"} | set(st.get("direction_project") or {})
@@ -3932,6 +3935,9 @@ def _project_event(st, ev, kind, data):
         if proj.get("archived"):
             raise Rejected(T("core.reducer.project_archived", "project {slug} is in the archive: take it out first").format(slug=slug))
         st.setdefault("direction_project", {})[direction] = slug
+        lead = next((s for s in st["sessions"].values() if s.get("backlog") == direction and s.get("state") not in switch.FINISHED), None)
+        if lead and proj.get("model") and not lead.get("model"):   # a direction with no model of its own takes its project's
+            _apply_model(st, lead, proj["model"], proj.get("effort") or "", pin=False)
         return
     why = projects.slug_problem(slug)
     if kind == "project.created":
@@ -3953,6 +3959,38 @@ def _project_event(st, ev, kind, data):
         proj["name"] = name
     else:
         proj["archived"] = kind == "project.archived"
+
+
+def _project_switch(st, ev, data, slug):
+    """The owner's choice of a project's model (design §8.4, §8.6): it is the project's default for the directions that have no model
+    of their own, and every active direction takes it with the executors below it (core/switch.plan_project); a direction or an
+    executor the owner chose a model for himself is asked (`decisions`, or it waits: st["switch_pending"])."""
+    if not switch.may_choose(st, data):
+        raise Rejected(MODEL_WHO)
+    proj = (st.get("projects") or {}).get(slug)
+    if not proj:
+        raise Rejected(T("core.reducer.project_unknown", "no project {slug}: hub project list").format(slug=slug))
+    model, asked = _model_checked(st, data)
+    decisions = data.get("decisions") if isinstance(data.get("decisions"), dict) else {}
+    plan = switch.plan_project(st, slug, ev["ts"])
+    if model == "default":
+        proj["model"] = proj["effort"] = None
+    else:
+        proj["model"], level = engines.normalize(model, asked)
+        proj["effort"] = level or None
+    for n in plan["moves"]:
+        _apply_model(st, st["sessions"][n], model, asked, pin=False)
+        _pending_drop(st, n)
+    for row in plan["pinned"]:
+        n = row["name"]
+        answer = decisions.get(n) or decisions.get("*")
+        if answer == "move":
+            _apply_model(st, st["sessions"][n], model, asked, pin=False)
+            _pending_drop(st, n)
+        elif answer == "keep":
+            _pending_drop(st, n)
+        else:
+            st.setdefault("switch_pending", {})[n] = {"root": slug, "model": model, "effort": asked, "ts": ev["ts"]}
 
 
 def _model_checked(st, data):

@@ -629,6 +629,14 @@ hub project show <slug>
 @ anyone
 $ hub project show project-d
 
+hub project model <slug> <opus|sonnet|fable|haiku|claude-…|codex/<id>|agy/<id>|opencode/<provider>/<id>|default> [--effort <level>] [--pinned keep|move]
+: the project's model: the default for its directions that have no model of their own, and a change for every active direction of the project and the executors below them
+  The same rules as `hub session model`: the owner's word, a running turn is not interrupted, finished ones keep theirs; ones the owner chose a model for himself wait for the answer (hub session pins, hub session pin) or take --pinned keep|move for all.
+--effort E  the level for the provider
+--pinned keep|move  for the directions and executors whose model the owner chose himself: keep them or move them all
+@ owner, hub, self — a session only in a turn the owner's own message began
+$ hub project model project-d codex/gpt-6.2-sol --effort high
+
 hub project rename <slug> <name>
 : change the name shown on the page
 @ owner, hub

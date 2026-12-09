@@ -715,7 +715,7 @@ class Reader:
                           **({"links": dict(st["badge_links"])} if st.get("badge_links") else {})},
             # session list layout (docs/spec-session-groups.md): None — untouched, {rev} — "Reset" after edits
             "layout": st.get("layout"),
-            "limits": st.get("limits") or {}, "provider_limits": limitsboard.view(st, clock, age=False), "switch_pending": st.get("switch_pending") or {}, "cuts": cutgroup.groups(st, clock), "account": st.get("account") or {}, "updates": [{k: v for k, v in u.items() if k != "notes"} for u in list(st.get("updates") or [])[-20:]], "update_check": st.get("update_check"), "min_claude": _min_claude(),
+            "limits": st.get("limits") or {}, "provider_limits": limitsboard.view(st, clock, age=False), "switch_pending": st.get("switch_pending") or {}, "cuts": cutgroup.groups(st, clock), "projects": st.get("projects") or {}, "direction_project": st.get("direction_project") or {}, "account": st.get("account") or {}, "updates": [{k: v for k, v in u.items() if k != "notes"} for u in list(st.get("updates") or [])[-20:]], "update_check": st.get("update_check"), "min_claude": _min_claude(),
             "update_testing": st.get("update_testing"),
             "private_modules": st.get("private_modules"),   # private modules: installed or why not ("About the hub")
             "search_fields": SEARCH_FIELDS,   # timeline search: where to look for text (the page has its own, the same list)

@@ -62,6 +62,33 @@ def preset(st, provider, now):
     return "move" if exhausted(st, provider, now) else "keep"
 
 
+def _classify(st, name, now, out):
+    sess = (st.get("sessions") or {}).get(name) or {}
+    if name in out["seen"]:
+        return
+    out["seen"].add(name)
+    if not active(sess):
+        out["finished"].append(name)
+    elif sess.get("model_pin"):
+        provider = engines.provider_of(sess.get("model") or "") or engines.DEFAULT_PROVIDER
+        out["pinned"].append({"name": name, "provider": provider, "left": left(st, provider, now),
+                              "preset": preset(st, provider, now)})
+    else:
+        out["moves"].append(name)
+
+
+def plan_project(st, slug, now=0):
+    """What a change of the project's model does: the same lists as `plan`, the roots being the project's directions (themselves
+    asked when the owner chose their model, followers otherwise) and everything below them."""
+    from core import projects
+    out = {"moves": [], "pinned": [], "finished": [], "seen": set()}
+    for root in projects.directions(st, slug):
+        _classify(st, root, now, out)
+        for name in descendants(st, root):
+            _classify(st, name, now, out)
+    return {k: out[k] for k in ("moves", "pinned", "finished")}
+
+
 def plan(st, root, now=0):
     """What a change at `root` does. {"moves": the active descendants that follow on their own; "pinned": [{"name",
     "provider", "left", "preset"}] the active ones with a choice of the owner's — he is asked; "finished": the ones that

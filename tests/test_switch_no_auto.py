@@ -16,8 +16,9 @@ WRITE = re.compile(r'\[\s*"(model|effort)"\s*\]\s*(,[^=\n]*)?=(?!=)|\.pop\(\s*"(
 ALLOWED = {
     # session.effort_set pop + set, `_apply_model` (the one place a model or a level is put into a session, behind _chooser
     # in model_set, switch_requested and pin_answered: the owner's word); the executor's birth takes what the owner named (`sess.update(named)`, refused unless his word named
-    # it: delegations.pinned with the state); the two `action[...] = sess[...]` copy the session's choice into its launch
-    "core/reducer.py": 10,
+    # it: delegations.pinned with the state); `_project_switch`: the project's own default model and level (4 places), behind
+    # switch.may_choose, and the sessions it moves go through `_apply_model`; the two `action[...] = sess[...]` copy the session's choice into its launch
+    "core/reducer.py": 14,
     "core/modsrc.py": 1,         # the module list in the settings, not a model
     "core/refusals.py": 1,       # a record of what Claude Code switched to after a refusal: nothing is written to the session
     "hosts/codex_cmds.py": 2,    # the Codex host's own thread parameters: what the session's choice became on the engine
@@ -49,6 +50,12 @@ class NoAuto(unittest.TestCase):
         for kind in ("session.effort_set", "session.model_set"):
             body = text.split(f'if kind == "{kind}":', 1)[1].split("\n    if kind ==", 1)[0]
             self.assertIn("_chooser(st, sess, data)", body[:900], kind)
+
+    def test_the_project_choice_is_behind_the_owners_word_too(self):
+        with open(os.path.join(ROOT, "core", "reducer.py"), encoding="utf-8") as f:
+            text = f.read()
+        body = text.split("def _project_switch(", 1)[1].split("\ndef ", 1)[0]
+        self.assertIn("switch.may_choose(st, data)", body[:600])
 
     def test_no_economy_or_pair_reaches_the_executors_through_the_command(self):
         with open(os.path.join(ROOT, "bin", "hub"), encoding="utf-8") as f:

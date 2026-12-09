@@ -1060,6 +1060,23 @@ class Web:
                 return 413, self.t("web.srv.layout_big")
             return self.put_decided("layout.set", None, {"layout": body.get("layout"), "base": body.get("base")},
                                     seq_out=True)
+        if path == "/api/project/model_plan":   # the model window of a project: who follows, who is asked (read only, from the snapshot)
+            from core import switch
+            slug = str(body.get("project") or "")
+            if slug not in (snap.get("projects") or {}):
+                return 404, self.t("web.srv.no_project", slug=slug)
+            seen = {"sessions": {r["name"]: r for r in snap.get("sessions") or []},
+                    "provider_limits": snap.get("provider_limits") or {},
+                    "direction_project": snap.get("direction_project") or {}}
+            return 200, switch.plan_project(seen, slug, time.time())
+        if path == "/api/project/model":   # the choice for a project: its default and the cascade (core/reducer._project_switch)
+            decisions = body.get("decisions")
+            if not isinstance(body.get("project"), str) or not body.get("model") or (decisions is not None and not (
+                    isinstance(decisions, dict) and all(isinstance(k, str) and v in ("keep", "move") for k, v in decisions.items()))):
+                return 400, self.t("web.srv.decisions_bad")
+            return self.put_decided("project.switch_requested", None, {
+                "slug": body["project"], "model": str(body["model"]), **({"effort": str(body["effort"])} if body.get("effort") else {}),
+                **({"decisions": decisions} if decisions else {})})
         if path == "/api/cut":   # the choice for a group of sessions one limit cut (core/cutgroup.py): another provider or "wait"
             choice, decisions = body.get("choice"), body.get("decisions")
             if not isinstance(choice, str) or not choice or not isinstance(body.get("group"), str):

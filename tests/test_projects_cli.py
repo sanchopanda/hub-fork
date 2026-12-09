@@ -68,6 +68,16 @@ class Cli(unittest.TestCase):
             self.assertNotEqual(r.returncode, 0, bad)
             self.assertEqual(evs, [], bad)
 
+    def test_model_sends_the_cascade_fact(self):
+        ev = self.fact("project", "model", "paper", "agy/gemini-4-neon", "--effort", "low", "--pinned", "keep")
+        self.assertEqual((ev["type"], ev["data"]["slug"], ev["data"]["model"], ev["data"]["effort"], ev["data"]["decisions"]),
+                         ("project.switch_requested", "paper", "agy/gemini-4-neon", "low", {"*": "keep"}))
+        r, evs = self.hub("project", "model", "paper")
+        self.assertNotEqual(r.returncode, 0)
+        r, evs = self.hub("project", "model", "paper", "opus", "--pinned", "maybe")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(evs, [])
+
     def test_the_slug_move_is_not_a_direction_name(self):
         from modules.directions import direction
         self.assertIn("move", direction.RESERVED)
