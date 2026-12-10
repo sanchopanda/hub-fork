@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 
 import platforms
-from hosts.opencode import OpencodeHost, Server, problem, split_model
+from hosts.opencode import OpencodeHost, Server, Session, problem, split_model
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FAKE = [sys.executable, os.path.join(HERE, "fake_opencode.py")]
@@ -97,6 +97,72 @@ class Opencode(unittest.TestCase):
         self.spawn(h, name="b")
         self.assertEqual(h.server.popen.pid, first)
         self.assertEqual(sorted(h.sessions()), ["a", "b"])
+
+    def permission_host(self):
+        h = self.host()
+        h.server = mock.Mock()
+        h.server.call.return_value = (200, True)
+        for name in ("a", "b"):
+            proc = Session(name, f"hub-{name}", os.path.join(self.cwd, name), None, "")
+            proc.oc, proc.open, proc.began = f"ses_{name}", True, h.clock()
+            h.procs[name] = proc
+        return h
+
+    def permission(self, h, session="ses_b", request="per_1"):
+        h._route({"type": "permission.asked", "properties": {
+            "id": request, "sessionID": session, "permission": "external_directory",
+            "patterns": ["/outside/*"], "always": ["/outside/*"], "metadata": {}}})
+        return h.poll()
+
+    def test_permission_request_is_rejected_in_its_own_session_and_turn_ends(self):
+        h = self.permission_host()
+        self.permission(h, session="ses_unknown")
+        self.permission(h, session=None)
+        h.server.call.assert_not_called()
+        self.permission(h)
+        h.server.call.assert_called_once_with("POST", "/permission/per_1/reply", {"reply": "reject"},
+                                             directory=h.procs["b"].cwd)
+        self.permission(h)  # duplicate event must not send a second reply
+        h.server.call.assert_called_once()
+        h._route({"type": "session.idle", "properties": {"sessionID": "ses_b"}})
+        got = h.poll()
+        self.assertEqual([(t, n) for t, n, _ in got], [("turn.stopped", "b"), ("turn.result", "b")])
+        self.assertTrue(got[-1][2]["is_error"])
+        self.assertIn("permission", got[-1][2]["text"])
+        self.assertTrue(h.procs["a"].open)
+        self.assertFalse(h.procs["b"].open)
+
+    def test_failed_permission_reply_aborts_only_its_own_session(self):
+        h = self.permission_host()
+        h.server.call.side_effect = [(404, None), (200, True)]
+        self.permission(h)
+        self.assertEqual(h.server.call.call_args_list[-1],
+                         mock.call("POST", "/session/ses_b/abort", directory=h.procs["b"].cwd))
+        h._route({"type": "session.idle", "properties": {"sessionID": "ses_b"}})
+        self.assertTrue(h.poll()[-1][2]["is_error"])
+        self.assertTrue(h.procs["a"].open)
+
+    def test_permission_from_replaced_session_is_not_sent_to_new_session(self):
+        h = self.permission_host()
+        h._route({"type": "permission.asked", "properties": {
+            "sessionID": "ses_b", "id": "per_old", "permission": "external_directory"}})
+        replacement = Session("b", "hub-new", self.cwd, None, "")
+        replacement.oc, replacement.open = "ses_new", True
+        h.procs["b"] = replacement
+        self.assertEqual(h.poll(), [])
+        h.server.call.assert_not_called()
+
+    def test_permission_transport_failure_disconnects_only_affected_session(self):
+        h = self.permission_host()
+        h.procs["b"].backlog.append("next")
+        h.server.call.side_effect = OSError("unavailable")
+        got = self.permission(h)
+        self.assertEqual([(t, n) for t, n, _ in got], [("turn.stopped", "b"), ("turn.result", "b")])
+        self.assertTrue(got[-1][2]["is_error"])
+        self.assertFalse(h.alive("b"))
+        self.assertTrue(h.alive("a"))
+        self.assertEqual(h.server.call.call_count, 2)
+        self.assertEqual(h.procs["b"].backlog, ["next"])
 
     def test_the_server_stops_after_idle_and_comes_back(self):
         h = self.host(idle=0.2)

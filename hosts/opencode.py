@@ -148,6 +148,7 @@ class Session:
         self.roles, self.said, self.tools = {}, set(), {}   # message id -> role; text part ids said; tool part id -> call id
         self.texts, self.tokens, self.began = [], [0, 0], 0.0
         self.error = None              # the turn's error line, when the engine reported one
+        self.denied_permissions = set()  # requests already rejected, including duplicate server events
         self.last_user = None
         self.input_mods = []           # the modules that changed this session's input text (StreamHost.mod_input)
 
@@ -206,8 +207,8 @@ class OpencodeHost(StreamHost):
             return
         with self.lock:
             for name, proc in self.procs.items():
-                if proc.oc == oc:
-                    self.inbox.put((name, {"type": EVENT, "ev": payload}, self.clock()))
+                if proc.oc == oc and not proc.leaving:
+                    self.inbox.put((name, {"type": EVENT, "ev": payload, "proc": proc}, self.clock()))
                     return
 
     def maintain(self):
@@ -300,11 +301,13 @@ class OpencodeHost(StreamHost):
                                             "plugins": [], "builtins": [], "backbone": []})]
         if kind == DOWN:
             return self._end(name, proc, "the server stopped in the middle of a turn") if proc.open else []
-        if kind != EVENT:
+        if kind != EVENT or msg.get("proc") is not proc or proc.leaving:
             return []
         ev = msg["ev"]
         props = ev.get("properties") if isinstance(ev.get("properties"), dict) else {}
         what = ev.get("type")
+        if what == "permission.asked":
+            return self._deny_permission(name, proc, props)
         if what == "message.updated":
             info = props.get("info") or {}
             proc.roles[info.get("id")] = info.get("role")
@@ -324,6 +327,35 @@ class OpencodeHost(StreamHost):
         if what == "session.idle" and proc.open:
             return self._end(name, proc, None)
         return []
+
+    def _deny_permission(self, name, proc, props):
+        """The host has no approval UI for OpenCode yet: refuse, never grant a permission implicitly."""
+        request = props.get("id")
+        if props.get("sessionID") != proc.oc or not proc.open:
+            return []
+        if isinstance(request, str) and request in proc.denied_permissions:
+            return []
+        proc.error = "permission requested but denied: approval is not supported by the hub's OpenCode host"
+        if isinstance(request, str) and request:
+            proc.denied_permissions.add(request)
+            try:
+                status, _ = self.server.call("POST", f"/permission/{urllib.request.quote(request, safe='')}/reply",
+                                             {"reply": "reject"}, directory=proc.cwd)
+                if 200 <= status < 300:
+                    return []  # OpenCode ends the step; the usual idle event ends the turn
+            except (OSError, ValueError):
+                pass
+        # No reply accepted: abort this session only, never stop the shared server.
+        proc.error = "permission reply failed; OpenCode turn aborted"
+        try:
+            status, _ = self.server.call("POST", f"/session/{proc.oc}/abort", directory=proc.cwd)
+            if 200 <= status < 300:
+                return []
+        except (OSError, ValueError):
+            pass
+        # The engine could not confirm an abort. Retire this host row rather than send another prompt to it.
+        proc.leaving = proc.reported = True
+        return self._end(name, proc, "permission reply and abort failed; the session was disconnected")
 
     def _part(self, name, proc, part):
         kind, pid = part.get("type"), part.get("id")
@@ -390,7 +422,7 @@ class OpencodeHost(StreamHost):
 
     def _flush(self, proc):
         """One turn at a time: what came during a turn waits for its end (a turn per message, as the core counts them)."""
-        while proc.backlog and not proc.open and self.server is not None and self.server.alive():
+        while proc.backlog and not proc.open and not proc.leaving and self.server is not None and self.server.alive():
             text = proc.backlog.pop(0)
             body = {"parts": [{"type": "text", "text": text}], "system": proc.system,
                     **({"model": proc.model} if proc.model else {})}
