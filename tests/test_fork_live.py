@@ -146,3 +146,35 @@ class Real(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+HOOKS = {
+    "orca-status": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "/bin/sh -c 'orca'", "timeout": 10}]}]},
+    "hooks": {"PreToolUse": [{"matcher": "*", "hooks": [
+        {"type": "command", "command": "/usr/bin/python3 /h/.hub-personal/ext/antigravity/agy_guard.py", "timeout": 10}]}]},
+}
+
+
+class AgyHooks(unittest.TestCase):
+    """agy runs the hooks of ~/.gemini/config/hooks.json for every session of the machine. The guard of the old Antigravity
+    extension is one of them: it knows only the extension's own conversations, so under the fork it denied every tool call of a
+    hub session ("the conversation of the hub session is not recognised yet")."""
+
+    def test_the_guard_of_the_extension_that_is_not_carried_goes_and_the_others_stay(self):
+        new, gone = fork_live.drop_agy_guard(HOOKS)
+        self.assertEqual(new, {"orca-status": HOOKS["orca-status"]})
+        self.assertEqual(len(gone), 1)
+        self.assertIn("agy_guard.py", gone[0])
+        self.assertIn("hooks", HOOKS)                                             # the argument is not changed
+
+    def test_a_group_with_other_hooks_keeps_them(self):
+        mixed = {"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [
+            {"type": "command", "command": "python3 /x/agy_guard.py"}, {"type": "command", "command": "mine"}]}]}}
+        new, gone = fork_live.drop_agy_guard(mixed)
+        self.assertEqual(new["hooks"]["PreToolUse"][0]["hooks"], [{"type": "command", "command": "mine"}])
+        self.assertEqual(len(gone), 1)
+
+    def test_nothing_to_drop_changes_nothing(self):
+        new, gone = fork_live.drop_agy_guard({"orca-status": HOOKS["orca-status"]})
+        self.assertEqual((new, gone), ({"orca-status": HOOKS["orca-status"]}, []))
+        self.assertEqual(fork_live.drop_agy_guard({}), ({}, []))

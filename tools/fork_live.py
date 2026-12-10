@@ -4,6 +4,7 @@
     python3 tools/fork_live.py config  <config>                   hub.json without the extensions the fork does not carry
     python3 tools/fork_live.py plist   <state> <config> --code <folder> --python <program> [--out <file>]
     python3 tools/fork_live.py wrappers <state> <config> --code <folder> --python <program>
+    python3 tools/fork_live.py agyhooks [<hooks.json>]            take the old Antigravity extension's guard out of agy's hooks
 
 A fork *copy* (tools/fork_up.sh) is the other way round: a sandbox, `HUB_ISOLATED`, a copy mark in the state that makes the
 schedule run dry (core/schedule.dry) and the core start no work of its own (daemon.COPY_SKIPS). None of it belongs to a real
@@ -63,6 +64,37 @@ def extension_jobs(state):
         if any(f"/ext/{name}/" in command or f"/hub-ext/{name}/" in command for name in EXTENSIONS):
             out.append((job.get("id"), command))
     return sorted(out)
+
+
+GUARD = "agy_guard.py"   # the PreToolUse guard of the old Antigravity extension (ext/antigravity)
+
+
+def drop_agy_guard(hooks):
+    """agy's hooks (~/.gemini/config/hooks.json) without the guard of the old Antigravity extension -> (new hooks, [commands taken
+    out]). agy runs the hooks of that file for every session of the machine; the guard knows only the conversations of the
+    extension's own bridge, so beside the fork's host it denied every tool call of a hub session. The other hooks stay. Pure."""
+    gone, new = [], {}
+    for name, events in (hooks or {}).items():
+        kept_events = {}
+        for event, groups in (events if isinstance(events, dict) else {}).items():
+            kept_groups = []
+            for group in groups if isinstance(groups, list) else []:
+                inner = group.get("hooks") if isinstance(group, dict) and isinstance(group.get("hooks"), list) else None
+                if inner is None:   # a hook written without a group (Orca's PreInvocation): one command
+                    if GUARD in str((group or {}).get("command") if isinstance(group, dict) else ""):
+                        gone.append(group["command"])
+                        continue
+                    kept_groups.append(group)
+                    continue
+                keep = [h for h in inner if GUARD not in str(h.get("command") if isinstance(h, dict) else "")]
+                gone += [h["command"] for h in inner if h not in keep]
+                if keep:
+                    kept_groups.append({**group, "hooks": keep})
+            if kept_groups:
+                kept_events[event] = kept_groups
+        if kept_events:
+            new[name] = kept_events
+    return new, gone
 
 
 def check(state, state_dir):
@@ -169,6 +201,15 @@ def _arg(argv, flag, default=None):
 
 
 def main(argv):
+    if argv and argv[0] == "agyhooks":
+        path = argv[1] if len(argv) > 1 else os.path.join(os.path.expanduser("~"), ".gemini", "config", "hooks.json")
+        with open(path, encoding="utf-8") as f:
+            hooks = json.load(f)
+        new, gone = drop_agy_guard(hooks)
+        if gone:
+            write_config(path, new)
+        print(f"{path}: " + (f"taken out {len(gone)} hook(s) of the old extension's guard" if gone else "nothing to take out"))
+        return 0
     if len(argv) < 2 or argv[0] not in ("plan", "config", "plist", "wrappers"):
         print(__doc__)
         return 2
