@@ -1295,8 +1295,13 @@ class Web:
             if decisions is not None and not (isinstance(decisions, dict) and all(
                     isinstance(k, str) and v in ("keep", "move") for k, v in decisions.items())):
                 return 400, self.t("web.srv.decisions_bad")
+            model = str(body.get("model") or "")
+            from core import modelrule
+            why = modelrule.incomplete_provider(model, self.state_dir, tr=self.t)
+            if why:
+                return 400, why
             return self.put_decided("session.switch_requested", name, {
-                "model": str(body.get("model") or ""), **({"effort": str(body["effort"])} if body.get("effort") else {}),
+                "model": model, **({"effort": str(body["effort"])} if body.get("effort") else {}),
                 **({"decisions": decisions} if decisions else {})})
         if path == "/api/session/model_plan":   # the model window's line "who follows": read only, from the snapshot
             from core import switch

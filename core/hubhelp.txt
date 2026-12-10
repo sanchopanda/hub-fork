@@ -86,7 +86,7 @@ hub session model [<name>] <opus|sonnet|fable|haiku|claude-…|codex/<id>|agy/<i
 : the session's model: provider/model and the level; default — from settings again
   An idle one is restarted with its conversation; a running turn is not interrupted — the new model works from the next one. Without a name — for yourself.
   The choice goes down to the executors the session raised, all levels, the active ones (not the finished). One the owner chose a model for himself keeps it or moves by --pinned keep|move (all of them); with neither it waits for the answer: hub session pins, hub session pin.
-  The provider is claude (no prefix), codex, agy or opencode. A provider alone (agy) is its default model.
+  The provider is claude (no prefix), codex, agy or opencode. Name a specific model (a bare provider name like agy is refused); default returns to the hub's default.
   A hub on Codex: codex/<id> of its model list (the page's model menu); a bare listed id becomes codex/<id>.
   The level must be one of the provider's: claude low…max, codex up to ultra, agy low, medium, high.
 --effort E  the level for the provider (claude low…max, codex up to ultra, agy low, medium, high)

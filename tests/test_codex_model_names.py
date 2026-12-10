@@ -243,11 +243,90 @@ class CoreRefusals(unittest.TestCase):
         self.assertEqual(delegations.pinned({"model": "codex/gpt-9-astra"}, codex=True), {"model": "codex/gpt-9-astra"})
 
 
+class ProviderModelRequired(Base):
+    """A bare provider name (agy, opencode, codex, claude) or trailing slash is refused in CLI model commands: never
+    write a broken `agy/` or `opencode/` string with an empty model name into session or project state."""
+
+    def seed_cache(self, provider, models):
+        cache = os.path.join(self.state, "cache")
+        os.makedirs(cache, exist_ok=True)
+        with open(os.path.join(cache, f"engine-models-{provider}.json"), "w", encoding="utf-8") as f:
+            json.dump({"ts": time.time(), "models": models}, f)
+
+    def refused_bare(self, *args, expect=None):
+        r = self.hub(*args)
+        out = r.stdout + r.stderr
+        self.assertNotEqual(r.returncode, 0, (args, out))
+        self.assertNotIn("Traceback", out, (args, out))
+        self.assertEqual(self.spooled(), [], (args, out))
+        if expect:
+            self.assertIn(expect, out, (args, out))
+        return out
+
+    def test_session_model_refuses_bare_providers_on_claude_and_codex_hubs(self):
+        self.listed()
+        self.seed_cache("agy", [{"id": "gemini-4-neon", "label": "Gemini 4 Neon", "efforts": ["low", "medium", "high"]}])
+        self.seed_cache("opencode", [{"id": "deepseek/deepseek-v4-pro", "label": "deepseek/deepseek-v4-pro", "efforts": []}])
+        cases = (
+            ("agy", "agy/gemini-4-neon"),
+            ("agy/", "agy/gemini-4-neon"),
+            ("claude-agy", "agy/gemini-4-neon"),
+            ("opencode", "opencode/deepseek/deepseek-v4-pro"),
+            ("opencode/", "opencode/deepseek/deepseek-v4-pro"),
+            ("opencode/deepseek", "opencode/deepseek/deepseek-v4-pro"),
+            ("opencode/deepseek/", "opencode/deepseek/deepseek-v4-pro"),
+            ("opencode//m", "opencode/deepseek/deepseek-v4-pro"),
+            ("codex", "codex/gpt-9-sol"),
+            ("codex/", "codex/gpt-9-sol"),
+            ("claude", "opus"),
+            ("claude/", "opus"),
+        )
+        for cfg in ({}, {"host": "codex"}):
+            self.config(cfg)
+            for bad, expect in cases:
+                self.refused_bare("session", "model", "maps", bad, expect=expect)
+
+    def test_bare_provider_without_cache_still_names_the_form(self):
+        self.config({})
+        self.refused_bare("session", "model", "maps", "agy", expect="agy/<id>")
+        self.refused_bare("session", "model", "maps", "opencode", expect="opencode/<provider>/<id>")
+        self.refused_bare("session", "model", "maps", "codex", expect="codex/<id>")
+
+    def test_project_model_cuts_and_task_run_refuse_bare_providers(self):
+        self.config({})
+        for bad, expect in (("agy", "agy/<id>"), ("agy/", "agy/<id>"), ("opencode", "opencode/<provider>/<id>"),
+                            ("opencode/deepseek", "opencode/<provider>/<id>"), ("codex", "codex/<id>"),
+                            ("codex/", "codex/<id>"), ("claude", "opus")):
+            self.refused_bare("project", "model", "paper", bad, expect=expect)
+        for bad in ("agy", "agy/", "opencode", "codex"):
+            self.refused_bare("cuts", "decide", "agy:123", bad)
+            self.refused_bare("task", "run", "w", "do work", "--model", bad)
+
+    def test_concrete_models_and_default_still_pass(self):
+        self.config({})
+        for typed in ("default", "sonnet", "agy/gemini-4-neon", "opencode/deepseek/deepseek-v4-pro",
+                      "opencode/lmstudio/qwen/qwen3-coder-30b"):
+            r = self.hub("session", "model", "maps", typed)
+            self.assertEqual(r.returncode, 0, (typed, r.stdout + r.stderr))
+            self.assertEqual(self.spooled()[0]["data"]["model"], typed, typed)
+        for typed in ("default", "agy/gemini-4-neon", "opencode/deepseek/deepseek-v4-pro"):
+            r = self.hub("project", "model", "paper", typed)
+            self.assertEqual(r.returncode, 0, (typed, r.stdout + r.stderr))
+            self.assertEqual(self.spooled()[0]["data"]["model"], typed, typed)
+
+    def test_help_does_not_promise_a_provider_alone_is_its_default_model(self):
+        r = self.hub("session", "model", "--help")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("A provider alone", r.stdout)
+
+
 class Texts(unittest.TestCase):
     def test_every_new_key_is_in_english_and_russian(self):
-        for key in ("cli.model.codex_unknown", "core.reducer.model_bad_codex", "core.delegations.bad_model_codex"):
+        for key in ("cli.model.codex_unknown", "cli.model.provider_needs_model", "cli.model.provider_needs_model_form",
+                    "core.reducer.model_bad_codex", "core.delegations.bad_model_codex"):
             for lang in ("en", "ru"):
-                self.assertNotEqual(i18n.tr(lang, key, model="x", examples="y"), key, (lang, key))
+                self.assertNotEqual(i18n.tr(lang, key, model="x", provider="Antigravity", form="agy/<id>", examples="y"),
+                                    key, (lang, key))
 
 
 if __name__ == "__main__":

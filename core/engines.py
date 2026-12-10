@@ -146,3 +146,21 @@ def limit_group(provider, model):
     if provider == "agy":
         return "gemini" if str(model).startswith("gemini") else "3p"
     return ""
+
+
+def missing_model(text):
+    """(provider, form, cache_kind) when a typed model names only a provider or omits a concrete model after the slash,
+    else None. Pure string check: the caller reads cached examples by cache_kind ("codexcli", "enginecatalog", or "")."""
+    text = str(text or "").strip()
+    if text in ("", "default"):
+        return None
+    if text in ("claude", "claude/"):
+        return ("claude", "", "")
+    choice = parse(text)
+    if choice.provider in ("codex", "agy") and not choice.model.strip():
+        return (choice.provider, f"{choice.provider}/<id>", "codexcli" if choice.provider == "codex" else "enginecatalog")
+    if choice.provider == "opencode":
+        vendor, sep, mid = choice.model.partition("/")
+        if not (vendor.strip() and sep and mid.strip()):
+            return ("opencode", "opencode/<provider>/<id>", "enginecatalog")
+    return None

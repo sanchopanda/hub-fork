@@ -947,6 +947,8 @@
  "cli.modcmd.stdin_big": "hub {cmd}: stdin is longer than {max} characters",
  "cli.modcmd.two_owners": "the command hub {cmd} is declared by modules {modules} — leave it to one (modules.enabled)",
  "cli.model.codex_unknown": "{model} is not a model of this hub's Codex. The form is codex/<id> (or the bare id), e.g. {examples}; default — the hub's model again",
+ "cli.model.provider_needs_model": "{model} does not name a specific model of {provider}. Use {form}, e.g. {examples}; default — the hub's model again",
+ "cli.model.provider_needs_model_form": "{model} does not name a specific model of {provider}. Use {form}; default — the hub's model again",
  "cli.module.dev_folder_only": "{what}: developer mode — only for a module from a folder on disk, not from git (a folder — hub module add <path> --dev)",
  "cli.module.folder_no_ref": "{what}: a folder on disk — without --ref and --subdir: give the path to the module or the folder of modules",
  "cli.module.gate_name_one": "{what} from a hub session: one module by name — hub module update <name> --accept --for qN, the card naming it",

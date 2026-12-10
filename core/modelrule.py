@@ -58,6 +58,37 @@ def deep(ids):
     return next((i for i in ids if DEEP in (w := set(i.lower().split("-"))) and not w & SMALL), None)
 
 
+def _provider_examples(provider, cache_kind, state_dir):
+    """Up to three cached `<provider>/<id>` examples from disk, or "" when no cache exists (never runs a subprocess)."""
+    if not state_dir or not cache_kind:
+        return ""
+    if cache_kind == "codexcli":
+        ids = codex_listed(state_dir)
+    else:
+        from core import enginecatalog
+        listed, _ = enginecatalog._cached(state_dir, provider)
+        ids = [m["id"] for m in (listed or []) if isinstance(m, dict) and m.get("id")]
+    return ", ".join(f"{provider}/{i}" for i in ids[:3]) if ids else ""
+
+
+def incomplete_provider(model, state_dir=None, tr=None):
+    """Refusal when a typed model names only a provider (or an empty/incomplete model after the slash), else None.
+    Used by CLI commands and `/api/session/model` so `agy` or `opencode/` never writes a broken `<provider>/` into state."""
+    from core import i18n
+    bad = engines.missing_model(model)
+    if not bad:
+        return None
+    t = tr or i18n.t
+    text = str(model or "").strip()
+    provider, form, cache_kind = bad
+    form = form or ", ".join(catalog.MODELS)
+    examples = _provider_examples(provider, cache_kind, state_dir)
+    if examples:
+        return t("cli.model.provider_needs_model", model=text, provider=engines.NAMES[provider],
+                 form=form, examples=examples)
+    return t("cli.model.provider_needs_model_form", model=text, provider=engines.NAMES[provider], form=form)
+
+
 def codex_name(model, cfg, state_dir=None, host=None):
     """`hub session model`, `--model` on a hub with the Codex host -> (the model for the core, None) or (None, refusal).
     The host takes only codex/<id>: a bare id of a listed model gets the prefix (the help used to name only Claude's
@@ -67,6 +98,9 @@ def codex_name(model, cfg, state_dir=None, host=None):
     a malformed one never. Until model/list is read — a bare id as typed, the core checks the form. A Claude hub — as
     typed. host: whether the hub has the Codex host (the core's mark codex.host; None — by hub.json and HUB_CODEX)."""
     cfg = cfg or {}
+    why = incomplete_provider(model, state_dir)
+    if why:
+        return None, why
     if model not in ("", "default") and engines.parse(model).provider not in engines.GATED:   # agy, opencode
         return engines.normalize(model)[0], None
     if not (catalog.codex_host(cfg) if host is None else host) or model in ("", "default"):

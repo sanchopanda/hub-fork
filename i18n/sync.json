@@ -59614,6 +59614,8 @@
   "cli.modcmd.stdin_big": "2beebfdd1a66",
   "cli.modcmd.two_owners": "8532985a12ee",
   "cli.model.codex_unknown": "0eac709ffff7",
+  "cli.model.provider_needs_model": "26c4330b65c8",
+  "cli.model.provider_needs_model_form": "2b151fcf9158",
   "cli.module.dev_folder_only": "5c4b4abd34a5",
   "cli.module.folder_no_ref": "f51bff0ec846",
   "cli.module.gate_name_one": "8c3dc8561654",

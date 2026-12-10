@@ -959,6 +959,8 @@
  "cli.modcmd.stdin_big": "hub {cmd}: stdin больше {max} знаков",
  "cli.modcmd.two_owners": "команду hub {cmd} объявили модули {modules} — оставьте её одному (modules.enabled)",
  "cli.model.codex_unknown": "{model} — не модель Codex этого хаба. Форма — codex/<id> (или голый id), например {examples}; default — снова модель хаба",
+ "cli.model.provider_needs_model": "{model} не называет конкретную модель {provider}. Форма — {form}, например {examples}; default — снова модель хаба",
+ "cli.model.provider_needs_model_form": "{model} не называет конкретную модель {provider}. Форма — {form}; default — снова модель хаба",
  "cli.module.dev_folder_only": "{what}: режим разработчика — только для модуля из папки на диске, не из git (папка — hub module add <путь> --dev)",
  "cli.module.folder_no_ref": "{what}: папка с диска — без --ref и --subdir: укажите путь к модулю или папке модулей",
  "cli.module.gate_name_one": "{what} из сессии хаба: один модуль по имени — hub module update <имя> --accept --for qN, карточка его называет",

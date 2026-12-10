@@ -50,6 +50,14 @@ class SwitchWeb(unittest.TestCase):
             self.assertEqual(code, 400, bad)
         self.assertEqual(self.spooled(), [])
 
+    def test_a_bare_provider_is_refused_for_a_session(self):
+        self.tree()
+        for bad in ("agy", "agy/", "opencode", "opencode/", "opencode/deepseek", "opencode/deepseek/", "codex", "codex/",
+                    "claude", "claude/"):
+            code, body = self.req("POST", "/api/session/model", {"session": "lead", "model": bad})
+            self.assertEqual(code, 400, (bad, body))
+        self.assertEqual(self.spooled(), [])
+
     def test_the_answer_about_a_waiting_one(self):
         self.tree()
         self.assertEqual(self.req("POST", "/api/session/pin", {"session": "p", "answer": "move"})[0], 202)
