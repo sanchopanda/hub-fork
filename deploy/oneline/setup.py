@@ -500,10 +500,11 @@ class Install:
         Asked once a run."""
         if self._latest is not None:
             return self._latest[0]
-        from core import fetch
+        from core import fetch, private_release
         from modules.update import layer as updates
         try:
-            status, body = fetch.small(self.server + "/v1/releases.json", private=self.auth())
+            small = private_release.small if self.server == private_release.BASE else fetch.small
+            status, body = small(self.server + "/v1/releases.json", private=self.auth())
             if status != 200:
                 raise fetch.Failed("http", f"releases.json: HTTP {status}")
             self._latest = (updates.entry_of(json.loads(body), self.channel),)
@@ -531,7 +532,7 @@ class Install:
     def take_layer(self, entry, parent):
         """The release's layer into the folder parent (its archive in parent/archives, as the update keeps it). -> its
         folder, or None — not taken (said: the install goes on with what it has)."""
-        from core import fetch
+        from core import fetch, private_release
         theirs = f"{entry['version']}-{self.flavor}"
         folder = os.path.join(parent, theirs)
         try:
@@ -554,7 +555,8 @@ class Install:
                     os.unlink(archive)
                 # the open build's: every redirect stays on its pages or the hosts of its releases' files
                 allow = {"allow": lambda u: fetch.asset_ok(u, self.server)} if self.flavor == "open" else {}
-                fetch.download(url, archive, lay["sha256"], lay["size"], f"code {entry['version']}",
+                download = private_release.download if self.server == private_release.BASE else fetch.download
+                download(url, archive, lay["sha256"], lay["size"], f"code {entry['version']}",
                                "the install line", private=self.auth(), log=self.log, **allow)
             # another name is refused before anything is put in place: a layer of that name already there stays
             got, man = appcode.unpack(archive, parent, expected=theirs)
@@ -1635,6 +1637,11 @@ def foreign(state):
 def move_line(server, key, name, windows):
     """The one line that moves the second hub `name` from git: the person's own line with --instance (key None: the
     open build's line, the scripts at the root of its pages)."""
+    from core import private_release
+    if server == private_release.BASE and not windows:
+        command = (f'GH_DEBUG= gh release download -R {private_release.REPO} '
+                   f'--pattern "install-v*.sh" --output - | bash -s -- --instance {shlex.quote(name)}')
+        return "bash -o pipefail -c " + shlex.quote(command)
     url = f"{server}/i/{key}/install" if key else f"{server}/install"
     if windows:
         return f"& ([scriptblock]::Create((irm {url}.ps1))) -Instance {name}"

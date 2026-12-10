@@ -40,6 +40,9 @@ HUB_INSTALL_CONTRACT=1
 HUB_INSTALL_KEY_IN='@@HUB_DELIVER_KEY@@'
 HUB_INSTALL_SERVER='@@HUB_DELIVER_URL@@'   # the release writes in the server it puts the script on (upload.py script)
 HUB_INSTALL_FLAVOR=team
+PRIVATE_REPO=github.com/sanchopanda/hub-fork
+PRIVATE_BASE=https://$PRIVATE_REPO
+PRIVATE_PIN=''
 # the open build's environments: an address its releases.json names off its own pages, and every redirect of that
 # download, is https to one of these exactly (core/fetch.py ASSET_HOSTS holds the same list)
 HUB_INSTALL_ASSET_HOSTS='github.com objects.githubusercontent.com release-assets.githubusercontent.com'
@@ -56,6 +59,7 @@ HUB_INSTALL_CHROME_DEB='https://dl.google.com/linux/direct/google-chrome-stable_
 HUB_INSTALL_SERVER_FIELDS='user user_created accounts linger swap motd chrome_conf auto_conf status code tunnel'
 # what the script itself is, handed on to the run under the hub's user or through sudo (a piped script has no file)
 HUB_INSTALL_CONSTANTS='HUB_INSTALL_CONTRACT HUB_INSTALL_KEY_IN HUB_INSTALL_SERVER HUB_INSTALL_FLAVOR
+  PRIVATE_REPO PRIVATE_BASE PRIVATE_PIN
   HUB_INSTALL_ASSET_HOSTS HUB_INSTALL_NEED_KB HUB_INSTALL_LOCK_WAIT HUB_INSTALL_MAC_MIN HUB_INSTALL_GLIBC_MIN
   HUB_INSTALL_SERVER_USER HUB_INSTALL_SERVER_RAM_KB HUB_INSTALL_SERVER_SWAP_BELOW_KB HUB_INSTALL_SERVER_SWAP_MB
   HUB_INSTALL_SERVER_DISK_KB HUB_INSTALL_CHROME_DEB HUB_INSTALL_SERVER_FIELDS HUB_INSTALL_CONSTANTS'
@@ -707,6 +711,23 @@ fetch_text() {   # fetch_text <path> <file> -> the HTTP code on stdout (000: no 
   fi
 }
 
+private_release() {
+  local tag
+  if [ -n "$PRIVATE_PIN" ]; then
+    [[ "$PRIVATE_PIN" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
+    printf '%s\n' "$PRIVATE_PIN"
+    return 0
+  fi
+  tag=$(GH_DEBUG= GH_PROMPT_DISABLED=1 gh release view -R "$PRIVATE_REPO" --json tagName,isDraft,isPrerelease \
+    --jq 'select(.isDraft == false and .isPrerelease == false) | .tagName' 2>/dev/null) || return 1
+  [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || return 1
+  printf '%s\n' "$tag"
+}
+
+private_asset() {   # Only exact, release-owned asset names; gh handles authentication and redirects.
+  GH_DEBUG= GH_PROMPT_DISABLED=1 gh release download "$PRIVATE_TAG" -R "$PRIVATE_REPO" --pattern "$1" --output "$2" 2>/dev/null
+}
+
 fetch_hint() {   # what a failed fetch means, for a person
   # the lines wget -S indents are the server's headers, not its own words
   if grep -v '^  ' "$WORK/fetch.err" 2>/dev/null | grep -qi 'certificate'; then
@@ -734,7 +755,13 @@ field() {   # field <entry text> <name> -> a string's or a number's value
 
 read_release() {   # -> SHELL_URL, SHELL_SHA, SHELL_SIZE, SHELL_RUNTIME, ARCHIVE
   local code entry
-  code=$(fetch_text /v1/releases.json "$WORK/releases.json")
+  if [ "${HUB_INSTALL_PRIVATE_FORK:-}" = 1 ]; then
+    PRIVATE_TAG=$(private_release) || { refuse "no accessible stable fork release; check gh auth login and repository access"; return 1; }
+    private_asset "releases-$PRIVATE_TAG.json" "$WORK/releases.json" || { refuse "cannot download the fork release manifest"; return 1; }
+    code=200
+  else
+    code=$(fetch_text /v1/releases.json "$WORK/releases.json")
+  fi
   case $code in
     200) ;;
     401|403)
@@ -766,6 +793,9 @@ read_release() {   # -> SHELL_URL, SHELL_SHA, SHELL_SIZE, SHELL_RUNTIME, ARCHIVE
   case $SHELL_SHA in *[!0-9a-f]*) SHELL_URL= ;; esac
   case $SHELL_SIZE in ''|*[!0-9]*) SHELL_URL= ;; esac
   case $SHELL_RUNTIME in ''|*[!0-9]*) SHELL_URL= ;; esac
+  if [ "${HUB_INSTALL_PRIVATE_FORK:-}" = 1 ]; then
+    [ "$SHELL_URL" = "$PRIVATE_BASE/releases/download/$PRIVATE_TAG/agents-hub-$PRIVATE_TAG-open-$PLATFORM.tar.gz" ] || SHELL_URL=
+  fi
   if [ -z "$SHELL_URL" ] || [ ${#SHELL_SHA} -ne 64 ]; then
     refuse "the delivery server's entry for $PLATFORM is not of the form this script knows: $entry"
     return 1
@@ -788,6 +818,12 @@ download() {   # the archive into downloads/<name>.part, continued if a run befo
     [ "$try" -eq 1 ] && [ -z "${UI_ON:-}" ] && say "Downloading the hub's environment for $PLATFORM ($((SHELL_SIZE / 1000000)) MB)..."
     [ "$have" -gt 0 ] && note "continuing $ARCHIVE from $have"
     : > "$WORK/fetch.err"
+    if [ "${HUB_INSTALL_PRIVATE_FORK:-}" = 1 ]; then
+      # gh does not resume release downloads; never append an unverified partial response.
+      rm -f "$part"
+      private_asset "$ARCHIVE" "$part" || { rm -f "$part"; refuse "cannot download the fork environment; check gh auth login and run again"; return 1; }
+      break
+    fi
     case $SHELL_URL in
       /*) from=$SERVER$SHELL_URL ;;
       *) from=$(resolve "$SHELL_URL") || { got=1; note "download try $try: $(tail -n 1 "$WORK/fetch.err" 2>/dev/null)"; break; } ;;
@@ -819,6 +855,11 @@ download() {   # the archive into downloads/<name>.part, continued if a run befo
   have=0
   [ -f "$part" ] && have=$(wc -c < "$part" | tr -d ' ')
   if [ "${have:-0}" -ne "$SHELL_SIZE" ]; then
+    if [ "${HUB_INSTALL_PRIVATE_FORK:-}" = 1 ]; then
+      rm -f "$part"
+      refuse "the download of the environment did not complete; run the line again"
+      return 1
+    fi
     refuse "the download of the environment did not complete ($((${have:-0} / 1000000)) of $((SHELL_SIZE / 1000000)) MB): $(fetch_hint) - the line continues where it stopped"
     return 1
   fi
@@ -837,6 +878,9 @@ shell_ok() {   # an environment folder this script finished: its mark, its platf
   local out
   [ -f "$1/.agents-hub-shell.json" ] && [ -f "$1/install.py" ] || return 1
   grep -q "\"platform\": *\"$PLATFORM\"" "$1/.agents-hub-shell.json" 2>/dev/null || return 1
+  if [ "${HUB_INSTALL_PRIVATE_FORK:-}" = 1 ]; then
+    grep -q "\"sha256\": *\"$SHELL_SHA\"" "$1/.agents-hub-shell.json" 2>/dev/null || return 1
+  fi
   "$1/runtime/python/bin/python3" -I -B -c 'import ssl, sqlite3' >/dev/null 2>&1 || { note "$1: its Python does not start"; return 1; }
   out=$("$1/runtime/python/bin/python3" -I -B "$WORK/unpack.py" check "$1" 2>&1)
   case $out in
@@ -1649,6 +1693,12 @@ main() {
   YES=$YES$e_yes; NO_OPEN=$NO_OPEN$e_no_open
   SERVE=$SERVE$e_serve; SUSER=${SUSER:-$e_suser}; REMOVE=$REMOVE$e_remove
   KEYS_FROM="$e_keys_from${e_keys_from:+${KEYS_FROM:+ }}$KEYS_FROM"   # every --keys-from: HUB_INSTALL's and the line's
+  [ -n "$PRIVATE_PIN" ] && HUB_INSTALL_PRIVATE_FORK=1
+  if [ "${HUB_INSTALL_PRIVATE_FORK:-}" = 1 ]; then
+    [ -z "$SERVE" ] || { refuse "the private fork installer runs as the authenticated user, without --server"; return 64; }
+    command -v gh >/dev/null 2>&1 || { refuse "install GitHub CLI and run gh auth login first"; return 1; }
+    HUB_INSTALL_FLAVOR=open
+  fi
   if [ -z "$SERVE" ] && [ -n "$SUSER$REMOVE$KEYS_FROM" ]; then
     refuse "--user, --keys-from and --remove go with --server"; return 64
   fi
@@ -1677,7 +1727,7 @@ main() {
   if [ -n "$UI_ON" ]; then ui_header; ui_begin 1 Check "this computer"; fi
   pick_platform || return 1
   need_programs || return 1
-  SERVER=$(server_url) || return 1
+  if [ "${HUB_INSTALL_PRIVATE_FORK:-}" = 1 ]; then SERVER=$PRIVATE_BASE; else SERVER=$(server_url) || return 1; fi
   KEY=
   if [ "$HUB_INSTALL_FLAVOR" != open ]; then KEY=$(build_key) || return 1; fi   # the open build has no key
   ROOT=$(data_root)

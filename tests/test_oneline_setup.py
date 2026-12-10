@@ -1354,6 +1354,19 @@ class OpenBuild(Base):
     word of its contract; the update reads the same address without a key."""
     flavor = "open"
 
+    def test_private_fork_keeps_only_its_repository_and_reads_through_gh(self):
+        from core import private_release
+        self.url = private_release.BASE
+        with mock.patch.object(private_release, "small", return_value=(200, b'{"channels": {}}')) as small:
+            self.assertEqual(self.install(), 0, self.out)
+        small.assert_called_once_with(self.url + "/v1/releases.json", private={})
+        with open(os.path.join(self.state, "layers", "deliver.json")) as f:
+            self.assertEqual(json.load(f), {"url": self.url})
+        self.assertFalse(Server.asked)
+        line = self.setup.move_line(self.url, None, "maps", False)
+        self.assertIn("gh release download -R github.com/sanchopanda/hub-fork", line)
+        self.assertIn("--instance maps", line)
+
     def test_a_new_hub_keeps_the_address_without_a_key_and_asks_with_none(self):
         self.release("9.9.1")
         self.assertEqual(self.install(), 0, self.out)

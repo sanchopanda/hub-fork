@@ -1,0 +1,58 @@
+name: Prepare private fork release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing stable tag (vX.Y.Z)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'sanchopanda/hub-fork' && github.event.repository.private
+    runs-on: macos-14
+    timeout-minutes: 180
+    env:
+      RELEASE_TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check release inputs
+        env:
+          HUB_OPEN_DENY: ${{ secrets.HUB_OPEN_DENY }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(uname -m)" = arm64
+          test -n "$HUB_OPEN_DENY"
+          umask 077
+          printf '%s\n' "$HUB_OPEN_DENY" > .open-deny
+      - name: Tests
+        run: python tools/test.py
+      - name: Prepare Mac parts
+        run: |
+          sudo softwareupdate --install-rosetta --agree-to-license
+          python tools/package/factory.py mac-parts --out "$RUNNER_TEMP/mac-parts" --cache "$RUNNER_TEMP/cache"
+      - name: Build and verify four environments
+        run: |
+          python tools/package/factory.py "$RELEASE_TAG" --out "$RUNNER_TEMP/factory" \
+            --cache "$RUNNER_TEMP/cache" --mac-parts "$RUNNER_TEMP/mac-parts" \
+            --flavor open --github sanchopanda/hub-fork --issues sanchopanda/hub-fork \
+            --platforms mac-arm64,mac-x64,linux-arm64,linux-x64 \
+            --server https://github.com/sanchopanda/hub-fork --relay none
+          python tools/package/private_bundle.py "$RUNNER_TEMP/factory" --out "$RUNNER_TEMP/release"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: private-release-${{ inputs.tag }}
+          path: ${{ runner.temp }}/release/*
+          if-no-files-found: error
+          retention-days: 7

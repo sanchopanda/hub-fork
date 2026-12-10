@@ -352,7 +352,7 @@ class LayerUpdater(base.Updater):
         """min.json of the distribution server, open (no key: a hub whose key no longer reads must learn it too), into
         layers/min.json; no answer or a busy server — the last one read stays; 404 — there is none."""
         try:
-            status, body = self.small(self._url(src, "/min.json"))
+            status, body = self._small(src, "/min.json")
         except self.fetch_failed:
             return
         if status == 404:
@@ -394,8 +394,18 @@ class LayerUpdater(base.Updater):
     def _url(self, src, path):
         return urllib.parse.urljoin(src["url"] + "/", path.lstrip("/"))
 
+    def _small(self, src, path, **kwargs):
+        from core import private_release
+        small = private_release.small if src["url"] == private_release.BASE else self.small
+        return small(self._url(src, path), **kwargs)
+
+    def _download(self, src, *args, **kwargs):
+        from core import private_release
+        download = private_release.download if src["url"] == private_release.BASE else self.download
+        return download(*args, **kwargs)
+
     def _releases(self, src):
-        status, body = self.small(self._url(src, "/v1/releases.json"), private=self._auth(src))
+        status, body = self._small(src, "/v1/releases.json", private=self._auth(src))
         if status >= 500 or status in (408, 429):
             raise Passing(f"releases.json: HTTP {status}")
         if status != 200:
@@ -502,7 +512,7 @@ class LayerUpdater(base.Updater):
                 os.unlink(archive)
             self.stage = "download"
             try:
-                self.download(url, archive, lay["sha256"], lay["size"], f"code {entry['version']}", "hub update",
+                self._download(src, url, archive, lay["sha256"], lay["size"], f"code {entry['version']}", "hub update",
                               private=self._auth(src), progress=shown.download, log=self.attempts.append,
                               **self._allow(src))
             except self.fetch_failed as e:
@@ -811,7 +821,7 @@ class LayerUpdater(base.Updater):
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(dest)
             try:
-                self.download(url, dest, offer["sha256"], offer["size"], f"the app {offer['name']}", "hub update",
+                self._download(src, url, dest, offer["sha256"], offer["size"], f"the app {offer['name']}", "hub update",
                               private=self._auth(src), log=self.attempts.append, **self._allow(src))
             except self.fetch_failed as e:
                 self.info["error"] = str(e)[:300]
@@ -907,7 +917,7 @@ class LayerUpdater(base.Updater):
                 with contextlib.suppress(FileNotFoundError):
                     os.unlink(archive)
                 try:
-                    self.download(url, archive, offer["sha256"], offer["size"], f"the environment {offer['name']}",
+                    self._download(src, url, archive, offer["sha256"], offer["size"], f"the environment {offer['name']}",
                                   "hub update", private=self._auth(src), log=self.attempts.append, **self._allow(src))
                 except self.fetch_failed as e:
                     shellnext.write(self.state_dir, {**base_rec, "status": "failed", "why": str(e)[:300], "reported": True})

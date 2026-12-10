@@ -1065,6 +1065,30 @@ class OpenStand(unittest.TestCase):
 
 
 class OpenUpdate(OpenStand):
+    def test_private_fork_update_uses_gh_for_the_checked_layer(self):
+        from core import private_release
+        self.release("v1.3.0")
+        self.publish("v1.3.0")
+        layer = self.doc["channels"]["stable"]["layer"]
+        layer["url"] = private_release.BASE + "/releases/download/v1.3.0/code-1.3.0-open.tar.gz"
+        write(os.path.join(self.codes(), "deliver.json"), json.dumps({"url": private_release.BASE}))
+
+        def gh(*args, **kwargs):
+            if args[:2] == ("release", "view"):
+                return b"v1.3.0\n"
+            if "releases-v1.3.0.json" in args:
+                return json.dumps(self.doc).encode()
+            self.assertIn("code-1.3.0-open.tar.gz", args)
+            import shutil
+            shutil.copyfile(self.built["v1.3.0"]["archive"], args[args.index("--output") + 1])
+            return b""
+
+        with mock.patch.object(private_release, "_gh", side_effect=gh):
+            self.assertEqual(self.updater().check(apply=True, manual=True), "applied")
+        self.assertFalse(self.asked)
+        with open(os.path.join(self.codes(), "next.json")) as f:
+            self.assertEqual(json.load(f)["name"], "1.3.0-open")
+
     def test_the_release_is_read_and_installed_without_a_key(self):
         self.release("v1.3.0")
         self.publish("v1.3.0")

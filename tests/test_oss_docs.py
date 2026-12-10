@@ -389,9 +389,10 @@ class Docs(unittest.TestCase):
 
     def test_public_addresses_are_the_repository_and_its_pages(self):
         readme = read("README.md")
-        self.assertIn(f"curl -fsSL {PAGES}install.sh | bash", readme)
-        self.assertIn(f"irm {PAGES}install.ps1 | iex", readme)
-        self.assertIn(f"git clone https://github.com/{REPO_SLUG}.git", readme)
+        self.assertIn('gh release download -R github.com/sanchopanda/hub-fork --pattern "install-v*.sh" --output - | bash', readme)
+        self.assertIn("gh repo clone sanchopanda/hub-fork", readme)
+        self.assertNotIn(f"curl -fsSL {PAGES}install.sh | bash", readme)
+        self.assertNotIn(f"irm {PAGES}install.ps1 | iex", readme)
         self.assertIn(f"https://github.com/{REPO_SLUG}/security/advisories/new", read("SECURITY.md"))
         self.assertIn(f"https://github.com/{REPO_SLUG}/discussions", read("CONTRIBUTING.md"))
         for name in DOCS:
