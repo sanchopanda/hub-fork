@@ -268,6 +268,26 @@ class Agy(unittest.TestCase):
         self.assertEqual((host.all_sessions, host.default_model), (True, "m1"))   # what the core reads of a hub on Codex
         self.assertIs(type(host).codex_models, True)
 
+    def test_the_hook_is_connected_once_for_a_real_agy_and_never_for_a_given_command_or_a_copy(self):
+        from unittest import mock
+        with mock.patch("hosts.agy.connect_hook", return_value=True) as connect:
+            h = self.host()                                 # a command given (the fake): the machine's hooks file is not touched
+            self.spawn(h)
+            self.assertEqual((connect.call_count, h.hooked), (0, False))
+            real = AgyHost(self.state)
+            self.hosts.append(real)
+            self.addCleanup(real.shutdown, 3.0)
+            with mock.patch("hosts.agy.enginecatalog.binary", return_value=FAKE):
+                self.spawn(real, "r1")
+                self.spawn(real, "r2")
+            self.assertEqual((connect.call_count, real.hooked), (1, True))   # once per host, not per session
+            copy = AgyHost(self.state)
+            self.hosts.append(copy)
+            self.addCleanup(copy.shutdown, 3.0)
+            with mock.patch("hosts.agy.enginecatalog.binary", return_value=FAKE), mock.patch.dict(os.environ, {"HUB_ISOLATED": "1"}):
+                self.spawn(copy, "c1")
+            self.assertEqual((connect.call_count, copy.hooked), (1, False))
+
     def test_problem_lines(self):
         self.assertIn("not signed in", problem("Error: authentication required"))
         self.assertTrue(problem("some \n multi line\nerror").count("\n") == 0)
