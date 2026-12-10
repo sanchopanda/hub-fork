@@ -4923,7 +4923,6 @@
  "web.limbar.expand": "Show the limits",
  "web.limbar.none": "no data yet",
  "web.limbar.balance": "{provider}: {left}",
- "web.limbar.balance_of": "{provider}: {left} of {total}",
  "web.limbar.balance_none": "{provider}: no data",
  "web.limbar.passed": "window reset",
  "web.limbar.reset": "resets {when} ({left})",

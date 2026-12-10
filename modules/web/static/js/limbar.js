@@ -82,15 +82,14 @@ export function plate(provider, row, now) {
 }
 
 // what is left on the accounts of OpenCode's providers (the snapshot's opencode_balance, core/opencodeaccounts.py): lines
-// "DeepSeek: ¥110.50", "OpenRouter: $12.30 of $20.00"; an ask that failed is "no data", never a zero
+// "DeepSeek: ¥110.50", "OpenRouter: $12.30"; an ask that failed is "no data", never a zero
 const SIGN = { USD: "$", CNY: "¥", EUR: "€" };
 const money = (n, cur) => (SIGN[cur] ? `${SIGN[cur]}${n.toFixed(2)}` : `${n.toFixed(2)} ${cur}`.trim());
 export function balanceLines() {
   return Object.values(S.snap?.opencode_balance || {}).map((b) => ({
     provider: b.label,
     text: !b.ok ? t("web.limbar.balance_none", { provider: b.label })
-      : b.total != null ? t("web.limbar.balance_of", { provider: b.label, left: money(b.left, b.currency), total: money(b.total, b.currency) })
-        : t("web.limbar.balance", { provider: b.label, left: money(b.left, b.currency) }),
+      : t("web.limbar.balance", { provider: b.label, left: money(b.left, b.currency) }),
   }));
 }
 
@@ -121,8 +120,10 @@ export function renderLimbar(host) {
   host.classList.toggle("folded", shut);
   host.replaceChildren(head, ...(shut ? [] : plates.map(({ p, pl }) => {
     const b = el("div", "limplate");
-    if (pl.note) b.append(el("span", "limn", pl.name), el("span", "limnote", pl.note));
-    else {
+    if (pl.note) {
+      b.append(el("span", "limn", pl.name));
+      if (p !== "opencode" || !board[p]?.spend) b.append(el("span", "limnote", pl.note));
+    } else {
       const bar = el("span", "limtrack"), fill = el("span", "limfill");
       fill.style.width = `${pl.pct ?? 0}%`;
       bar.append(fill);

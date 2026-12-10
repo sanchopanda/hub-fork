@@ -11841,8 +11841,8 @@ class PageInChrome(test_web.WebTest):
         self.assertEqual(rows["OpenCode"], "no data yet")
 
     def test_the_limits_plates_show_each_engine(self):
-        # the strip at the top of the sidebar: one plate per engine — percent and reset where it has windows, tokens of the day
-        # for the one billed by tokens, "no data yet" for one that has said nothing
+        # the strip at the top of the sidebar: one plate per engine — percent and reset where it has windows, OpenCode's
+        # tokens only in its tooltip, "no data yet" for one that has said nothing
         now = time.time()
         self.ev("account.limits", None, status="allowed", windows={"five_hour": {"used": 0.62, "resets": now + 7800},
                                                                    "seven_day": {"used": 0.31, "resets": now + 3 * 86400}})
@@ -11860,7 +11860,7 @@ class PageInChrome(test_web.WebTest):
                   "e.getBoundingClientRect().height, e.textContent, e.querySelector('.limin')?.textContent || null, "
                   "e.querySelector('.limin')?.getBoundingClientRect().height || 0]))")
         got = self.page({"go": f"http://127.0.0.1:{self.port}/"},
-                        {"until": "document.querySelector('#limbar .limplate[data-provider=opencode] .limnote')?.textContent.includes('tokens')",
+                        {"until": "document.querySelector('#limbar .limplate[data-provider=opencode]')?.title.includes('tokens')",
                          "ms": 8000}, {"eval": plates})
         rows = {p: row for p, *row in json.loads(got[-1]["eval"])}
         self.assertEqual(list(rows), ["claude", "codex", "agy", "opencode"])
@@ -11875,7 +11875,9 @@ class PageInChrome(test_web.WebTest):
         self.assertEqual(rows["agy"][:4], ["Antigravity", "59%", "59%", None])                     # the most used window
         self.assertIn("Gemini · 5 hours: 1%", rows["agy"][4])
         self.assertEqual(rows["codex"][0:4], ["Codex", None, None, "no data yet"])                # no bar
-        self.assertEqual(rows["opencode"][0:4], ["OpenCode", None, None, "13 k tokens today"])    # tokens in the same grid, no bar
+        self.assertEqual(rows["opencode"][0:4], ["OpenCode", None, None, None])                  # no visible tokens or bar
+        self.assertEqual(rows["opencode"][6], "OpenCode")
+        self.assertEqual(rows["opencode"][4], "13 k tokens today, 13 k this week")
         for p, row in rows.items():
             self.assertLess(row[5], 40 if row[7] else 24, p)                                       # the row and its small line: two lines at most
             self.assertLess(row[8], 16, p)                                                         # the small line is not wrapped
@@ -11884,7 +11886,7 @@ class PageInChrome(test_web.WebTest):
 
     def test_opencode_shows_what_is_left_on_each_providers_account_in_the_plate_and_the_window(self):
         # OpenCode has no limits: the plate and the provider row of the model window list the accounts that have a balance API
-        # ("DeepSeek: ¥110.50", "OpenRouter: $12.30 of $20.00"); a failed ask is "no data", never a zero
+        # ("DeepSeek: ¥110.50", "OpenRouter: $12.30" even when a total is available); a failed ask is "no data", never a zero
         from unittest import mock
         from core import opencodeaccounts
         self.seed_engine_catalogs()
@@ -11896,19 +11898,29 @@ class PageInChrome(test_web.WebTest):
         self.ev("session.requested", "a", session_id="s-a", cwd="/w", channel="cli", owner=True)
         self.ev("session.started", "a", session_id="s-a")
         self.ev("session.info", "a", model="claude-opus-5-5")
+        self.ev("session.requested", "oc", session_id="s-oc", cwd="/w", channel="cli", owner=True, model="opencode/x/y")
+        self.ev("session.started", "oc", session_id="s-oc")
+        self.ev("session.info", "oc", host="opencode", model="y")
+        self.ev("turn.result", "oc", text="ok", turns=1, tokens_in=12000, tokens_out=500)
         plate = "JSON.stringify([...document.querySelectorAll('#limbar .limplate[data-provider=opencode] .limbal')].map((e) => e.textContent))"
         cell = "JSON.stringify([...document.querySelectorAll('.eng-dlg .eng-prov:nth-child(4) .eng-bal')].map((e) => e.textContent))"
         others = "document.querySelectorAll('#limbar .limplate:not([data-provider=opencode]) .limbal, .eng-dlg .eng-prov:not(:nth-child(4)) .eng-bal').length"
+        sidebar = "document.querySelector('#limbar .limplate[data-provider=opencode]').textContent"
+        cap = "document.querySelector('.eng-dlg .eng-prov:nth-child(4) .eng-lim:not(.eng-bal)').textContent"
+        shots = os.environ.get("HUB_TEST_SHOTS")
         got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a"}, {"until": "document.querySelector('#limbar .limbal')", "ms": 8000},
-                        {"eval": plate}, {"eval": others},
+                        {"eval": plate}, {"eval": others}, {"eval": sidebar},
+                        *([{"shot": os.path.join(shots, "opencode-sidebar.png"), "width": 1300, "height": 800}] if shots else []),
                         {"eval": "(document.querySelector('.stat-mod .menu-btn').click(), 1)"}, {"sleep": 300},
                         {"eval": "(document.querySelector('.stat-mod .menu [role=menuitem]').click(), 1)"},
                         {"until": "document.querySelector('.eng-dlg .eng-prov:nth-child(4) .eng-bal')", "ms": 8000},
-                        {"eval": cell}, {"eval": others})
-        self.assertEqual(json.loads(got[2]["eval"]), ["DeepSeek: ¥110.50", "OpenRouter: $12.30 of $20.00"])
+                        {"eval": cell}, {"eval": others}, {"eval": cap})
+        self.assertEqual(json.loads(got[2]["eval"]), ["DeepSeek: ¥110.50", "OpenRouter: $12.30"])
         self.assertEqual(got[3]["eval"], 0)                                          # only OpenCode has accounts
-        self.assertEqual(json.loads(got[-2]["eval"]), ["DeepSeek: ¥110.50", "OpenRouter: $12.30 of $20.00"])
-        self.assertEqual(got[-1]["eval"], 0)
+        self.assertNotIn("tokens today", got[4]["eval"])
+        self.assertEqual(json.loads(got[-3]["eval"]), ["DeepSeek: ¥110.50", "OpenRouter: $12.30"])
+        self.assertEqual(got[-2]["eval"], 0)
+        self.assertEqual(got[-1]["eval"], "13 k tokens today")
 
     def test_a_failed_balance_is_no_data_and_a_hub_without_keys_shows_none(self):
         from unittest import mock
