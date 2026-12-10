@@ -69,3 +69,7 @@ tools/fork_hub.sh stop || true
 ## Идеи
 
 Идеи, которые пока не делаем, — в [IDEAS.md](IDEAS.md).
+
+## Настоящий хаб
+
+Как форк садится на состояние личного хаба на месте — [personal-migration.md](personal-migration.md).
