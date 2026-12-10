@@ -6,4 +6,8 @@ This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 It bundles third-party software, fonts and icons that keep their own licenses: the list, with versions, authors and
 license texts, is in THIRD-PARTY-NOTICES.md.
 
-This fork (hub-fork) modifies files of Hub by Icons8 v1.13.0; every change is in the git history and in CHANGES.md under "Fork".
+This is hub-fork, an unofficial fork of Hub by Icons8 (https://github.com/icons8/hub, Apache License 2.0). It is not affiliated
+with Icons8 and is not approved by them; names, logos and trademarks belong to their owners.
+
+Changes, as the Apache License 2.0 (section 4) asks: this fork modifies files of Hub by Icons8 v1.13.0 and adds files of its
+own; every change is in the git history and in CHANGES.md under "Fork". The files that carry the original's notices keep them.

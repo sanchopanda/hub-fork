@@ -1,3 +1,22 @@
+<!-- fork-notice -->
+> **Unofficial fork.** This repository is an unofficial fork of [icons8/hub](https://github.com/icons8/hub) (Hub by Icons8),
+> licensed under the [Apache License 2.0](LICENSE). It is not affiliated with Icons8 and is not approved or supported by them.
+> Names, logos and trademarks belong to their owners and are used here only to say where the code comes from. The original
+> copyright and license notices are kept ([LICENSE](LICENSE), [NOTICE](NOTICE)).
+>
+> **What is changed.** Base: Hub v1.13.0; every change is in the git history and in [CHANGES.md](CHANGES.md) under "Fork".
+> Four engines side by side — Claude Code, Codex, Antigravity and OpenCode — each with its own sign-in; a model window
+> (provider, model, level) for a session and for a project, with search and pins for long model lists; limit plates per
+> engine (they fold) and, for OpenCode, what is left on its providers' accounts; rules for switching a session to another
+> engine that reach the executors under it; projects that group directions with a model and rules of their own; the bans of
+> a hub session on Antigravity; an isolated development copy (sandbox) and a tool that runs the fork as the hub of an
+> existing state folder.
+>
+> **Install this fork.** The one-line installers below install the original Hub. To run this fork, clone it and use the
+> installer of your system from the clone: `git clone https://github.com/sanchopanda/hub-fork.git && cd hub-fork && sh deploy/mac/install.sh`
+> (macOS), `sh deploy/install.sh` (Linux), `deploy/windows/install.ps1` (Windows).
+<!-- /fork-notice -->
+
 <h1 align="center"><img src="media/brand/hub-logo.png" alt="Hub logo" width="44" align="absmiddle">&nbsp;Hub</h1>
 
 <p align="center">

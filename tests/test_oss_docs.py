@@ -41,6 +41,12 @@ def read(name):
         return f.read()
 
 
+def without_fork_notice(text):
+    """The fork's notice at the top of README.md (whose code this is, what is changed) names the original and its organization on
+    purpose; the rules of the public text hold for everything else."""
+    return re.sub(r"<!-- fork-notice -->.*?<!-- /fork-notice -->\n*", "", text, flags=re.S)
+
+
 def load_tool(name):
     spec = importlib.util.spec_from_file_location(name, os.path.join(ROOT, "tools", "dev", name + ".py"))
     mod = importlib.util.module_from_spec(spec)
@@ -106,8 +112,8 @@ class Docs(unittest.TestCase):
         self.assertLess(len(en[note:en.index("## Quick start")].splitlines()), 12)
 
     def test_readme_calls_the_product_just_hub(self):
-        # the product is "Hub"; "Hub by Icons8" stays only as the name of the launcher file
-        en = read("README.md")
+        # the product is "Hub"; "Hub by Icons8" stays only as the name of the launcher file (and in the fork's notice of whose code this is)
+        en = without_fork_notice(read("README.md"))
         self.assertIn("&nbsp;Hub</h1>", en)
         self.assertNotIn("by Icons8", en.replace("Hub by Icons8.app", ""))
 
@@ -144,7 +150,7 @@ class Docs(unittest.TestCase):
         for name in DOCS + ["tools/dev/readme_demo.py"] + [f"tools/dev/readme_media/{n}" for n in
                                                           sorted(os.listdir(os.path.join(ROOT, "tools", "dev", "readme_media")))
                                                           if n.endswith(".html")]:
-            for n, line in enumerate(read(name).splitlines(), 1):
+            for n, line in enumerate(without_fork_notice(read(name)).splitlines(), 1):
                 for f in forms:
                     self.assertIsNone(f.search(line), f"{name}:{n}: forbidden form {f.pattern!r}")
                 self.assertNotRegex(line, r"<set before|TODO|FIXME|XXX|lorem", f"{name}:{n}")
