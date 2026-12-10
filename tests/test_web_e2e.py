@@ -11923,6 +11923,29 @@ class PageInChrome(test_web.WebTest):
                         {"eval": "JSON.stringify([...document.querySelectorAll('#limbar .limbal')].map((e) => e.textContent))"})
         self.assertEqual(json.loads(got[-1]["eval"]), ["DeepSeek: no data"])
 
+    def test_the_limit_plates_fold_to_one_line_and_the_browser_remembers_it(self):
+        # the plates at the top of the sidebar have a head with an arrow: folded, one short line — the most used engine and its percent;
+        # the choice is the browser's (localStorage: a look, not a setting), it stays after a reload
+        now = time.time()
+        self.ev("limits.read", None, provider="claude", windows=[{"key": "five_hour", "label": "5h", "used": 0.62, "resets": now + 8000},
+                                                                  {"key": "seven_day", "label": "week", "used": 0.31, "resets": now + 3 * 86400}],
+                error=None, channel="core", owner=False)
+        self.ev("limits.read", None, provider="agy", windows=[{"key": "gemini_seven_day", "label": "Gemini week", "used": 0.84, "resets": now + 4 * 86400}],
+                error=None, channel="core", owner=False)
+        head = ("JSON.stringify([document.querySelector('#limbar .limhead')?.textContent || null, document.querySelector('#limbar .limhead')?.getAttribute('aria-expanded'), "
+                "document.querySelectorAll('#limbar .limplate').length, document.querySelector('#limbar').getBoundingClientRect().height])")
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/"}, {"until": "document.querySelector('#limbar .limhead')", "ms": 8000}, {"eval": head},
+                        {"eval": "(document.querySelector('#limbar .limhead').click(), 1)"}, {"sleep": 300}, {"eval": head},
+                        {"go": f"http://127.0.0.1:{self.port}/"}, {"until": "document.querySelector('#limbar .limhead')", "ms": 8000}, {"eval": head},
+                        {"eval": "(document.querySelector('#limbar .limhead').click(), 1)"}, {"sleep": 300}, {"eval": head})
+        open_, folded, again, reopened = (json.loads(got[i]["eval"]) for i in (2, 5, 8, 11))
+        self.assertEqual((open_[1], open_[2]), ("true", 4))                                 # open: every engine's plate
+        self.assertEqual((folded[1], folded[2]), ("false", 0))                              # folded: no plates
+        self.assertIn("Antigravity 84%", folded[0])                                         # the most used engine and its percent
+        self.assertLess(folded[3], open_[3] / 2)
+        self.assertEqual((again[1], again[2]), ("false", 0))                                # after a reload it is still folded
+        self.assertEqual((reopened[1], reopened[2]), ("true", 4))
+
     def installed_only(self, *names):
         """The engines whose program the machine has, for the page of this test (core/enginecatalog.installed)."""
         from unittest import mock

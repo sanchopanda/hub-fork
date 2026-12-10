@@ -493,6 +493,11 @@ a.card-ref { text-decoration: underline dotted 1px; text-underline-offset: 3px; 
    never a warning: no colour by level */
 .limbar { display: grid; gap: 5px; padding: 4px var(--space-3) 8px; font-size: var(--text-xs); line-height: 1.25; color: var(--muted-foreground); }
 .limbar[hidden] { display: none; }
+.limhead { display: flex; align-items: center; gap: 6px; width: 100%; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; text-align: start; }
+.limhead:hover { color: var(--foreground); }
+.limhead:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+.limarrow { width: 1em; flex: none; }
+.limbar.folded { padding-bottom: 4px; }
 .cutcards { display: grid; gap: var(--space-2); padding: 0 var(--space-3) var(--space-2); }
 .cutcards[hidden] { display: none; }
 .cutcard { display: grid; gap: 4px; padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: var(--text-xs); line-height: 1.3; }

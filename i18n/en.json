@@ -4919,6 +4919,8 @@
  "web.project.menu_aria": "Menu of the project {name}",
  "web.project.empty": "No directions in this project yet",
  "web.limbar.label": "Limits of the engines",
+ "web.limbar.collapse": "Fold the limits",
+ "web.limbar.expand": "Show the limits",
  "web.limbar.none": "no data yet",
  "web.limbar.balance": "{provider}: {left}",
  "web.limbar.balance_of": "{provider}: {left} of {total}",

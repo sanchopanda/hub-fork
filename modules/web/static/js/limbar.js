@@ -94,7 +94,10 @@ export function balanceLines() {
   }));
 }
 
-// the strip at the top of the sidebar: one plate per engine, whether or not it has said anything yet
+// the strip at the top of the sidebar: a head with an arrow, then one plate per engine, whether or not it has said anything yet.
+// Folded, it is one short line — the engine that is most used and its percent. The fold is the browser's (a look, not a setting).
+const FOLD = "hub.limbar.folded";
+const folded = () => { try { return localStorage.getItem(FOLD) === "1"; } catch { return false; } };
 export function renderLimbar(host) {
   if (!host) return;
   const board = S.snap?.provider_limits;
@@ -103,8 +106,21 @@ export function renderLimbar(host) {
   host.setAttribute("aria-label", t("web.limbar.label"));
   const now = Date.now() / 1000;
   const have = S.snap?.engines_installed || {};   // only the engines whose program is on this machine (an older core: all four)
-  host.replaceChildren(...ORDER.filter((p) => have[p] !== false).map((p) => {
-    const pl = plate(p, board[p], now), b = el("div", "limplate");
+  const plates = ORDER.filter((p) => have[p] !== false).map((p) => ({ p, pl: plate(p, board[p], now) }));
+  const shut = folded();
+  const top = plates.filter((x) => x.pl.pct != null).reduce((a, b) => (!a || b.pl.pct > a.pl.pct ? b : a), null);
+  const head = el("button", "limhead");
+  head.type = "button";
+  head.setAttribute("aria-expanded", String(!shut));
+  head.title = t(shut ? "web.limbar.expand" : "web.limbar.collapse");
+  head.append(el("span", "limarrow", shut ? "▸" : "▾"), el("span", "limsum", shut ? (top ? `${top.pl.name} ${top.pl.pct}%` : t("web.limbar.label")) : t("web.limbar.label")));
+  head.addEventListener("click", () => {
+    try { localStorage.setItem(FOLD, shut ? "0" : "1"); } catch { /* a browser without storage keeps it until the reload */ }
+    renderLimbar(host);
+  });
+  host.classList.toggle("folded", shut);
+  host.replaceChildren(head, ...(shut ? [] : plates.map(({ p, pl }) => {
+    const b = el("div", "limplate");
     if (pl.note) b.append(el("span", "limn", pl.name), el("span", "limnote", pl.note));
     else {
       const bar = el("span", "limtrack"), fill = el("span", "limfill");
@@ -124,5 +140,5 @@ export function renderLimbar(host) {
     if (pl.stale) b.classList.add("stale");
     if (pl.title) b.title = pl.title;
     return b;
-  }));
+  })));
 }
