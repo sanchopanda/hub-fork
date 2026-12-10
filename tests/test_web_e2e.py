@@ -11537,6 +11537,88 @@ class PageInChrome(test_web.WebTest):
         sets = [(e["data"]["model"], e["data"].get("effort")) for e in self.spooled() if e["type"] == "session.switch_requested"]
         self.assertEqual(sets, [("agy/gemini-4-neon", "low")])
 
+    def seed_many_opencode_models(self):
+        """A long OpenCode list (the real one has ~400): the search shows from 12 models up."""
+        import time as _time
+        self.seed_engine_catalogs()
+        ids = [f"vendor{i}/model-{i}" for i in range(16)] + ["deepseek/deepseek-v4-pro", "deepseek/deepseek-v4-flash", "kimi/k3", "opencode/big-pickle"]
+        with open(os.path.join(self.state, "cache", "engine-models-opencode.json"), "w") as f:
+            json.dump({"ts": _time.time(), "models": [{"id": i, "label": i, "efforts": []} for i in ids]}, f)
+
+    def test_the_model_window_searches_a_long_list_and_pins_models_to_the_top(self):
+        # the search field shows from 12 models up (any provider: Claude's two have none); it matches a substring in any case;
+        # a pin puts the model first under "Pinned", in the order of pinning, and stays after a reload (the hub's setting)
+        self.seed_many_opencode_models()
+        self.ev("session.requested", "a", session_id="s-a", cwd="/w", channel="cli", owner=True)
+        self.ev("session.started", "a", session_id="s-a")
+        self.ev("session.info", "a", model="claude-opus-5-5")
+        models = "JSON.stringify([...document.querySelectorAll('.eng-models .eng-opt')].map((b) => b.textContent))"
+        heads = "JSON.stringify([...document.querySelectorAll('.eng-models .eng-head')].map((b) => b.textContent))"
+        search = "(() => { const i = document.querySelector('.eng-dlg .eng-search'); return i && !i.hidden ? 1 : 0; })()"
+        typed = lambda q: ("(() => { const i = document.querySelector('.eng-dlg .eng-search'); i.value = " + json.dumps(q)
+                           + "; i.dispatchEvent(new Event('input', {bubbles: true})); return 1; })()")
+        pin = lambda m: (f"(document.querySelector('.eng-models .pin-btn[data-model={json.dumps(m)}]').click(), 1)")
+        open_window = [{"go": f"http://127.0.0.1:{self.port}/#/s/a"}, {"until": "document.querySelector('.stat-mod .menu-btn')"},
+                       {"eval": "(document.querySelector('.stat-mod .menu-btn').click(), 1)"}, {"sleep": 300},
+                       {"eval": "(document.querySelector('.stat-mod .menu [role=menuitem]').click(), 1)"},
+                       {"until": "document.querySelectorAll('.eng-dlg .eng-opt').length > 4", "ms": 8000}]
+        open_opencode = [{"eval": "([...document.querySelectorAll('.eng-dlg .eng-opt')].find((x) => x.textContent === 'OpenCode').click(), 1)"},
+                         {"until": "document.querySelectorAll('.eng-models .eng-opt').length > 12", "ms": 8000}]
+        got = self.page(*open_window, {"eval": search},
+                        *open_opencode, {"eval": search}, {"eval": models},
+                        {"eval": typed("DeepSeek")}, {"eval": models},
+                        {"eval": typed("V4-PRO")}, {"eval": models},
+                        {"eval": typed("nothing like it")}, {"eval": models}, {"eval": "document.querySelector('.eng-models').textContent"},
+                        {"eval": typed("")}, {"eval": pin("kimi/k3")}, {"sleep": 500}, {"eval": pin("deepseek/deepseek-v4-pro")}, {"sleep": 500},
+                        {"eval": models}, {"eval": heads},
+                        *open_window, *open_opencode, {"eval": models}, {"eval": pin("kimi/k3")}, {"sleep": 500}, {"eval": models})
+        n = len(open_window)
+        self.assertEqual(got[n]["eval"], 0)                                          # Claude has two models: no search
+        self.assertEqual(got[n + 2 + 1]["eval"], 1)                                  # OpenCode has twenty: the field is there
+        self.assertEqual(len(json.loads(got[n + 4]["eval"])), 20)
+        base = n + 5
+        self.assertEqual(json.loads(got[base + 1]["eval"]), ["deepseek/deepseek-v4-pro", "deepseek/deepseek-v4-flash"])   # any case
+        self.assertEqual(json.loads(got[base + 3]["eval"]), ["deepseek/deepseek-v4-pro"])
+        self.assertEqual(json.loads(got[base + 5]["eval"]), [])
+        self.assertIn("No model matches", got[base + 6]["eval"])
+        pinned = json.loads(got[base + 12]["eval"])
+        self.assertEqual(pinned[:2], ["kimi/k3", "deepseek/deepseek-v4-pro"])         # in the order they were pinned
+        self.assertEqual(len(pinned), 20)
+        self.assertEqual(json.loads(got[base + 13]["eval"]), ["Pinned", "All models"])
+        again = json.loads(got[-4]["eval"])
+        self.assertEqual(again[:2], ["kimi/k3", "deepseek/deepseek-v4-pro"])         # after a reload: the hub keeps them
+        self.assertEqual(json.loads(got[-1]["eval"])[0], "deepseek/deepseek-v4-pro")  # the same icon takes it off
+
+    def test_the_menu_under_the_input_searches_and_pins_too(self):
+        # the model menu of a session on OpenCode: the search field above the rows, the same matching, a pin per row and the
+        # pinned first; typing keeps the focus in the field through the redraws
+        self.seed_many_opencode_models()
+        self.ev("session.requested", "a", session_id="s-a", cwd="/w", channel="cli", owner=True)
+        self.ev("session.started", "a", session_id="s-a")
+        self.ev("session.model_set", "a", model="opencode/opencode/big-pickle", channel="cli", owner=True)
+        rows = ("JSON.stringify([...document.querySelectorAll('.stat-mod .menu [role=menuitemcheckbox]')].map((b) => b.textContent.replace(/^\\u2713/, '')))")
+        typed = lambda q: ("(() => { const i = document.querySelector('.stat-mod .menu .menu-search'); i.value = " + json.dumps(q)
+                           + "; i.dispatchEvent(new Event('input', {bubbles: true})); return 1; })()")
+        focus = "document.activeElement?.classList.contains('menu-search') ? 1 : 0"
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a"}, {"until": "document.querySelector('.stat-mod .menu-btn')"},
+                        {"eval": "(document.querySelector('.stat-mod .menu-btn').click(), 1)"},
+                        {"until": "document.querySelectorAll('.stat-mod .menu [role=menuitemcheckbox]').length > 12", "ms": 8000}, {"sleep": 200},
+                        {"eval": focus}, {"eval": rows},
+                        {"eval": typed("DEEPSEEK")}, {"sleep": 300}, {"eval": rows}, {"eval": focus},
+                        {"eval": "(document.querySelector('.stat-mod .menu .menu-pin[data-model=\"deepseek/deepseek-v4-flash\"]').click(), 1)"},
+                        {"sleep": 600}, {"eval": rows}, {"eval": focus},
+                        {"eval": typed("")}, {"sleep": 300}, {"eval": rows},
+                        {"eval": "document.querySelector('.stat-mod .menu').textContent"})
+        self.assertEqual(got[5]["eval"], 1)                                           # opening the menu puts the cursor in the search
+        self.assertEqual(len(json.loads(got[6]["eval"])), 20)
+        self.assertEqual(len(json.loads(got[9]["eval"])), 2)                          # only what holds "deepseek"
+        self.assertEqual(got[10]["eval"], 1)                                          # the redraw kept the focus
+        self.assertEqual(json.loads(got[13]["eval"])[0], "deepseek/deepseek-v4-flash")   # pinned: first, in the filtered list too
+        self.assertEqual(got[14]["eval"], 1)
+        self.assertEqual(json.loads(got[17]["eval"])[0], "deepseek/deepseek-v4-flash")
+        self.assertEqual(len(json.loads(got[17]["eval"])), 20)
+        self.assertIn("Pinned", got[18]["eval"])
+
     def test_the_model_window_says_who_follows_and_asks_about_the_pinned_ones(self):
         # the choice goes down to the executors a session raised: the line under the rows names the ones that follow, a
         # session the owner chose a model for himself is asked (marked beforehand), "Move all" and Apply send the answers

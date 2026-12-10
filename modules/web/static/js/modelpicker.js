@@ -2,7 +2,8 @@
 // a menu above the row with the current choice marked; the choice goes through the existing /api/session/model and
 // /api/session/effort (the session is restarted with the same conversation).
 import { S, isRunner, render } from "./state.js";
-import { moreMenu } from "./menu.js";
+import { moreMenu, menuQuery } from "./menu.js";
+import { searchable, matching, split, pinIcon, pinTitle, togglePin } from "./modelpins.js";
 import { banner, post } from "./api.js";
 import { t } from "./i18n.js";
 import { el } from "./dom.js";
@@ -97,7 +98,7 @@ export const modelLabel = (s) => current(s).label;
 
 // items for choosing one of the values, with the chosen one marked; the choice is post(path, {session, ...}); until the
 // core answers, this choice's button is disabled and a second choice is not sent
-function options(s, { key, own, ids, title, path, body, lock }) {
+function options(s, { key, own, ids, title, path, body, lock, pin }) {
   const choose = async (id) => {
     if (id === own || changing.has(key + s.name)) return;
     changing.add(key + s.name);
@@ -108,12 +109,13 @@ function options(s, { key, own, ids, title, path, body, lock }) {
     else if (r.data?.queued) banner(r.data.text);
     render();
   };
-  return ids.map((id) => ({ label: title(id), checked: id === own, onClick: () => choose(id), ...(lock && id !== own ? { disabled: true } : {}) }));
+  return ids.map((id) => ({ label: title(id), checked: id === own, onClick: () => choose(id), ...(lock && id !== own ? { disabled: true } : {}),
+    ...(pin?.(id) || {}) }));
 }
 
 // the button under the input field: a caption (shorter when narrow), a menu above the row, focus on the marked item
-function button(s, { key, cls, items, label, short, change, aria }) {
-  const m = moreMenu(key + ":" + s.name, items, label, { up: true, focusChecked: true });
+function button(s, { key, cls, items, label, short, change, aria, search = "" }) {
+  const m = moreMenu(key + ":" + s.name, items, label, { up: true, focusChecked: true, search });
   m.classList.add(cls);
   const b = m.querySelector(".menu-btn");
   b.className = "linkbtn menu-btn";
@@ -161,14 +163,24 @@ export function modelControl(s) {
   if (isBare(marked)) marked = ids[0] || marked;
   for (const id of [own, marked]) if (!isBare(id) && !ids.includes(id)) ids.push(id);   // what the session has and the list lacks — its own row
   const gone = !isInstalled(s.provider || "claude");   // the session's engine is not on this machine: its models cannot be chosen
-  const items = options(s, { key: "model", own: marked, ids, lock: gone,
+  // search from SEARCH_MIN rows up; a pin per row; the pinned ones go first (in pin order) under their heading
+  const provider = s.provider || "claude", bare = (id) => (claude || !id.startsWith(provider + "/") ? id : id.slice(provider.length + 1));   // pins are kept by the engine's own id
+  const all = ids.map((id) => ({ id: bare(id), full: id, label: claude ? (id === marked ? label : modelTitle(id)) : names.get(id) || bare(id) }));
+  const long = searchable(all), found = long ? matching(all, menuQuery("model:" + s.name)) : all;
+  const [pinned, others] = split(found, provider);
+  const shownIds = [...pinned, ...others].map((m) => m.full);
+  const pins = (id) => ({ pin: { id: bare(id), on: pinned.some((m) => m.full === id), title: pinTitle(provider, bare(id)), icon: pinIcon, onClick: () => togglePin(provider, bare(id)) } });
+  const items = options(s, { key: "model", own: marked, ids: shownIds, lock: gone, pin: gone ? null : pins,
     title: (id) => claude ? (id === marked ? label : modelTitle(id)) : names.get(id) || id.slice(s.provider.length + 1),   // Claude's marked row: the full name of the running model
     path: "/api/session/model", body: (id) => ({ model: id }) });
+  if (pinned.length && others.length) items.splice(pinned.length, 0, { text: t("web.engines.all_head") });
+  if (pinned.length) items.unshift({ text: t("web.engines.pins_head") });
+  if (long && !found.length) items.push({ text: t("web.engines.no_match") });
   if (gone) items.unshift({ text: `${t("web.engines.not_installed")} — ${installHint(s.provider || "claude")}` }, { sep: true });
   items.unshift({ label: t("web.engines.open"), onClick: () => openEnginePicker(s) }, { sep: true });   // provider, model, level
   if (isRunner(s)) items.unshift({ text: t("web.dock.model_executor_note") }, { sep: true });
   items.push(...[{ sep: true }, effortHead(s), ...effortOptions(s)].map((it) => ({ ...it, cls: "mod-eff" })));
-  const m = button(s, { key: "model", cls: "stat-mod", items, label, short: cur.short,
+  const m = button(s, { key: "model", cls: "stat-mod", items, label, short: cur.short, search: long ? t("web.engines.search") : "",
     change: t("web.dock.model_change"), aria: t("web.dock.model_aria", { model: label }) });
   m.querySelector(".menu-btn").classList.add("stat-model");
   return m;

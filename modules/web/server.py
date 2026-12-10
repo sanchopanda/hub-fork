@@ -25,7 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 if __name__ == "__main__":   # before the imports: output and files are UTF-8 under any locale
     import platforms
     platforms.current.utf8_mode([os.path.realpath(__file__)] + sys.argv[1:])
-from core import board, catalog, coretext, cutout, forms, httpd, i18n, journal, limitresume, minihub, modelcall, modstate, owner, parking, pluginstyle, shown, spool, tools, views  # noqa: E402
+from core import board, catalog, coretext, cutout, forms, httpd, i18n, journal, limitresume, minihub, modelcall, modelpins, modstate, owner, parking, pluginstyle, shown, spool, tools, views  # noqa: E402
 import platforms  # noqa: E402
 from modules.voice import transcribe as voice  # noqa: E402
 from modules.jira import links as jira  # noqa: E402
@@ -1016,6 +1016,16 @@ class Web:
                 cfg["title"] = title
             self.put("settings.changed", None, {"what": "title"})   # the page gets a snapshot right away
             return 200, {"ok": True, "text": self.t("web.srv.title_set", title=title)}
+        if path == "/api/engines/pin":   # the pin on a model of the model window / menu: model_pins in hub.json (core/modelpins.py)
+            if not isinstance(body.get("on"), bool):
+                return 400, self.t("web.srv.pin_bad")
+            with self.market().editing() as cfg:
+                pins, problem = modelpins.put(cfg, str(body.get("provider") or ""), body.get("model"), body["on"])
+                kept = modelpins.read(cfg)
+            if problem:
+                return 400, self.t("web.srv.pin_limit", n=modelpins.MAX) if problem == "limit" else self.t("web.srv.pin_bad")
+            self.put("settings.changed", None, {"what": "model_pins"})   # every tab gets a snapshot with the new order
+            return 200, {"ok": True, "pins": kept}
         if path == "/api/settings/set":  # the Settings tab: only the allowlist in modules/web/settings.py
             return self.settings_set(str(body.get("key") or ""), body.get("value"))
         if path.startswith("/api/schedule/"):
@@ -1961,6 +1971,7 @@ class Web:
                 # the hub's name is in settings; another hub of this machine without one goes by its instance name
                 "hub_title": cfg.get("title") or self.instance_name() or i18n.tr(lang, "web.hub.default_title"),
                 "hub_name": cfg.get("title") or self.instance_name() or "",   # the hub row's label: "Hub" + name
+                "model_pins": modelpins.read(cfg),   # the models the owner keeps at the top of a provider's list
                 # the Reactions module: when off there are no icons; up to which event it is answered (taken) is always
                 # present: collapsing the answered is a page checkbox, not the module
                 "reactions": (snap.get("reactions") or {}) if reactions_on(cfg)

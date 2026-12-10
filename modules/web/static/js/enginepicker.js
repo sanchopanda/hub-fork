@@ -9,6 +9,7 @@ import { banner, post } from "./api.js";
 import { t } from "./i18n.js";
 import { S, render } from "./state.js";
 import { plate } from "./limbar.js";
+import { searchable, matching, split, pinButton } from "./modelpins.js";
 
 const NAMES = { claude: "Claude", codex: "Codex", agy: "Antigravity", opencode: "OpenCode" };
 const ORDER = ["claude", "codex", "agy", "opencode"];
@@ -81,6 +82,15 @@ export function openEnginePicker(s, project = false) {
   const dlg = el("dialog", "eng-dlg");
   dlg.setAttribute("aria-label", t("web.engines.title", { name: label }));
   const providers = el("div", "eng-choices"), models = el("div", "eng-models"), levels = el("div", "eng-choices");
+  const search = el("input", "eng-search");   // a long list (more than SEARCH_MIN models, any provider): the models that hold the words
+  search.type = "search";
+  search.placeholder = search.title = t("web.engines.search");
+  search.setAttribute("aria-label", search.placeholder);
+  search.autocomplete = "off";
+  search.hidden = true;
+  search.addEventListener("input", () => draw());
+  const modelBox = el("div", "eng-modelbox");
+  modelBox.append(search, models);
   const status = el("div", "eng-status"), follow = el("div", "eng-follow"), apply = el("button", "btn", t("web.engines.apply")), cancel = el("button", "btn ghost", t("web.engines.cancel"));
   apply.type = cancel.type = "button";
   apply.disabled = !project;   // a session's window opens on the real model: until the list is in there is nothing to mark
@@ -167,8 +177,23 @@ export function openEnginePicker(s, project = false) {
     if (!project) settle();
     models.replaceChildren();
     if (project) choice(models, t("web.engines.model_default"), !pick.model, () => { pick.model = ""; draw(); });   // a project may have no model of its own
-    for (const m of modelsOf()) choice(models, m.label || m.id, pick.model === m.id, () => { pick.model = m.id; pick.effort = ""; draw(); }, m.id);
-    if (pick.model && !modelsOf().some((m) => m.id === pick.model)) choice(models, pick.model, true, () => {});   // what the session has, and the list lacks
+    const listed = modelsOf();
+    search.hidden = !searchable(listed);
+    const found = search.hidden ? listed : matching(listed, search.value);
+    const [pinned, others] = split(found, pick.provider);
+    // a model is a button and its pin; with pins there are two groups — "Pinned" (in the order of pinning) and "All models"
+    const add = (m) => {
+      const cell = el("span", "eng-m");
+      choice(cell, m.label || m.id, pick.model === m.id, () => { pick.model = m.id; pick.effort = ""; draw(); }, m.id);
+      cell.append(pinButton(pick.provider, m.id, draw));
+      models.append(cell);
+    };
+    if (pinned.length) models.append(el("div", "eng-head", t("web.engines.pins_head")));
+    pinned.forEach(add);
+    if (pinned.length && others.length) models.append(el("div", "eng-head", t("web.engines.all_head")));
+    others.forEach(add);
+    if (!found.length && listed.length) models.append(el("span", "eng-none", t("web.engines.no_match")));
+    if (pick.model && !listed.some((m) => m.id === pick.model)) choice(models, pick.model, true, () => {});   // what the session has, and the list lacks
     levels.replaceChildren();
     const have = levelsOf();
     if (have.length) {
@@ -195,7 +220,7 @@ export function openEnginePicker(s, project = false) {
   const foot = el("div", "eng-foot");
   foot.append(cancel, apply);
   dlg.append(el("h3", "eng-title", t("web.engines.title", { name: label })),
-    row(t("web.engines.provider"), providers), row(t("web.engines.model"), models), row(t("web.engines.effort"), levels), follow, status, foot);
+    row(t("web.engines.provider"), providers), row(t("web.engines.model"), modelBox), row(t("web.engines.effort"), levels), follow, status, foot);
   document.body.append(dlg);
   dlg.showModal();
   status.textContent = t("web.engines.loading");

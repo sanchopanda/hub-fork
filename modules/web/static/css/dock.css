@@ -330,6 +330,11 @@ html:not(.th-clean) .composer.rec:has(> .attach):not(:has(> .to-line, > .reply-b
 :is(.stat-mod, .stat-eff) > .menu-btn:disabled { opacity: .6; cursor: progress; }
 :is(.stat-mod, .stat-eff) > .menu { min-width: min(250px, calc(100vw - 16px)); max-width: min(320px, calc(100vw - 16px)); }
 :is(.stat-mod, .stat-eff) .menu-text { white-space: normal; }
+/* a long list of models: the menu scrolls, its search field stays on top */
+.stat-mod > .menu { max-height: min(60vh, 420px); overflow-y: auto; }
+.stat-mod > .menu .menu-search { position: sticky; top: 0; margin-bottom: var(--space-1); background: var(--card); }
+.menu-row { display: flex; align-items: center; }
+.menu-row > .menu-item { flex: 1; min-width: 0; width: auto; }
 /* narrow, everything on one line: the model shows as its family name, without an arrow; there is no room for the
    level (the folder would shrink to zero) — it is a section in the model menu; next to the executors chip there is no
    room for the model either — both stay, as before, in the folder tooltip */
@@ -465,6 +470,16 @@ a.card-ref { text-decoration: underline dotted 1px; text-underline-offset: 3px; 
 .eng-opt.on { background: var(--primary); color: var(--primary-foreground); border-color: transparent; }
 .eng-opt.off, .eng-opt:disabled { opacity: 0.45; cursor: not-allowed; }
 .eng-none { color: var(--muted-foreground); padding-block: 6px; }
+/* search and pins of a long list (static/js/modelpins.js): the field above the models, a push-pin beside every model */
+.eng-modelbox { display: grid; gap: var(--space-2); min-width: 0; }
+.eng-search, .menu-search { width: 100%; min-height: 30px; padding: 0 var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-sm); background: transparent; color: var(--foreground); font: inherit; box-sizing: border-box; }
+.eng-head { flex-basis: 100%; color: var(--muted-foreground); font-size: var(--text-xs); }
+.eng-m { display: inline-flex; align-items: center; gap: 2px; }
+.pin-btn, .menu-pin { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted-foreground); cursor: pointer; opacity: .45; }
+.pin-btn .icon, .menu-pin .icon { width: 14px; height: 14px; fill: currentColor; transform: rotate(35deg); }
+.pin-btn:hover, .menu-pin:hover, .pin-btn.on, .menu-pin.on { opacity: 1; }
+.pin-btn.on, .menu-pin.on { color: var(--primary); }
+.pin-btn:focus-visible, .menu-pin:focus-visible { outline: 2px solid var(--ring); }
 .eng-status { min-height: 1.2em; color: var(--muted-foreground); font-size: var(--text-sm); }
 .eng-follow { margin-block: var(--space-3); display: grid; gap: var(--space-2); font-size: var(--text-sm); }
 .eng-follow:empty { display: none; }

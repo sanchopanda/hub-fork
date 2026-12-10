@@ -9,11 +9,20 @@ let openKey = null;       // which menu is open
 let focusIdx = -1;        // the focused item: after a redraw focus returns to it
 let justOpened = false;   // the entrance animates once, not on every snapshot redraw
 let bound = false;
+let query = "";           // what the open menu's search field holds (a menu with `search`); it starts empty with every opening
+let fresh = false;        // the menu was just opened and nothing is focused yet: a search field that appears now (the list was still loading) gets the cursor
+let typing = false;       // the cursor is in the search field: a redraw puts it back there (the field is a new node each time)
+
+// what the search field of the menu under this key holds now ("" for a menu that is not open)
+export const menuQuery = (key) => (openKey === key ? query : "");
 
 function close(refocus) {
   const key = openKey;
   openKey = null;
   focusIdx = -1;
+  query = "";
+  typing = false;
+  fresh = false;
   render();
   if (refocus) document.querySelector(`.menu-btn[data-key="${CSS.escape(key)}"]`)?.focus();
 }
@@ -33,8 +42,11 @@ function bind() {
 
 // items: {label, onClick, title?, checked?, disabled?} — an item (checked — a tick: menuitemcheckbox; disabled — visible,
 // focusable and has a tooltip with the reason, but a click does nothing); {text} — an explanation without an action;
-// {sep: true} — a separator; cls on any of them — the node's class (an item hidden by its style is skipped by the arrow keys)
-export function moreMenu(key, items, label = t("web.menu.more"), { up = false, focusChecked = false } = {}) {
+// {sep: true} — a separator; cls on any of them — the node's class (an item hidden by its style is skipped by the arrow keys);
+// pin: {on, title, onClick} on an item — a push-pin beside it (the menu stays open, the pin is not in the arrow-key order);
+// search: a placeholder — a search field on top: the menu is opened with the cursor in it, the caller filters the items
+// by menuQuery(key) (the field is drawn anew with every redraw, its text and cursor are kept here)
+export function moreMenu(key, items, label = t("web.menu.more"), { up = false, focusChecked = false, search = "" } = {}) {
   bind();
   const wrap = el("div", "menu-wrap");
   const open = openKey === key;
@@ -46,7 +58,10 @@ export function moreMenu(key, items, label = t("web.menu.more"), { up = false, f
   btn.addEventListener("click", () => {
     openKey = open ? null : key;
     justOpened = !open;
-    focusIdx = open ? -1 : !focusChecked ? 0   // focusChecked — a pick from a list: focus goes to the chosen one
+    query = "";
+    fresh = !open;
+    typing = !open && !!search;
+    focusIdx = open || search ? -1 : !focusChecked ? 0   // focusChecked — a pick from a list: focus goes to the chosen one
       : Math.max(0, items.filter((it) => !it.text && !it.sep).findIndex((it) => it.checked));
     render();
   });
@@ -57,6 +72,20 @@ export function moreMenu(key, items, label = t("web.menu.more"), { up = false, f
   menu.setAttribute("role", "menu");
   menu.setAttribute("aria-label", label);
   const acts = [];
+  let box = null;
+  if (search) {
+    box = el("input", "menu-search");
+    box.type = "search";
+    box.placeholder = search;
+    box.value = query;
+    box.setAttribute("aria-label", search);
+    box.autocomplete = "off";
+    box.addEventListener("input", () => { query = box.value; typing = true; render(); });
+    box.addEventListener("focus", () => { typing = true; focusIdx = -1; });
+    box.addEventListener("blur", () => queueMicrotask(() => { if (box.isConnected) typing = false; }));   // a redraw removes the node: that is not leaving the field
+    menu.append(box);
+    if (fresh) { typing = true; fresh = false; }
+  }
   for (const it of items) {
     const cls = it.cls ? " " + it.cls : "";
     if (it.sep) { const s = el("div", "menu-sep" + cls); s.setAttribute("role", "separator"); menu.append(s); continue; }
@@ -70,14 +99,25 @@ export function moreMenu(key, items, label = t("web.menu.more"), { up = false, f
     if (it.disabled) b.setAttribute("aria-disabled", "true");
     const at = acts.length;
     b.addEventListener("click", () => { if (it.disabled) return; close(false); it.onClick(); });
-    b.addEventListener("focus", () => { focusIdx = at; });
+    b.addEventListener("focus", () => { focusIdx = at; typing = false; fresh = false; });
     acts.push(b);
-    menu.append(b);
+    if (!it.pin) { menu.append(b); continue; }
+    const rowEl = el("div", "menu-row" + cls), pin = el("button", "menu-pin" + (it.pin.on ? " on" : ""));
+    pin.type = "button";
+    pin.tabIndex = -1;
+    pin.title = it.pin.title;
+    pin.dataset.model = it.pin.id;
+    pin.setAttribute("aria-label", it.pin.title);
+    pin.setAttribute("aria-pressed", String(!!it.pin.on));
+    pin.append(it.pin.icon());
+    pin.addEventListener("click", (e) => { e.stopPropagation(); e.preventDefault(); it.pin.onClick(); });
+    rowEl.append(b, pin);
+    menu.append(rowEl);
   }
   menu.addEventListener("keydown", (e) => {
     const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
     if (e.key === "Tab") return close(false);   // Tab moves on through the page, the menu closes
-    if (!step && e.key !== "Home" && e.key !== "End") return;
+    if (!step && (e.key !== "Home" && e.key !== "End" || e.target === box)) return;   // Home and End in the field move its cursor
     const seen = acts.filter((b) => b.getClientRects().length), at = seen.indexOf(acts[focusIdx]);
     if (!seen.length) return;
     const to = step ? (Math.max(at, step > 0 ? -1 : 0) + step + seen.length) % seen.length : e.key === "Home" ? 0 : seen.length - 1;
@@ -94,7 +134,8 @@ export function moreMenu(key, items, label = t("web.menu.more"), { up = false, f
     if (m && (getComputedStyle(menu).direction === "rtl" ? m.right > p.right : m.left < p.left)) menu.classList.add("from-left");
   });
   // the node is not on the page yet; an item hidden by its style (the head's switches on a wide screen) cannot take the focus: the first one shown does
-  if (focusIdx >= 0) queueMicrotask(() => {
+  if (box && typing) queueMicrotask(() => { box.focus(); box.setSelectionRange(box.value.length, box.value.length); });
+  else if (focusIdx >= 0) queueMicrotask(() => {
     const want = acts[Math.min(focusIdx, acts.length - 1)];
     (want?.getClientRects().length ? want : acts.find((b) => b.getClientRects().length))?.focus();
   });
