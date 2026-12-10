@@ -206,3 +206,37 @@ class Replay(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ProviderChange(unittest.TestCase):
+    """Codex -> Antigravity: what the engine of before said about its model is not the new engine's (the caption and the marked row
+    read it), and the new one is started with no model of the old one."""
+
+    def fold(self):
+        f = Fold()
+        f.ev("session.model_set", "loose", model="codex/gpt-old", **OWNER)
+        f.ev("session.info", "loose", host="codex", model="gpt-old", effort="medium", cwd="/x")
+        return f
+
+    def test_the_old_engines_model_is_not_kept_in_the_info(self):
+        f = self.fold()
+        self.assertEqual(f.st["sessions"]["loose"]["info"]["model"], "gpt-old")
+        _, why = f.ev("session.model_set", "loose", model="agy/", **OWNER)
+        self.assertIsNone(why)
+        info = f.st["sessions"]["loose"]["info"]
+        self.assertNotIn("model", info)
+        self.assertNotIn("effort", info)
+        self.assertEqual(f.model("loose"), "agy/")
+
+    def test_the_same_engine_keeps_what_it_said(self):
+        f = self.fold()
+        f.ev("session.model_set", "loose", model="codex/gpt-other", **OWNER)
+        self.assertEqual(f.st["sessions"]["loose"]["info"]["model"], "gpt-old")   # not yet restarted: still its caption
+
+    def test_the_new_engine_is_launched_with_no_model_of_the_old_one(self):
+        from core import engines
+        f = self.fold()
+        f.ev("session.model_set", "loose", model="agy/", **OWNER)
+        choice = engines.parse(f.model("loose"))
+        self.assertEqual((choice.provider, choice.model), ("agy", ""))
+        self.assertEqual(engines.agy_id(choice.model, ""), "")   # no --model: the engine's own

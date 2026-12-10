@@ -4044,6 +4044,10 @@ def _apply_model(st, sess, model, asked, pin):
             sess.pop("effort", None)
     after = _provider_key(st, sess)
     if after != before:   # another engine, another conversation: it is handed the work when the next message reaches it
+        # what the engine of before said about its model and level is not the new one's: the page captions and marks by it
+        # until the new process says its own (a Codex model under "Antigravity")
+        if isinstance(sess.get("info"), dict):
+            sess["info"] = {k: v for k, v in sess["info"].items() if k not in ("model", "effort")}
         sess["owes_handoff"] = {**({"cut": True} if sess.get("limit_cut") else {}),   # the turn was cut: the account says where
                                 "from": engines.NAMES.get(before, before), "to": engines.NAMES.get(after, after),
                                "since": (sess.get("seen_by") or {}).get(after, 0)}

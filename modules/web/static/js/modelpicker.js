@@ -6,7 +6,7 @@ import { moreMenu } from "./menu.js";
 import { banner, post } from "./api.js";
 import { t } from "./i18n.js";
 import { el } from "./dom.js";
-import { openEnginePicker, providerName, modelsOf, installHint, isInstalled } from "./enginepicker.js";
+import { openEnginePicker, providerName, modelsOf, installHint, isInstalled, infoOf, levelDefault } from "./enginepicker.js";
 
 const changing = new Set();   // "model|effort" + the session whose change is still waiting for the core's answer: a second choice is not sent
 
@@ -43,7 +43,7 @@ const shortTitle = (id) => parse(id)?.family || modelTitle(id).replace(/ \(1M\)$
 // is chosen); if another was chosen and the session has not restarted yet — the chosen one, otherwise the menu and the
 // button disagree
 function shown(s) {
-  const own = s.model || "default", run = s.info?.model;
+  const own = s.model || "default", run = infoOf(s)?.model;
   const same = run === own || "codex/" + run === own   // a Codex session reports the bare id
     || parse(run || "")?.family.toLowerCase() === own.replace(/\[1m\]$/i, "");   // an alias matches by family
   return run && (own === "default" || same) ? run : own;
@@ -52,8 +52,22 @@ function shown(s) {
 // the model a session of another engine runs on, as a row of its provider's list: {id: "<provider>/<model>", level, name}
 // (name — from the list, null until it is read). The engine names the level inside the id (gemini-4-neon-low), the list does not
 const LEVEL = /-(low|medium|high|xhigh)$/;
+const isBare = (id) => id === "default" || /^(agy|opencode|codex)\/$/.test(id);   // nothing specific: "default" is Claude's, `<provider>/` another engine's
+
+// the models of the session's own engine as rows {id, label, efforts}: Claude's from the snapshot, the other engines' from their lists
+// (GET /api/engines; null until read). No "Default" row: a session always runs on some model, and the menu says which
+function listFor(s) {
+  const provider = s.provider && s.provider !== "claude" ? s.provider : null;
+  if (!provider) {
+    const all = S.snap?.commands?.efforts || [], per = S.snap?.commands?.model_efforts;
+    return (S.snap?.commands?.models || []).filter((id) => id !== "default")
+      .map((id) => ({ id, label: modelTitle(id), efforts: per?.[id] ? all.filter((e) => per[id].includes(e)) : all }));
+  }
+  const listed = modelsOf(provider, render);
+  return listed && listed.map((m) => ({ id: `${provider}/${m.id}`, label: m.label || m.id, efforts: m.efforts || [] }));
+}
 function onProvider(s) {
-  const provider = s.provider, run = s.info?.model;
+  const provider = s.provider, run = infoOf(s)?.model;
   if (!provider || provider === "claude" || !run) return null;
   const listed = modelsOf(provider, render) || [], names = new Map(listed.map((m) => [m.id, m.label || m.id]));
   let base = run.startsWith(provider + "/") ? run.slice(provider.length + 1) : run, level = "";
@@ -73,6 +87,10 @@ function current(s) {
     return { label, short: label, marked: run.id, now: run.id };
   }
   const now = shown(s);
+  if (isBare(now)) {   // nothing chosen, and the engine has not said which model it runs: the first of its list stands for it
+    const first = listFor(s)?.[0];
+    if (first) return { label: first.label, short: s.provider && s.provider !== "claude" ? first.label : shortTitle(first.id), marked: first.id, now: first.id };
+  }
   return { label: modelTitle(now), short: shortTitle(now), marked: own, now };
 }
 export const modelLabel = (s) => current(s).label;
@@ -111,56 +129,45 @@ function button(s, { key, cls, items, label, short, change, aria }) {
 // just "effort"
 // the level the session really has: the chosen one, the one the engine reported, the one inside the model's id (agy), and when
 // nothing says — "Default effort"
-const effortNow = (s) => s.effort || s.info?.effort || onProvider(s)?.level || "";
+const effortNow = (s) => s.effort || infoOf(s)?.effort || onProvider(s)?.level || levelDefault(levelsOf(s));
 export const effortLabel = (s) => effortNow(s) || t("web.dock.effort_default");
 const effortHead = (s) => ({ text: t("web.dock.effort_now", { effort: effortLabel(s) }) });
-// the levels the session's model knows (a hub on Codex: commands.model_efforts; elsewhere every level); its own level
-// stays listed even when the model does not know it — the menu shows what is set
-function efforts(s) {
-  const all = S.snap?.commands?.efforts || [], per = S.snap?.commands?.model_efforts;
-  const known = per && (per[s.model || "default"] || (s.info?.model && per["codex/" + s.info.model]));
-  return [...new Set([...(known ? all.filter((e) => known.includes(e)) : all), ...(effortNow(s) ? [effortNow(s)] : []), "default"])];
+// the levels the session's model knows (its engine's list; a hub on Codex: commands.model_efforts)
+function levelsOf(s) {
+  const cur = current(s), row = listFor(s)?.find((m) => m.id === cur.marked);
+  if (s.provider && s.provider !== "claude") return row?.efforts || [];
+  const all = S.snap?.commands?.efforts || [], per = S.snap?.commands?.model_efforts, run = infoOf(s)?.model;
+  const known = per && (per[s.model || "default"] || (run && per["codex/" + run]));
+  return known ? all.filter((e) => known.includes(e)) : row?.efforts || all;
 }
-// dflt — the "default" caption: the model menu has its own "Default" next to it, the level has its own
-const effortOptions = (s, dflt) => options(s, { key: "effort", own: effortNow(s) || "default",
-  title: (id) => id === "default" ? dflt : id, ids: efforts(s),
+// its own level stays listed even when the model does not know it — the menu shows what is set
+const efforts = (s) => [...new Set([...levelsOf(s), ...(effortNow(s) ? [effortNow(s)] : [])])];
+const effortOptions = (s) => options(s, { key: "effort", own: effortNow(s), title: (id) => id, ids: efforts(s),
   path: "/api/session/effort", body: (id) => ({ level: id }) });
 
 // the levels are also a section in the model menu (class mod-eff): on a narrow screen there is no level button, and the
 // style shows the section only there — so the level can be changed from a phone too
-// the models of the session's own provider (core/engines.py): Claude's from the snapshot, the other engines' from their lists
-// (GET /api/engines). "Default" is the provider's default model — `<provider>/` — not the hub's, which may be another provider
-function rows(s, own, runId) {
-  const provider = s.provider && s.provider !== "claude" ? s.provider : null;
-  if (!provider) {
-    const ids = [...new Set([...(S.snap?.commands?.models || []), "default"])];
-    if (!ids.includes(own)) ids.splice(-1, 0, own);   // the full id as its own row — before "Default"
-    return { ids, dflt: "default", name: (id) => modelTitle(id) };
-  }
-  const listed = modelsOf(provider, render) || [], names = new Map(listed.map((m) => [`${provider}/${m.id}`, m.label || m.id]));
-  const dflt = provider + "/", ids = [...names.keys(), dflt];
-  for (const id of [own, runId]) if (id && id !== dflt && !ids.includes(id)) ids.splice(-1, 0, id);   // what the session has and the list lacks — its own row
-  return { ids, dflt, name: (id) => id === dflt ? t("web.dock.model_default") : names.get(id) || id.slice(provider.length + 1) };
-}
-
 export function modelControl(s) {
   // the choice is only s.model; info.model merely captions the button and the marked row
-  const own = s.model || "default", cur = current(s), label = cur.label, set = rows(s, own, cur.marked);
-  // the marked row: the model the session runs on; before the engine has said — the provider's default row ("default" is Claude's)
-  let marked = cur.marked === "default" || /^(agy|opencode|codex)\/$/.test(cur.marked) ? set.dflt : cur.marked;
-  const run = s.info?.model;
-  if (!s.provider || s.provider === "claude") if (run && own === "default") {   // Claude: the alias row of the running model
+  const own = s.model || "default", cur = current(s), label = cur.label, claude = !s.provider || s.provider === "claude";
+  const listed = listFor(s) || [], ids = listed.map((m) => m.id), names = new Map(listed.map((m) => [m.id, m.label]));
+  // the marked row: the model the session runs on; before the engine has said — the first of the list (current())
+  let marked = cur.marked;
+  const run = infoOf(s)?.model;
+  if (claude && run && own === "default") {   // Claude: the alias row of the running model
     const fam = parse(run)?.family.toLowerCase(), wide = /\[1m\]$/i.test(run);
-    marked = set.ids.find((id) => id === run || id === "codex/" + run) || (fam && set.ids.find((id) => id === fam + (wide ? "[1m]" : ""))) || marked;
+    marked = ids.find((id) => id === run || id === "codex/" + run) || (fam && ids.find((id) => id === fam + (wide ? "[1m]" : ""))) || run;
   }
+  if (isBare(marked)) marked = ids[0] || marked;
+  for (const id of [own, marked]) if (!isBare(id) && !ids.includes(id)) ids.push(id);   // what the session has and the list lacks — its own row
   const gone = !isInstalled(s.provider || "claude");   // the session's engine is not on this machine: its models cannot be chosen
-  const items = options(s, { key: "model", own: marked, ids: set.ids, lock: gone,
-    title: (id) => !s.provider || s.provider === "claude" ? (id === marked && id !== set.dflt ? label : set.name(id)) : set.name(id),   // Claude's marked row: the full name of the running model
+  const items = options(s, { key: "model", own: marked, ids, lock: gone,
+    title: (id) => claude ? (id === marked ? label : modelTitle(id)) : names.get(id) || id.slice(s.provider.length + 1),   // Claude's marked row: the full name of the running model
     path: "/api/session/model", body: (id) => ({ model: id }) });
   if (gone) items.unshift({ text: `${t("web.engines.not_installed")} — ${installHint(s.provider || "claude")}` }, { sep: true });
   items.unshift({ label: t("web.engines.open"), onClick: () => openEnginePicker(s) }, { sep: true });   // provider, model, level
   if (isRunner(s)) items.unshift({ text: t("web.dock.model_executor_note") }, { sep: true });
-  items.push(...[{ sep: true }, effortHead(s), ...effortOptions(s, t("web.dock.effort_default"))].map((it) => ({ ...it, cls: "mod-eff" })));
+  items.push(...[{ sep: true }, effortHead(s), ...effortOptions(s)].map((it) => ({ ...it, cls: "mod-eff" })));
   const m = button(s, { key: "model", cls: "stat-mod", items, label, short: cur.short,
     change: t("web.dock.model_change"), aria: t("web.dock.model_aria", { model: label }) });
   m.querySelector(".menu-btn").classList.add("stat-model");
@@ -169,6 +176,6 @@ export function modelControl(s) {
 
 export function effortControl(s) {
   const label = effortLabel(s);
-  return button(s, { key: "effort", cls: "stat-eff", items: [effortHead(s), { sep: true }, ...effortOptions(s, t("web.dock.model_default"))],
+  return button(s, { key: "effort", cls: "stat-eff", items: [effortHead(s), { sep: true }, ...effortOptions(s)],
     label, short: label, change: t("web.dock.effort_change"), aria: t("web.dock.effort_aria", { effort: label }) });
 }

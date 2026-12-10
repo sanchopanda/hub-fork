@@ -17,7 +17,7 @@ ENDED = getattr(machines, "ENDED", ("done", "archived"))
 # not on the task board of the snapshot (the first frame of /api/stream is light): closed and handed-in tasks; a new
 # delegation state is on the board unless named here
 OFF_BOARD = (*ENDED, "replied")
-INFO_SHOWN = ("model", "effort", "version", "launcher", "harness", "backbone", "launch_generation", "mcp_failed", "mcp_auth")
+INFO_SHOWN = ("host", "model", "effort", "version", "launcher", "harness", "backbone", "launch_generation", "mcp_failed", "mcp_auth")
 SLEEP = getattr(machines, "SLEEP", ("asleep", "parked", "retired"))
 
 class _Labels(dict):

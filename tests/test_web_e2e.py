@@ -3943,7 +3943,7 @@ class PageInChrome(test_web.WebTest):
         self.assertLess(got[6]["eval"], 30)                                     # on one line
         rows = json.loads(got[9]["eval"])
         self.assertEqual([r for r in rows if r[1] == "true"], [["Sonnet 5.5", "true"], ["high", "true"]])   # the model and level it really runs on
-        self.assertEqual([r[0] for r in rows][-6:], ["low", "medium", "high", "xhigh", "max", "Default effort"])
+        self.assertEqual([r[0] for r in rows][-5:], ["low", "medium", "high", "xhigh", "max"])   # no "Default" row
         self.assertIn("Reasoning effort: high", got[10]["eval"])
         self.assertEqual([(e["type"], e["data"].get("level")) for e in self.spooled() if e["type"].startswith("session.")],
                          [("session.effort_set", "xhigh")])
@@ -11360,7 +11360,7 @@ class PageInChrome(test_web.WebTest):
         self.assertEqual(got[3]["eval"], "Opus 5.5")
         self.assertTrue(got[6]["eval"])                                          # menu above the row
         self.assertEqual(json.loads(got[7]["eval"]), [["Opus 5.5", "true"], ["Sonnet", "false"], ["Fable", "false"],
-                                                      ["Haiku", "false"], ["Default", "false"]])
+                                                      ["Haiku", "false"]])
         self.assertEqual(got[8]["eval"], "true")                                 # focus is on the selected one
         self.assertFalse(got[9]["eval"])                                         # the explanation dialog is gone
         changes = [(e["entity"], e["data"]["model"]) for e in self.spooled() if e["type"] == "session.switch_requested"]
@@ -11382,11 +11382,11 @@ class PageInChrome(test_web.WebTest):
                         {"eval": "(document.querySelector('.stat-mod .menu-btn').click(), 1)"}, {"sleep": 300},
                         {"eval": self.MODEL_ITEMS}, {"eval": "document.querySelector('.stat-mod .menu').textContent"})
         self.assertEqual([r for r in json.loads(got[4]["eval"]) if r[1] == "true"], [["Opus 5.5", "true"]])
-        self.assertEqual(len(json.loads(got[4]["eval"])), 5)                     # alias — without an extra row
+        self.assertEqual(len(json.loads(got[4]["eval"])), 4)                     # alias — without an extra row (no "Default" row)
         self.assertNotIn("executors", got[5]["eval"])
         rows = json.loads(got[-2]["eval"])
         self.assertEqual([r for r in rows if r[1] == "true"], [["Sonnet 5.5", "true"]])
-        self.assertEqual(len(rows), 6)                                           # full id — on its own row
+        self.assertEqual(len(rows), 5)                                           # full id — on its own row
         self.assertIn("The hub picks the model and effort for executors", got[-1]["eval"])
         self.assertFalse([e for e in self.spooled() if e["type"] == "session.switch_requested"])
 
@@ -11462,7 +11462,7 @@ class PageInChrome(test_web.WebTest):
                         {"eval": self.MODEL_ITEMS})
         self.assertEqual(got[2]["eval"], "Sonnet")
         self.assertEqual(json.loads(got[5]["eval"]), [["Opus", "false"], ["Sonnet", "true"], ["Fable", "false"],
-                                                      ["Haiku", "false"], ["Default", "false"]])
+                                                      ["Haiku", "false"]])
 
     EFFORT_ITEMS = ("JSON.stringify([...document.querySelectorAll('.stat-eff .menu [role=menuitemcheckbox]')]"
                     ".map((b) => [b.textContent, b.getAttribute('aria-checked')]))")
@@ -11488,7 +11488,7 @@ class PageInChrome(test_web.WebTest):
         self.assertEqual(got[3]["eval"], "")                                     # not duplicated as text in the row
         self.assertTrue(got[6]["eval"])                                          # menu above the row
         self.assertEqual(json.loads(got[7]["eval"]), [["low", "false"], ["medium", "false"], ["high", "true"],     # the level it really has
-                                                      ["xhigh", "false"], ["max", "false"], ["Default", "false"]])
+                                                      ["xhigh", "false"], ["max", "false"]])
         self.assertEqual(got[8]["eval"], "true")                                 # focus is on the marked one
         self.assertIn("restarts with the same conversation", got[9]["eval"])
         changes = [(e["entity"], e["data"]["level"]) for e in self.spooled() if e["type"] == "session.effort_set"]
@@ -11529,11 +11529,11 @@ class PageInChrome(test_web.WebTest):
                         {"eval": "(document.querySelector('.eng-foot .btn:not(.ghost)').click(), 1)"}, {"sleep": 800})
         first, agy, picked = (json.loads(got[i]["eval"]) for i in (6, 8, 11))
         self.assertEqual(first[0], ["Provider", ["Claude*", "Codex", "Antigravity", "OpenCode"]])
-        self.assertEqual(first[1][1][:3], ["Default", "Opus", "Sonnet"])
+        self.assertEqual(first[1][1], ["Opus*", "Sonnet"])   # the model it runs on is marked; no "Default" row
         self.assertEqual(agy[0][1], ["Claude", "Codex", "Antigravity*", "OpenCode"])
-        self.assertEqual(agy[1][1][:3], ["Default*", "Gemini 4 Neon", "Orchestrator"])
-        self.assertEqual(agy[2][1], ["Default*", "low", "medium", "high"])             # default model: the provider's levels
-        self.assertEqual(picked[2][1], ["Default", "low*", "medium", "high"])          # only the levels agy has
+        self.assertEqual(agy[1][1], ["Gemini 4 Neon*", "Orchestrator"])   # the first of the list
+        self.assertEqual(agy[2][1], ["low", "medium*", "high"])                       # the middle level is marked
+        self.assertEqual(picked[2][1], ["low*", "medium", "high"])                      # only the levels agy has
         sets = [(e["data"]["model"], e["data"].get("effort")) for e in self.spooled() if e["type"] == "session.switch_requested"]
         self.assertEqual(sets, [("agy/gemini-4-neon", "low")])
 
@@ -11565,7 +11565,7 @@ class PageInChrome(test_web.WebTest):
         self.assertEqual(json.loads(got[7]["eval"]), [["e2 · Claude · no data yet", ["keep*", "move to Claude"]]])   # marked: keep
         self.assertEqual(json.loads(got[10]["eval"]), [["e2 · Claude · no data yet", ["keep", "move to Antigravity*"]]])
         asked = [e["data"] for e in self.spooled() if e["type"] == "session.switch_requested"]
-        self.assertEqual([(d["model"], d["decisions"]) for d in asked], [("agy/", {"e2": "move"})])
+        self.assertEqual([(d["model"], d["decisions"]) for d in asked], [("agy/gemini-4-neon", {"e2": "move"})])   # a concrete model: the first of the list, never the bare provider
 
     def test_a_limit_cut_gets_one_card_and_a_window_with_the_other_providers(self):
         # the sessions one provider's limit cut: a card under the limit plates, a window with the other providers that have room and
@@ -11692,23 +11692,53 @@ class PageInChrome(test_web.WebTest):
         level = {n: got[7 + 8 * i]["eval"] for i, n in enumerate(sessions)}
         self.assertEqual([r[0] for r in menu["s-claude"]][:4], ["Opus 5.5", "Sonnet", "Fable", "Haiku"])
         self.assertEqual(menu["s-claude"][0], ["Opus 5.5", "true"])                               # the running model, not "Default"
-        self.assertEqual(menu["s-codex"], [["GPT-6.2-Sol", "true"], ["Default", "false"]])
-        self.assertEqual(menu["s-agy"], [["Gemini 4 Neon", "true"], ["Orchestrator", "false"], ["Default", "false"]])   # the level is not a row
-        self.assertEqual(menu["s-agy0"], [["Gemini 4 Neon", "false"], ["Orchestrator", "false"], ["Default", "true"]])  # not reported yet
-        self.assertEqual(menu["s-agy2"], [["Gemini 4 Neon", "true"], ["Orchestrator", "false"], ["Default", "false"]])
-        self.assertEqual(menu["s-oc"], [["deepseek/deepseek-v4-pro", "true"], ["Default", "false"]])
+        self.assertEqual(menu["s-codex"], [["GPT-6.2-Sol", "true"]])
+        self.assertEqual(menu["s-agy"], [["Gemini 4 Neon", "true"], ["Orchestrator", "false"]])   # the level is not a row
+        self.assertEqual(menu["s-agy0"], [["Gemini 4 Neon", "true"], ["Orchestrator", "false"]])  # not reported yet: the first of the list stands for it
+        self.assertEqual(menu["s-agy2"], [["Gemini 4 Neon", "true"], ["Orchestrator", "false"]])
+        self.assertEqual(menu["s-oc"], [["deepseek/deepseek-v4-pro", "true"]])
         for n in ("s-codex", "s-agy", "s-agy0", "s-agy2", "s-oc"):
             self.assertNotIn("Opus", [r[0] for r in menu[n]], n)
         self.assertNotIn("Agy/", " ".join(label.values()))                                        # never the raw provider string
         # the caption: the actual model and (agy) its level; before the engine has said — "<provider> · default model"
         self.assertIn("Gemini 4 Neon · low", label["s-agy"])
         self.assertIn("Gemini 4 Neon · high", label["s-agy2"])
-        self.assertIn("Antigravity · default model", label["s-agy0"])
+        self.assertIn("Gemini 4 Neon", label["s-agy0"])   # nothing said yet: the first of the list, by name
         self.assertIn("GPT-6.2-Sol", label["s-codex"])
         self.assertNotIn("Default", label["s-agy"])
         # the level selector: a concrete value, never the bare word "effort"
         self.assertEqual([level[n] for n in ("s-claude", "s-codex", "s-agy", "s-agy2")], ["high", "medium", "low", "high"])
-        self.assertEqual(level["s-agy0"], "Default effort")
+        self.assertEqual(level["s-agy0"], "medium")   # the middle level of the model's list
+
+    def test_a_session_switched_from_codex_to_antigravity_shows_no_model_of_codex(self):
+        # the owner switched a Codex session to Antigravity: the caption, the marked row and the level are the new engine's —
+        # the first of its list until its process says its own — and never "gpt-…" of the engine before. The late word of the
+        # old process (session.info after the switch) is not taken for the new engine's either
+        self.seed_engine_catalogs()
+        own = {"channel": "cli", "owner": True}
+        self.ev("codex.host", None, on=True, channel="core")
+        for n in ("s-core", "s-late"):
+            self.ev("session.requested", n, session_id=n, cwd="/w", **own)
+            self.ev("session.started", n, session_id=n)
+            self.ev("session.model_set", n, model="codex/gpt-6.2-sol", **own)
+            self.ev("session.info", n, host="codex", model="gpt-6.2-sol", effort="high")
+            self.ev("session.model_set", n, model="agy/", **own)
+        self.ev("session.info", "s-late", host="codex", model="gpt-6.2-sol", effort="high")   # an old process still talking
+        rows = ("JSON.stringify([...document.querySelectorAll('.stat-mod .menu [role=menuitemcheckbox]:not(.mod-eff)')]"
+                ".map((x) => [x.textContent.trim(), x.getAttribute('aria-checked')]))")
+        steps = []
+        for n in ("s-core", "s-late"):
+            steps += [{"go": f"http://127.0.0.1:{self.port}/#/s/{n}"}, {"until": "document.querySelector('.stat-mod .menu-btn')", "ms": 8000}, {"sleep": 1200},
+                      {"eval": "document.querySelector('.stat-mod .menu-btn').innerText"},
+                      {"eval": "document.querySelector('.stat-eff .menu-btn').innerText"},
+                      {"eval": "(document.querySelector('.stat-mod .menu-btn').click(), 1)"}, {"sleep": 700}, {"eval": rows}]
+        got = self.page(*steps)
+        for i, n in enumerate(("s-core", "s-late")):
+            label, level, menu = got[3 + 8 * i]["eval"], got[4 + 8 * i]["eval"], json.loads(got[7 + 8 * i]["eval"])
+            self.assertIn("Gemini 4 Neon", label, n)
+            self.assertNotIn("GPT", label.upper(), n)
+            self.assertEqual(level, "medium", n)                                   # the middle one, not Codex's "high"
+            self.assertEqual(menu, [["Gemini 4 Neon", "true"], ["Orchestrator", "false"]], n)
 
     def test_the_model_window_shows_each_providers_limit_under_it(self):
         self.seed_engine_catalogs()
@@ -11823,7 +11853,7 @@ class PageInChrome(test_web.WebTest):
         menu = json.loads(got[-1]["eval"])
         self.assertIn("not installed", menu["text"])
         self.assertIn("run agy", menu["text"])
-        self.assertEqual(menu["off"], [["Gemini 4 Neon", None], ["Orchestrator", "true"], ["Default", "true"]])   # the one it has stays marked
+        self.assertEqual(menu["off"], [["Gemini 4 Neon", None], ["Orchestrator", "true"]])   # the one it has stays marked
 
     def test_a_hub_with_no_engine_says_so_in_the_window(self):
         self.seed_engine_catalogs()
@@ -11876,11 +11906,11 @@ class PageInChrome(test_web.WebTest):
                         {"key": "ArrowDown"}, {"eval": "document.activeElement.textContent"},
                         {"key": "ArrowUp"}, {"eval": "document.activeElement.textContent"})
         # the first row is the model window's entry (static/js/enginepicker.js): the arrows wrap onto it
-        self.assertEqual([g["eval"] for g in got if "eval" in g][-3:], ["Default", "Provider, model and level…", "Default"])
+        self.assertEqual([g["eval"] for g in got if "eval" in g][-3:], ["Haiku", "Provider, model and level…", "Haiku"])
 
-    def test_a_pending_effort_shows_the_chosen_level_and_default_goes_back(self):
-        # max chosen, session still on high (switches after the turn): the button and the marked row show max; "Default"
-        # clears the session's own level
+    def test_a_pending_effort_shows_the_chosen_level_and_the_old_one_goes_back(self):
+        # max chosen, session still on high (switches after the turn): the button and the marked row show max; a click on "high"
+        # chooses it again (there is no "Default" row: the level it ran on is a level like any other)
         self.ev("session.requested", "a", session_id="s-a", cwd="/w", channel="cli", owner=True)
         self.ev("session.started", "a", session_id="s-a")
         self.ev("session.info", "a", model="claude-opus-5-5", effort="high")
@@ -11888,11 +11918,11 @@ class PageInChrome(test_web.WebTest):
         got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a"}, {"until": "document.querySelector('.stat-eff .menu-btn')"},
                         {"eval": "document.querySelector('.stat-eff .menu-btn').innerText"},
                         {"eval": "(document.querySelector('.stat-eff .menu-btn').click(), 1)"}, {"sleep": 300},
-                        {"eval": self.EFFORT_ITEMS}, {"click": "Default"}, {"sleep": 500})
+                        {"eval": self.EFFORT_ITEMS}, {"click": "high"}, {"sleep": 500})
         self.assertEqual(got[2]["eval"], "max")
         self.assertEqual([r for r in json.loads(got[5]["eval"]) if r[1] == "true"], [["max", "true"]])
         changes = [(e["entity"], e["data"]["level"]) for e in self.spooled() if e["type"] == "session.effort_set"]
-        self.assertEqual(changes, [("a", "default")])
+        self.assertEqual(changes, [("a", "high")])
 
     def test_bottom_line_shows_the_folder_short_and_opens_it_in_files(self):
         # the session folder info must stay visible, even abbreviated; a click on it opens
@@ -24673,8 +24703,7 @@ class CodexModels(PageInChrome):
                         {"eval": self.ITEMS}, {"key": "Escape"}, {"sleep": 200},
                         {"eval": f"({btn}.click(), 1)"}, {"sleep": 300}, {"click": "GPT-A"}, {"sleep": 500})
         self.assertTrue(got[1]["until"])
-        self.assertEqual(json.loads(got[4]["eval"]), [["GPT-A", "false"], ["GPT-Old", "true"],      # the model it runs on is marked
-                                                      ["Default", "false"]])
+        self.assertEqual(json.loads(got[4]["eval"]), [["GPT-A", "false"], ["GPT-Old", "true"]])      # the model it runs on is marked
         efforts = json.loads(got[9]["eval"])   # the hub's model knows no "max"
         self.assertEqual([e[0] for e in efforts][:4], ["low", "medium", "high", "xhigh"])
         self.assertNotIn("max", [e[0] for e in efforts])

@@ -18,6 +18,21 @@ export const installHint = (p) => ({ claude: t("web.engines.how_claude"), codex:
   agy: t("web.engines.how_agy"), opencode: t("web.engines.how_opencode") })[p] || "";
 // whether the engine's program is installed; unknown (an older core) — yes
 export const isInstalled = (p) => S.snap?.engines_installed?.[p] !== false;
+// what the engine of the session said about itself (session.info) — unless it is the word of another engine: a session that was
+// switched from Codex to Antigravity keeps Codex's model there until its new process starts (the core drops it too; an old state)
+export function infoOf(s) {
+  const info = s?.info, p = s?.provider;
+  return info && !(p && p !== "claude" && info.host && info.host !== p) ? info : null;
+}
+// the level to take when nothing says which one the engine runs on: the middle one, else the first
+export const levelDefault = (levels) => (levels.includes("medium") ? "medium" : levels[0] || "");
+// the row of a list the running model is: the id itself, the id without the level the engine names in it (gemini-4-neon-low), or
+// the alias inside a full id (claude-opus-5-5 — opus)
+export function listedId(listed, run) {
+  const base = String(run || "").replace(/^(codex|agy|opencode)\//, "");
+  return (listed.find((m) => m.id === base) || listed.find((m) => base.startsWith(m.id + "-") && /^(low|medium|high|xhigh)$/.test(base.slice(m.id.length + 1)))
+    || listed.find((m) => /^claude-/.test(base) && base.includes(m.id)))?.id || "";
+}
 
 // a model string as the core keeps it -> {provider, model}; an old extension string is read as what it meant
 export function parseModel(str) {
@@ -59,12 +74,16 @@ export function openEnginePicker(s, project = false) {
   const label = s.name, planPath = project ? "/api/project/model_plan" : "/api/session/model_plan",
     planBody = project ? { project: s.slug } : { session: s.name }, setPath = project ? "/api/project/model" : "/api/session/model",
     setBody = project ? { project: s.slug } : { session: s.name };
-  const now = parseModel(s.model || s.info?.model), pick = { provider: now.provider, model: now.model, effort: s.effort || "" };
+  const run = project ? null : infoOf(s), host = run?.host;
+  const now = parseModel(s.model || run?.model), pick = { provider: !s.model && ["codex", "agy", "opencode"].includes(host) ? host : now.provider,
+    model: now.model, effort: s.effort || run?.effort || "" };
+  const ownProvider = pick.provider;   // the engine the session is on: only it has said what it runs
   const dlg = el("dialog", "eng-dlg");
   dlg.setAttribute("aria-label", t("web.engines.title", { name: label }));
   const providers = el("div", "eng-choices"), models = el("div", "eng-models"), levels = el("div", "eng-choices");
   const status = el("div", "eng-status"), follow = el("div", "eng-follow"), apply = el("button", "btn", t("web.engines.apply")), cancel = el("button", "btn ghost", t("web.engines.cancel"));
   apply.type = cancel.type = "button";
+  apply.disabled = !project;   // a session's window opens on the real model: until the list is in there is nothing to mark
   let data = null, plan = null;
   const decisions = {};   // pinned name -> "keep" | "move": the owner's answers, marked beforehand by the plan
   function drawFollow() {
@@ -111,6 +130,18 @@ export function openEnginePicker(s, project = false) {
     parent.append(b);
     return b;
   };
+  // nothing is "default" in a session's window: the row marked is the model and the level the session runs on (what its engine
+  // said, if it is the same engine), otherwise the first model of the list and the middle level — they are what Apply sends
+  function settle() {
+    const listed = modelsOf();
+    if (listed.length && !listed.some((m) => m.id === pick.model)) {   // what the session runs on (its engine's word) as a row of the list, else the first
+      const mapped = pick.provider === ownProvider && !s.model && listedId(listed, run?.model);
+      if (mapped || !pick.model) pick.model = mapped || listed[0].id;
+    }
+    const have = levelsOf();
+    if (!have.includes(pick.effort)) pick.effort = levelDefault(have);
+    apply.disabled = false;
+  }
   function draw() {
     providers.replaceChildren();
     for (const p of ORDER) {
@@ -118,7 +149,7 @@ export function openEnginePicker(s, project = false) {
       const dead = missing || c && !c.ok && !c.models.length;
       const cell = el("div", "eng-prov" + (missing ? " missing" : ""));
       providers.append(cell);
-      const b = choice(cell, providerName(p), pick.provider === p, () => { pick.provider = p; pick.model = ""; if (!levelsOf().includes(pick.effort)) pick.effort = ""; draw(); }, missing ? installHint(p) : dead ? c.error : "");
+      const b = choice(cell, providerName(p), pick.provider === p, () => { pick.provider = p; pick.model = ""; pick.effort = ""; draw(); }, missing ? installHint(p) : dead ? c.error : "");
       b.disabled = !!dead;
       if (dead) b.classList.add("off");
       if (missing) {   // not on this machine: pale, said in words, how to get it (a line), cannot be chosen
@@ -133,14 +164,15 @@ export function openEnginePicker(s, project = false) {
       if (lim.title) cap.title = lim.title;
       cell.append(cap);
     }
+    if (!project) settle();
     models.replaceChildren();
-    choice(models, t("web.engines.model_default"), !pick.model, () => { pick.model = ""; draw(); });
-    for (const m of modelsOf()) choice(models, m.label || m.id, pick.model === m.id, () => { pick.model = m.id; if (!levelsOf().includes(pick.effort)) pick.effort = ""; draw(); }, m.id);
+    if (project) choice(models, t("web.engines.model_default"), !pick.model, () => { pick.model = ""; draw(); });   // a project may have no model of its own
+    for (const m of modelsOf()) choice(models, m.label || m.id, pick.model === m.id, () => { pick.model = m.id; pick.effort = ""; draw(); }, m.id);
     if (pick.model && !modelsOf().some((m) => m.id === pick.model)) choice(models, pick.model, true, () => {});   // what the session has, and the list lacks
     levels.replaceChildren();
     const have = levelsOf();
     if (have.length) {
-      choice(levels, t("web.engines.effort_default"), !pick.effort, () => { pick.effort = ""; draw(); });
+      if (project) choice(levels, t("web.engines.effort_default"), !pick.effort, () => { pick.effort = ""; draw(); });
       for (const e of have) choice(levels, e, pick.effort === e, () => { pick.effort = e; draw(); });
     } else levels.append(el("span", "eng-none", t("web.engines.effort_none")));
     const c = data?.[pick.provider];
