@@ -6,8 +6,8 @@
 in `efforts`), for opencode `<provider>/<model>`, for codex the id of model/list, for claude the short name. The list is
 cached for five minutes in <state>/cache/engine-models-<provider>.json. A source that fails (no binary, no sign-in, no
 answer in time) gives ok False and one line in `error`; an older cached list, if there is one, is still given, with its
-age: the page shows the age, it does not hide the list. Nothing here reads a sign-in file or prints a secret: the engines'
-own commands list models.
+age: the page shows the age, it does not hide the list. Nothing here prints a secret: the engines' own commands list models
+(OpenCode's list is then cut to its connected providers, which reads only the names in its sign-in file: core/opencodeaccounts.py).
 """
 import json
 import os
@@ -162,8 +162,18 @@ def _listing(provider, parse):
     return source
 
 
+def _opencode(state_dir, run):
+    """OpenCode's list, cut to the providers that are connected (core/opencodeaccounts.py): the hundreds of models of providers
+    with no account here only bury the few that can be used."""
+    models, error = _listing("opencode", parse_opencode)(state_dir, run)
+    if models:
+        from core import opencodeaccounts
+        models = opencodeaccounts.only_connected(models, run, binary("opencode") or "opencode")
+    return models, error
+
+
 SOURCES = {"claude": _claude, "codex": _codex, "agy": _listing("agy", parse_agy),
-           "opencode": _listing("opencode", parse_opencode)}   # where each engine's models come from
+           "opencode": _opencode}   # where each engine's models come from
 
 
 def _from_engine(provider, state_dir, run):

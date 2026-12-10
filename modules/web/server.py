@@ -25,7 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 if __name__ == "__main__":   # before the imports: output and files are UTF-8 under any locale
     import platforms
     platforms.current.utf8_mode([os.path.realpath(__file__)] + sys.argv[1:])
-from core import board, catalog, coretext, cutout, forms, httpd, i18n, journal, limitresume, minihub, modelcall, modelpins, modstate, owner, parking, pluginstyle, shown, spool, tools, views  # noqa: E402
+from core import board, catalog, coretext, cutout, forms, httpd, i18n, journal, limitresume, minihub, modelcall, modelpins, opencodeaccounts, modstate, owner, parking, pluginstyle, shown, spool, tools, views  # noqa: E402
 import platforms  # noqa: E402
 from modules.voice import transcribe as voice  # noqa: E402
 from modules.jira import links as jira  # noqa: E402
@@ -1972,6 +1972,7 @@ class Web:
                 "hub_title": cfg.get("title") or self.instance_name() or i18n.tr(lang, "web.hub.default_title"),
                 "hub_name": cfg.get("title") or self.instance_name() or "",   # the hub row's label: "Hub" + name
                 "model_pins": modelpins.read(cfg),   # the models the owner keeps at the top of a provider's list
+                "opencode_balance": opencodeaccounts.peek(self.state_dir),   # what is left on the accounts of OpenCode's providers (cached, asked behind)
                 # the Reactions module: when off there are no icons; up to which event it is answered (taken) is always
                 # present: collapsing the answered is a page checkbox, not the module
                 "reactions": (snap.get("reactions") or {}) if reactions_on(cfg)

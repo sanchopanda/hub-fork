@@ -1,5 +1,6 @@
 """Per-engine model catalogs: parsing what `agy models` and `opencode models` print, the five-minute cache, a failing source."""
 import tests  # noqa: F401 — don't see the machine's settings
+import json
 import os
 import stat
 import subprocess
@@ -65,9 +66,17 @@ class Cache(unittest.TestCase):
         with open(fake, "w", encoding="utf-8") as f:
             f.write("#!/bin/sh\n")
         os.chmod(fake, os.stat(fake).st_mode | stat.S_IXUSR)
-        env = mock.patch.dict(os.environ, {"HUB_AGY_BIN": fake, "HUB_OPENCODE_BIN": fake})
+        auth, config = os.path.join(self.state, "auth.json"), os.path.join(self.state, "opencode.json")
+        with open(auth, "w", encoding="utf-8") as f:   # the providers of OPENCODE_OUT are connected: deepseek and openrouter by sign-in, LM Studio by its server
+            json.dump({"deepseek": {"type": "api", "key": "k"}, "openrouter": {"type": "api", "key": "k"}}, f)
+        with open(config, "w", encoding="utf-8") as f:
+            json.dump({"provider": {"lmstudio": {"options": {"baseURL": "http://192.0.2.7:1234"}}}}, f)
+        env = mock.patch.dict(os.environ, {"HUB_AGY_BIN": fake, "HUB_OPENCODE_BIN": fake, "HUB_OPENCODE_AUTH": auth, "HUB_OPENCODE_CONFIG": config})
         env.start()
         self.addCleanup(env.stop)
+        up = mock.patch("core.opencodeaccounts.answers", lambda url: True)
+        up.start()
+        self.addCleanup(up.stop)
 
     def run_ok(self, out):
         def run(argv, timeout=0):
@@ -96,6 +105,15 @@ class Cache(unittest.TestCase):
         self.assertEqual(len(got["models"]), 4)
         self.assertIn("did not list", got["error"])
         self.assertNotIn("\n", got["error"])
+
+    def test_opencodes_list_has_only_the_providers_that_are_connected(self):
+        with open(os.path.join(self.state, "auth.json"), "w", encoding="utf-8") as f:
+            json.dump({"deepseek": {"type": "api", "key": "k"}}, f)
+        with mock.patch("core.opencodeaccounts.answers", lambda url: False):
+            got = enginecatalog.read("opencode", self.state, now=1, run=self.run_ok(OPENCODE_OUT))
+        self.assertEqual([m["id"] for m in got["models"]], ["opencode/big-pickle", "deepseek/deepseek-v4-pro"])   # no account for openrouter, LM Studio is down
+        again = enginecatalog.read("opencode", self.state, now=1 + enginecatalog.TTL + 1, run=self.run_ok(OPENCODE_OUT))
+        self.assertEqual([m["id"] for m in again["models"]], ["opencode/big-pickle", "deepseek/deepseek-v4-pro", "lmstudio/qwen/qwen3-coder-30b"])   # the server is up: its models are back
 
     def test_no_binary_is_a_plain_error(self):
         with mock.patch.dict(os.environ, {"HUB_AGY_BIN": os.path.join(self.state, "missing")}):

@@ -8,7 +8,7 @@ import { el } from "./dom.js";
 import { banner, post } from "./api.js";
 import { t } from "./i18n.js";
 import { S, render } from "./state.js";
-import { plate } from "./limbar.js";
+import { plate, balanceLines } from "./limbar.js";
 import { searchable, matching, split, pinButton } from "./modelpins.js";
 
 const NAMES = { claude: "Claude", codex: "Codex", agy: "Antigravity", opencode: "OpenCode" };
@@ -173,6 +173,7 @@ export function openEnginePicker(s, project = false) {
       cap.dataset.level = lim.level;
       if (lim.title) cap.title = lim.title;
       cell.append(cap);
+      if (p === "opencode") for (const l of balanceLines()) cell.append(el("div", "eng-lim eng-bal", l.text));   // what is left on each provider's account
     }
     if (!project) settle();
     models.replaceChildren();

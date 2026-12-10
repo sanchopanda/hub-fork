@@ -11882,6 +11882,47 @@ class PageInChrome(test_web.WebTest):
         self.assertIsNone(rows["codex"][7])
         self.assertIsNone(rows["opencode"][7])
 
+    def test_opencode_shows_what_is_left_on_each_providers_account_in_the_plate_and_the_window(self):
+        # OpenCode has no limits: the plate and the provider row of the model window list the accounts that have a balance API
+        # ("DeepSeek: ¥110.50", "OpenRouter: $12.30 of $20.00"); a failed ask is "no data", never a zero
+        from unittest import mock
+        from core import opencodeaccounts
+        self.seed_engine_catalogs()
+        left = {"deepseek": {"ok": True, "label": "DeepSeek", "left": 110.5, "total": None, "currency": "CNY", "ts": 1},
+                "openrouter": {"ok": True, "label": "OpenRouter", "left": 12.3, "total": 20.0, "currency": "USD", "ts": 1}}
+        patch = mock.patch.object(opencodeaccounts, "peek", lambda state_dir, now=None: left)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.ev("session.requested", "a", session_id="s-a", cwd="/w", channel="cli", owner=True)
+        self.ev("session.started", "a", session_id="s-a")
+        self.ev("session.info", "a", model="claude-opus-5-5")
+        plate = "JSON.stringify([...document.querySelectorAll('#limbar .limplate[data-provider=opencode] .limbal')].map((e) => e.textContent))"
+        cell = "JSON.stringify([...document.querySelectorAll('.eng-dlg .eng-prov:nth-child(4) .eng-bal')].map((e) => e.textContent))"
+        others = "document.querySelectorAll('#limbar .limplate:not([data-provider=opencode]) .limbal, .eng-dlg .eng-prov:not(:nth-child(4)) .eng-bal').length"
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a"}, {"until": "document.querySelector('#limbar .limbal')", "ms": 8000},
+                        {"eval": plate}, {"eval": others},
+                        {"eval": "(document.querySelector('.stat-mod .menu-btn').click(), 1)"}, {"sleep": 300},
+                        {"eval": "(document.querySelector('.stat-mod .menu [role=menuitem]').click(), 1)"},
+                        {"until": "document.querySelector('.eng-dlg .eng-prov:nth-child(4) .eng-bal')", "ms": 8000},
+                        {"eval": cell}, {"eval": others})
+        self.assertEqual(json.loads(got[2]["eval"]), ["DeepSeek: ¥110.50", "OpenRouter: $12.30 of $20.00"])
+        self.assertEqual(got[3]["eval"], 0)                                          # only OpenCode has accounts
+        self.assertEqual(json.loads(got[-2]["eval"]), ["DeepSeek: ¥110.50", "OpenRouter: $12.30 of $20.00"])
+        self.assertEqual(got[-1]["eval"], 0)
+
+    def test_a_failed_balance_is_no_data_and_a_hub_without_keys_shows_none(self):
+        from unittest import mock
+        from core import opencodeaccounts
+        bad = {"deepseek": {"ok": False, "label": "DeepSeek", "error": "OSError", "ts": 1}}
+        patch = mock.patch.object(opencodeaccounts, "peek", lambda state_dir, now=None: bad)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.ev("session.requested", "a", session_id="s-a", cwd="/w", channel="cli", owner=True)
+        self.ev("session.started", "a", session_id="s-a")
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a"}, {"until": "document.querySelector('#limbar .limbal')", "ms": 8000},
+                        {"eval": "JSON.stringify([...document.querySelectorAll('#limbar .limbal')].map((e) => e.textContent))"})
+        self.assertEqual(json.loads(got[-1]["eval"]), ["DeepSeek: no data"])
+
     def installed_only(self, *names):
         """The engines whose program the machine has, for the page of this test (core/enginecatalog.installed)."""
         from unittest import mock

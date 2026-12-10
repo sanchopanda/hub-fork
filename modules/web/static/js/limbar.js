@@ -81,6 +81,19 @@ export function plate(provider, row, now) {
   return { text, short, name, pct, note, info, title: [age_line, ...lines, err].filter(Boolean).join("\n"), level, stale: !!old || !!err };
 }
 
+// what is left on the accounts of OpenCode's providers (the snapshot's opencode_balance, core/opencodeaccounts.py): lines
+// "DeepSeek: ¥110.50", "OpenRouter: $12.30 of $20.00"; an ask that failed is "no data", never a zero
+const SIGN = { USD: "$", CNY: "¥", EUR: "€" };
+const money = (n, cur) => (SIGN[cur] ? `${SIGN[cur]}${n.toFixed(2)}` : `${n.toFixed(2)} ${cur}`.trim());
+export function balanceLines() {
+  return Object.values(S.snap?.opencode_balance || {}).map((b) => ({
+    provider: b.label,
+    text: !b.ok ? t("web.limbar.balance_none", { provider: b.label })
+      : b.total != null ? t("web.limbar.balance_of", { provider: b.label, left: money(b.left, b.currency), total: money(b.total, b.currency) })
+        : t("web.limbar.balance", { provider: b.label, left: money(b.left, b.currency) }),
+  }));
+}
+
 // the strip at the top of the sidebar: one plate per engine, whether or not it has said anything yet
 export function renderLimbar(host) {
   if (!host) return;
@@ -105,6 +118,7 @@ export function renderLimbar(host) {
       b.append(el("span", "limn", pl.name), bar, el("span", "limp", pl.pct === null ? "—" : `${pl.pct}%`));
       if (pl.info) b.append(el("span", "limin", pl.info));
     }
+    if (p === "opencode") for (const l of balanceLines()) b.append(el("span", "limbal", l.text));   // OpenCode has no limit: its accounts are what runs out
     b.dataset.provider = p;
     b.dataset.level = pl.level;
     if (pl.stale) b.classList.add("stale");
