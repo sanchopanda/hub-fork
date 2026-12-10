@@ -3449,10 +3449,11 @@ def make_host(state_dir):
     on a codex/… model go to Codex, the others to claude."""
     cfg = catalog.config_or_last(state_dir)
     if cfg.get("host") == "codex":
-        from hosts.codex import CodexHost
+        from hosts.codex import CodexHost, WholeCodexHost
         own = cfg.get("codex") if isinstance(cfg.get("codex"), dict) else {}
-        return CodexHost(state_dir, all_sessions=True, default_model=own.get("model"),
-                         default_effort=own.get("effort"))
+        codex = CodexHost(state_dir, all_sessions=True, default_model=own.get("model"), default_effort=own.get("effort"))
+        native = native_hosts(state_dir)   # agy, opencode: a session on their model goes there, not to Codex
+        return WholeCodexHost(codex, **native) if native else codex
     kind = os.environ.get("HUB_HOST", "stream")
     if kind == "tmux":
         from core import instance

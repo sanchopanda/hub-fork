@@ -559,7 +559,7 @@ class WholeHubOnCodexTest(CodexHostTest):
         # no codex: make_host trusts the hook through `codex app-server` (hooks/list) — not the machine's codex in a test
         missing = os.path.join(self.state, "no-codex")
         with mock.patch.object(daemon.catalog, "load_config", return_value={"host": "codex", "codex": {"model": "m1"}}), \
-                mock.patch.dict(os.environ, {"HUB_HOST": "tmux", "HUB_CODEX_BIN": missing}):
+                mock.patch.dict(os.environ, {"HUB_HOST": "tmux", "HUB_CODEX_BIN": missing, "HUB_AGY_BIN": missing, "HUB_OPENCODE_BIN": missing}):   # no engine beside Codex
             host = daemon.make_host(self.state)
             self.assertEqual(host.codex, [missing])   # looked for at every use: under the same setting
         self.assertIsInstance(host, CodexHost)

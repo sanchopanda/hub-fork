@@ -243,6 +243,31 @@ class Agy(unittest.TestCase):
         self.assertIs(host.key_for("claude-agy-gemini-4-neon-high"), "agy")
         self.assertIs(host.key_for("opus"), "stream")
 
+    def test_a_hub_entirely_on_codex_still_runs_an_agy_model_on_agy(self):
+        """hub.json "host": "codex" (the whole hub on Codex): a session switched to Antigravity goes to Antigravity — not to Codex
+        with the model of Codex under an Antigravity caption; the sessions with no model of their own stay on Codex."""
+        from core import daemon
+        from hosts.agy import AgyHost
+        from hosts.codex import CodexHost
+        exe = os.path.join(self.state, "agy")
+        with open(exe, "w", encoding="utf-8") as f:
+            f.write("#!/bin/sh\n")
+        os.chmod(exe, 0o755)
+        with mock.patch.object(daemon.catalog, "load_config", return_value={"host": "codex", "codex": {"model": "m1"}}), \
+                mock.patch.dict(os.environ, {"HUB_AGY_BIN": exe, "HUB_OPENCODE_BIN": os.path.join(self.state, "none"),
+                                             "HUB_CODEX_BIN": os.path.join(self.state, "no-codex")}):
+            host = daemon.make_host(self.state)
+        self.addCleanup(host.shutdown, 1.0)
+        self.assertIsInstance(host.hosts["agy"], AgyHost)
+        self.assertIsInstance(host.hosts["codex"], CodexHost)
+        self.assertIs(host.key_for("agy/"), "agy")
+        self.assertIs(host.key_for("agy/gemini-4-neon"), "agy")
+        self.assertIs(host.key_for("codex/gpt-6.2-sol"), "codex")
+        self.assertIs(host.key_for(""), "codex")        # no model of its own: the hub's engine
+        self.assertIs(host.key_for("opus"), "codex")    # a Claude name: the whole-Codex hub has no Claude, as before
+        self.assertEqual((host.all_sessions, host.default_model), (True, "m1"))   # what the core reads of a hub on Codex
+        self.assertIs(type(host).codex_models, True)
+
     def test_problem_lines(self):
         self.assertIn("not signed in", problem("Error: authentication required"))
         self.assertTrue(problem("some \n multi line\nerror").count("\n") == 0)

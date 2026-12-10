@@ -866,6 +866,17 @@ class CodexHost(StreamHost):
         return codex_life.resumable(self, name, sess)
 
 
+class WholeCodexHost(EngineRouter):
+    """The hub entirely on Codex (hub.json "host": "codex") beside the engines the core drives itself (agy, opencode): a session on
+    an `agy/…` or `opencode/…` model goes to that engine's host, every other one — a session with no model of its own, a Claude
+    name, `codex/…` — to Codex, as the whole-Codex host took them before. Without it the whole hub's Codex host took an Antigravity
+    session too and started it on Codex's model."""
+    codex_models = True   # the core's test of a hub on Codex (daemon.codex_whole): with the host's all_sessions it reads through
+
+    def __init__(self, codex, **more):
+        super().__init__({"codex": codex, **more}, "codex", alias={"claude": "codex"})
+
+
 class MuxHost(EngineRouter):
     """Claude's stream host and Codex under one: the two-engine router (hosts/router.py). A session on a codex/… model —
     CodexHost, the others claude (StreamHost). A model change is a new process on the other host (the conversation does not
