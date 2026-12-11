@@ -4858,7 +4858,7 @@
  "web.engine_settings.auth_lost": "Вход потерян",
  "web.engine_settings.auth_profile_out": "В локальном профиле входа нет; аккаунты сессий могут отличаться",
  "web.engine_settings.limits": "Лимиты и расход",
- "web.engine_settings.login_claude": "Профиль — в общих настройках, аккаунты — в «Аккаунтах», вход — в «О хабе» или терминале",
+ "web.engine_settings.login_claude": "Вход в выбранный профиль Claude Code — в терминале; пул аккаунтов сессий работает отдельно",
  "web.engine_settings.login_agy": "Для входа запустите agy в терминале",
  "web.engine_settings.login_opencode": "Управляйте входом в сервисы командой opencode auth login в терминале",
  "web.engine_settings.invalid": "Выберите проверенную установку из списка или вернитесь к автоматическому поиску",

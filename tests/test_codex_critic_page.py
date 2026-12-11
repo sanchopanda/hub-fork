@@ -4,6 +4,7 @@ critic.enabled); on — a short line, no button. Before the sign-in, or from a s
 On a hub on Codex the critic's model is one of the sign-in's own list (modules/critic: codex_fit)."""
 import tests  # noqa: F401
 import os
+import tempfile
 import time
 from unittest import mock
 
@@ -139,6 +140,84 @@ class CodexCriticPage(PageInChrome):
                     s.value = 'b'; s.dispatchEvent(new Event('change')); return 1; })()"""},
                   {"until": "document.querySelector('.engine-settings > .ac-note')?.textContent.length > 0", "ms": 5000})
         self.web.engine_select.assert_called_once_with({"provider": "codex", "id": "b"})
+
+    def test_claude_profile_and_accounts_are_editable_only_in_engines_even_with_old_server(self):
+        from core import catalog
+        from modules.web import settings
+
+        folder = tempfile.mkdtemp(dir=self.state)
+        other = tempfile.mkdtemp(dir=self.state)
+        path = catalog.config_path(self.state)
+        before = catalog.read_settings(path)
+        with catalog.edit_settings(path) as cfg:
+            cfg.update({"claude_config_dir": folder, "fork_subagents": False, "title": "Keep"})
+        self.addCleanup(catalog.write_settings, path, before)
+        self.enterContext(mock.patch.object(self.web, "engine_settings", return_value={}))
+        self.enterContext(mock.patch.object(self.web, "accounts", return_value={"accounts": {
+            "pool": [{"name": "Synthetic account", "probe": True}], "on": True, "switch_at": 0.95,
+            "gateway": {"enabled": False, "level": "off", "text": ""}}}))
+        profile = f"input[aria-label={settings.texts('en')[0]['claude_config_dir'][0]!r}]"
+        forkLabel = settings.texts("en")[0]["fork_subagents"][0]
+        field = f"document.querySelector({profile!r})"
+        claude = "document.querySelector('.engine-settings-card[data-engine=claude]')"
+        url = f"http://127.0.0.1:{self.port}/#/settings"
+        oldServer = """const originalFetch = window.fetch; window.fetch = (url, ...args) =>
+            url === '/api/engines/settings' ? Promise.resolve(new Response('', {status: 404})) : originalFetch(url, ...args);"""
+        got = self.page({"local": {"hub.settingsTab": "accounts"}}, {"go": url, "init": oldServer},
+                        {"until": "!!document.querySelector('.ac-card')"},
+                        {"eval": f"[document.querySelector('[data-settings-tab][aria-selected=true]').dataset.settingsTab, "
+                                 f"!!{claude}?.contains({field}), {field}?.value, "
+                                 f"!!{claude}?.querySelector('.ac-gw'), !!document.querySelector('[data-settings-tab=accounts]')]"})
+        self.assertEqual(got[-1]["eval"], ["engines", True, folder, True, False], got)
+        self.page({"eval": f"{field}.value = {other!r}; {field}.dispatchEvent(new Event('change')); 1"},
+                  {"until": f"{field}.parentElement.querySelector('.set-note').textContent.length > 1"})
+        self.assertEqual(catalog.read_settings(path)["claude_config_dir"], other)
+        self.assertEqual(catalog.read_settings(path)["title"], "Keep")
+        got = self.page({"eval": f"{claude}.querySelector('details').open = true; 1"},
+                        {"eval": f"[...{claude}.querySelectorAll('label.opt')].find(x => x.textContent.includes({forkLabel!r})).querySelector('input').checked"})
+        self.assertFalse(got[-1]["eval"])
+        got = self.page({"eval": "dispatchEvent(new CustomEvent('hub-open-settings', {detail:'general',cancelable:true}));1"},
+                        {"until": "document.querySelector('[data-settings-tab=general]').getAttribute('aria-selected') === 'true'"},
+                        {"eval": f"[!!{field}, [...document.querySelectorAll('.settings-groups label')].some(x => "
+                                 f"x.textContent.includes({forkLabel!r}))]"})
+        self.assertEqual(got[-1]["eval"], [False, False], got)
+        got = self.page({"eval": "dispatchEvent(new CustomEvent('hub-open-settings', {detail:'accounts',cancelable:true}));1"},
+                        {"until": f"!!{claude}?.querySelector('.ac-card')"},
+                        {"eval": f"!!{claude}?.contains({field})"})
+        self.assertTrue(got[-1]["eval"], got)
+
+    def test_four_engine_installations_and_their_own_profile_and_account_controls(self):
+        self.hub(signed=True)
+        self.enterContext(mock.patch.object(self.web, "accounts", return_value={"accounts": {
+            "pool": [{"name": "Synthetic account", "probe": True}], "on": True, "switch_at": 0.95,
+            "gateway": {"enabled": False, "level": "off", "text": ""}}}))
+        rows = {p: {"installed": True, "path": f"/example/bin/{p}", "version": "2.0.0",
+                    "auth": "known" if p == "claude" else "unknown",
+                    "profile" if p in ("claude", "codex") else "config": f"/example/profiles/{p}",
+                    "candidates": [{"id": f"{p}-second", "path": f"/example/second/{p}",
+                                    "version": "3.0.0", "selectable": True}]}
+                for p in ("claude", "codex", "agy", "opencode")}
+        self.enterContext(mock.patch.object(self.web, "engine_settings", return_value={"engines": rows}))
+        select = self.enterContext(mock.patch.object(self.web, "engine_select", return_value=(200, {"ok": True})))
+        self.page({"local": {"hub.settingsTab": "engines"}},
+                  {"go": f"http://127.0.0.1:{self.port}/#/settings"},
+                  {"until": "document.querySelectorAll('select[data-engine]').length === 4", "ms": 10000})
+        got = self.page({"eval": """[...document.querySelectorAll('.engine-settings-card')].map(c =>
+            [c.dataset.engine, c.innerText.includes('/example/profiles/' + c.dataset.engine),
+             !!c.querySelector('.ac-card'), !!c.querySelector('.cx'), !!c.querySelector('.engine-profile-fields input')])"""})
+        self.assertEqual(got[-1]["eval"], [
+            ["claude", True, True, False, True], ["codex", True, False, True, False],
+            ["agy", True, False, False, False], ["opencode", True, False, False, False]], got)
+        folder = os.environ.get("HUB_TEST_SHOTS")
+        if folder:
+            self.page(*[{"shot": os.path.join(folder, f"engines-with-accounts-{w}.png"), "width": w, "height": 900}
+                        for w in (390, 1440)])
+        for p in rows:
+            self.page({"eval": f"""(() => {{ const s = document.querySelector('select[data-engine={p}]');
+                window.__selected = s; s.value = '{p}-second'; s.dispatchEvent(new Event('change')); return 1; }})()"""},
+                      {"until": f"window.__selected !== document.querySelector('select[data-engine={p}]')", "ms": 10000})
+        self.assertEqual([x.args[0] for x in select.call_args_list],
+                         [{"provider": p, "id": f"{p}-second"} for p in rows])
 
 
 def load_tests(loader, standard, pattern):

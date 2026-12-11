@@ -1,7 +1,7 @@
 // Settings and service information (browsers are tucked away into settings, on a page for extra data).
 // The side list holds only sessions and the schedule; everything else is here. As tabs: "About" (version, what's
 // new, and what is not set up yet), "General" (the hub's main decisions + a single "Advanced"), "Modules" (what each gives, its toggle and
-// settings), "Accounts", "Plugins", "Look" (everything kept in the browser: theme, size, feed), then the plugin
+// settings), "Engines", "Plugins", "Look" (everything kept in the browser: theme, size, feed), then the plugin
 // tabs (hub.addSettings). Tabs with their own state (a search field, plugin tabs)
 // are built once and not reset by new core snapshots.
 import { aboutSection, localEditsBand } from "./updates.js";
@@ -13,10 +13,9 @@ import { settingRow, agentRow, tickRow } from "./settingrow.js";
 import { browsersDown } from "./browsers.js";
 import { modulesSection } from "./modules.js";
 import { pluginsSection } from "./plugins.js";
-import { accountsSection } from "./accounts.js";
 import { secretsSection, refreshSecrets } from "./secrets.js";
 import { appSetupSection, setupOn } from "./setup.js";
-import { enginesSection, refreshEngines } from "./engines-settings.js";
+import { enginesSection, refreshEngines, engineSetting } from "./engines-settings.js";
 import { instancesSection, refreshInstances } from "./instances.js";
 import { themesSection } from "./themes.js";
 import { hubsSection, refreshHubs } from "./hubs.js";
@@ -27,6 +26,8 @@ import { keepOpen } from "./keepopen.js";
 const TAB = "hub.settingsTab";
 const keep = {};   // id -> tab node that is not rebuilt with a snapshot
 let pendingTabFocus = null;   // the focused tab — across several re-renders until the next frame
+let pendingEngine = null;   // old links lead to the corresponding card, including on a narrow screen
+const engineAlias = { accounts: "claude", codex: "codex" };
 // built-in tabs are separate from plugin tabs: settingsTabs() draws those (plugin render)
 const builtinTabs = () => [
   // no «Setup» tab: what is not set up yet (modules/setup) is a card on top of "About" — a page server without it (older,
@@ -34,9 +35,7 @@ const builtinTabs = () => [
   { id: "about", title: t("web.settings.tab.about"), make: () => (setupOn() ? withSetup(aboutSection()) : aboutSection()) },
   { id: "general", title: t("web.settings.tab.main"), make: generalSection, keep: true, refresh: refreshGeneral },   // right after "About"
   { id: "modules", title: t("web.settings.tab.modules") + (browsersDown() ? " ·" : ""), make: modulesSection },
-  // Codex account actions live in Engines; Claude's independent account controls stay available when their module answers.
   { id: "engines", title: t("web.engine_settings.tab"), make: enginesSection, keep: true, refresh: refreshEngines },
-  ...(S.snap?.accounts === null ? [] : [{ id: "accounts", title: t("web.settings.tab.accounts"), make: accountsSection }]),
   // the hub's vault (spec d2345345): here unless the owner turned it off (secrets.enabled: false in hub.json)
   ...((S.snap.settings || []).find((r) => r.key === "secrets.enabled")?.value === false ? []
     : [{ id: "secrets", title: t("web.settings.tab.secrets"), make: secretsSection, keep: true, refresh: refreshSecrets }]),
@@ -51,7 +50,9 @@ const withSetup = (about) => { about.prepend(appSetupSection()); return about; }
 
 // a plugin's hub.openSettings(tab) (1.28): the tab choice and memory live here, as with a click
 addEventListener("hub-open-settings", (e) => {
-  const id = String(e.detail) === "codex" ? "engines" : String(e.detail);
+  const requested = String(e.detail);
+  const engine = Object.hasOwn(engineAlias, requested) ? engineAlias[requested] : null;
+  const id = engine ? "engines" : requested;
   if (id === "x:usage" && hasView("usage")) {   // "Usage" left the tabs for a ☰ view next to "Flow": the old tab address leads there
     e.preventDefault();
     location.hash = "#/x/usage";
@@ -59,6 +60,7 @@ addEventListener("hub-open-settings", (e) => {
   }
   // whether the tab exists — without tabs(): that calls render() of every plugin's tabs
   if (!S.snap || !(builtinTabs().some((x) => x.id === id) || id.startsWith("x:") && hasSettingsTab(id.slice(2)))) return;
+  pendingEngine = engine;
   localStorage.setItem(TAB, id);
   e.preventDefault();
   if (location.hash !== "#/settings") location.hash = "#/settings";
@@ -102,7 +104,7 @@ let pluginBox = null, pluginSig = "", feedBox = null, themesBox = null;
 
 let rowsSig = "";
 // rebuild when the settings rows change
-const generalRows = () => (S.snap.settings || []).filter((r) => !r.place?.startsWith("module:") && !["hidden", "look"].includes(r.place));
+const generalRows = () => (S.snap.settings || []).filter((r) => !engineSetting(r) && !r.place?.startsWith("module:") && !["hidden", "look"].includes(r.place));
 // the hub's settings of how texts look (place "look", e.g. how long card links live) — on "Look", after the feed
 const lookRows = () => (S.snap.settings || []).filter((r) => r.place === "look");
 const lookFields = new Map();
@@ -211,7 +213,11 @@ function current(list) {
   if (location.hash === "#/browsers") localStorage.setItem(TAB, "modules");   // old address — browsers are now under "Modules"
   if (["jev", "browsers"].includes(localStorage.getItem(TAB))) localStorage.setItem(TAB, "modules");
   if (localStorage.getItem(TAB) === "updates") localStorage.setItem(TAB, "about");
-  if (localStorage.getItem(TAB) === "codex") localStorage.setItem(TAB, "engines");
+  const saved = localStorage.getItem(TAB);
+  if (Object.hasOwn(engineAlias, saved)) {
+    pendingEngine = engineAlias[saved];
+    localStorage.setItem(TAB, "engines");
+  }
   return list.find((x) => x.id === localStorage.getItem(TAB)) || list[0];
 }
 
@@ -246,6 +252,11 @@ export function settingsView() {
   inner.append(...[localEditsBand(), node].filter(Boolean));
   f.append(inner);
   wrap.append(h, f);
+  if (cur.id === "engines" && pendingEngine) {
+    const target = pendingEngine;
+    pendingEngine = null;
+    requestAnimationFrame(() => node.querySelector(`.engine-settings-card[data-engine="${target}"]`)?.scrollIntoView({ block: "start" }));
+  }
   // the view is moved into the page after returning: focus goes to the tab that held it before the move; if the owner
   // managed to move to another field within the frame, it stays there
   if (focusedTab) requestAnimationFrame(() => {

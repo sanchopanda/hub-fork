@@ -4,6 +4,9 @@ import { post } from "./api.js";
 import { S } from "./state.js";
 import { t } from "./i18n.js";
 import { codexSection } from "./codex.js";
+import { accountsSection } from "./accounts.js";
+import { settingRow } from "./settingrow.js";
+import { keepOpen } from "./keepopen.js";
 import { plate, balanceLines } from "./limbar.js";
 
 const names = { claude: "Claude", codex: "Codex", agy: "Antigravity", opencode: "OpenCode" };
@@ -31,11 +34,40 @@ function row(label, value) {
   return d;
 }
 
-function tab(id, label) {
-  const b = el("button", "btn quiet small", label);
-  b.type = "button";
-  b.onclick = () => dispatchEvent(new CustomEvent("hub-open-settings", { detail: id, cancelable: true }));
-  return b;
+// Use the existing allowlisted rows by key, not by "place": a server before this page still advertises them in General.
+// The wire contract and the saved config stay exactly the same, including the sandbox warning on the folder.
+const claudeKeys = new Set(["claude_config_dir", "fork_subagents"]);
+export const engineSetting = (r) => claudeKeys.has(r.key);
+let claudeFields = null;
+function claudeSettings() {
+  const rows = (S.snap?.settings || []).filter(engineSetting);
+  const key = JSON.stringify(rows.map(({ value, ...r }) => r));
+  if (!claudeFields || claudeFields.key !== key) {
+    const node = el("div", "engine-profile-fields");
+    const more = el("details", "set-more");
+    keepOpen(more, "engine:claude");
+    const deep = el("div", "feed-opts");
+    more.append(el("summary", null, t("web.settings.advanced")), deep);
+    const fields = rows.map((r) => {
+      const field = settingRow(r);
+      (r.advanced ? deep : node).append(field.node);
+      return field;
+    });
+    if (deep.children.length) node.append(more);
+    claudeFields = { key, node, fields };
+  }
+  rows.forEach((r, i) => claudeFields.fields[i].set(r.value));
+  return claudeFields.node;
+}
+
+function refreshClaudeAccounts(card) {
+  const box = card.querySelector(".engine-accounts");
+  if (!box) return;
+  // The old tab was redrawn even when the snapshot was unchanged (probe progress/errors are local).
+  // accountsSection keeps the gateway control itself across redraws, including its in-flight note.
+  box.replaceChildren(...(S.snap?.accounts !== null ? [
+    el("h4", "set-sub", t("web.settings.tab.accounts")), accountsSection()
+  ] : []));
 }
 
 async function load(wrap) {
@@ -118,6 +150,7 @@ function engineCard(wrap, p, info) {
   } else {
     card.append(row("path", null), row("version", null));
   }
+  if (p === "claude") card.append(claudeSettings());
   // The account controls and the live limit readings of the old Codex tab are preserved.
   if (p === "codex" && S.snap?.codex) {
     card.append(codexSection());
@@ -129,12 +162,9 @@ function engineCard(wrap, p, info) {
     if (p === "opencode") for (const b of balanceLines()) card.append(el("p", "ac-sum", b.text));
     if (installed === false) card.append(el("p", "ac-note", t(installHints[p])));
     else if (p === "agy" || p === "opencode") card.append(el("p", "ac-note", tr("login_" + p)));
-    else if (p === "claude") {
+    if (p === "claude") {
       card.append(el("p", "ac-note", tr("login_claude")));
-      const actions = el("div", "cx-acts");
-      if (S.snap?.accounts !== null) actions.append(tab("accounts", t("web.settings.tab.accounts")));
-      actions.append(tab("general", t("web.settings.tab.main")), tab("about", t("web.settings.tab.about")));
-      card.append(actions);
+      card.append(el("div", "engine-accounts"));
     }
   }
   return card;
@@ -149,8 +179,14 @@ export function enginesSection() {
 
 export function refreshEngines(wrap) {
   const next = JSON.stringify([data, loading, unavailable, saving, note, S.snap?.codex, S.snap?.engines_installed,
-    S.snap?.provider_limits, S.snap?.opencode_balance, S.snap?.limits]);
-  if (next === sig || saving || wrap.contains(document.activeElement) && document.activeElement?.tagName === "SELECT") return;
+    S.snap?.provider_limits, S.snap?.opencode_balance, S.snap?.limits, (S.snap?.settings || []).filter(engineSetting)]);
+  const active = document.activeElement;
+  if (saving || wrap.contains(active) && active?.matches("input[type=text], select, textarea")) return;
+  if (next === sig) {
+    const claude = wrap.querySelector('.engine-settings-card[data-engine="claude"]');
+    if (claude) refreshClaudeAccounts(claude);
+    return;
+  }
   sig = next;
   const actions = el("div", "ac-head");
   const refresh = el("button", "btn quiet small", tr("refresh"));
@@ -160,5 +196,6 @@ export function refreshEngines(wrap) {
   actions.append(el("p", "ac-note", loading ? tr("loading") : unavailable ? tr("unavailable") : tr("hint")), refresh);
   const cards = el("div", "engine-settings-grid");
   for (const p of Object.keys(names)) cards.append(engineCard(wrap, p, data?.[p]));
+  refreshClaudeAccounts(cards.querySelector('.engine-settings-card[data-engine="claude"]'));
   wrap.replaceChildren(actions, ...(note ? [el("p", "ac-note", note)] : []), cards);
 }

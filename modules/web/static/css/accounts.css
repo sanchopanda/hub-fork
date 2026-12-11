@@ -3,7 +3,7 @@
 .ac-sum { margin: 0; font-size: var(--text-sm); }
 .engine-settings { display: grid; gap: var(--space-3); }
 .engine-settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: var(--space-3); align-items: start; }
-.engine-settings-card { min-width: 0; display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card); }
+.engine-settings-card { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card); }
 .engine-settings-card h3 { margin: 0; font-size: var(--text-base); }
 .engine-fact { display: grid; grid-template-columns: minmax(96px, .85fr) minmax(0, 1.4fr); gap: 6px; min-width: 0; font-size: var(--text-xs); }
 .engine-value { white-space: pre-line; overflow-wrap: anywhere; }
@@ -14,6 +14,14 @@
 .engine-settings-card .cx > .ac-muted { margin: 0; font-size: var(--text-xs); }
 .engine-settings-card .cx > .ac-note:empty { display: none; }
 .engine-settings-card .cx-code { overflow-wrap: anywhere; }
+.engine-profile-fields, .engine-accounts { min-width: 0; display: grid; gap: var(--space-2); }
+.engine-profile-fields:empty, .engine-accounts:empty { display: none; }
+.engine-profile-fields .set-row { display: grid; grid-template-columns: minmax(0, 1fr); }
+.engine-profile-fields input, .engine-profile-fields select { min-width: 0; max-width: 100%; }
+.engine-accounts .ac { min-width: 0; gap: var(--space-2); }
+.engine-accounts .ac-list { grid-template-columns: minmax(0, 1fr); }
+.engine-accounts .ac-note { overflow-wrap: anywhere; }
+.engine-accounts > .set-sub { margin: var(--space-2) 0 0; font-size: var(--text-sm); }
 .ac-muted, .ac-note { color: var(--muted-foreground); }
 .ac-note { font-size: var(--text-xs); margin: 0; }
 .ac-note code { font-size: inherit; }

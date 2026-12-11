@@ -4774,7 +4774,7 @@
  "web.engine_settings.auth_lost": "Sign-in lost",
  "web.engine_settings.auth_profile_out": "Local profile reports no sign-in; session accounts may differ",
  "web.engine_settings.limits": "Limits and usage",
- "web.engine_settings.login_claude": "Manage the profile in General, accounts in Accounts, and sign-in in About or the terminal",
+ "web.engine_settings.login_claude": "Sign in to the configured Claude Code profile in a terminal; the session account pool is separate",
  "web.engine_settings.login_agy": "Sign in with agy in a terminal",
  "web.engine_settings.login_opencode": "Manage provider credentials with opencode auth login in a terminal",
  "web.engine_settings.invalid": "Choose a verified installation from the list, or return to automatic search",

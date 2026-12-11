@@ -7782,8 +7782,8 @@ class PageInChrome(test_web.WebTest):
         self.assertEqual(self.req("POST", "/api/settings/title", {"title": "x" * 41})[0], 400)
 
     def test_simple_settings_main_fields_one_more_and_module_settings_in_their_card(self):
-        # simplification of the settings section: "General" is four fields and
-        # one "Advanced"; a module's setting lives in its card and writes the same hub.json key
+        # General has five fields and one Advanced section; Claude-specific settings
+        # live in Engines, and a module's setting lives in its own card.
         from unittest import mock
         cfg = os.path.join(self.state, "hub.json")
         with open(cfg, "w") as f:
@@ -7794,7 +7794,9 @@ class PageInChrome(test_web.WebTest):
         self.ev("session.requested", "a", session_id="s-a", cwd="/w", channel="cli", owner=True)
         look = ("(() => { const f = document.querySelector('main .settings-groups'); return [[...f.querySelectorAll("
                 "':scope > .settings-sec [aria-label]:not(.dictate), :scope > .settings-sec input')].length, "
-                "f.querySelectorAll('details.set-more:not(.inst-more)').length, f.innerText.includes('Codex model')]; })()")
+                "f.querySelectorAll('details.set-more:not(.inst-more)').length, f.innerText.includes('Codex model'), "
+                "!!f.querySelector('[aria-label=\"Claude sign-in folder\"]'), "
+                "f.textContent.includes('Forked helper agents')]; })()")
         card = ("(() => { const c = [...document.querySelectorAll('.module-card')].find((x) => x.querySelector('h3')"
                 ".textContent.startsWith('Critic')); const d = [...c.querySelectorAll('details')].find((x) => "
                 "x.querySelector('summary').textContent === 'Settings'); d.open = true; const s = d.querySelector("
@@ -7803,8 +7805,8 @@ class PageInChrome(test_web.WebTest):
                         {"wait": "Parallelism"}, {"eval": look}, {"click": "Modules"},
                         {"until": "document.querySelector('.module-card')", "ms": 8000}, {"eval": card},
                         {"until": "document.body.innerText.includes('Saved')", "ms": 8000}, {"errors": 1500})
-        # 5 fields at once ("Language" was added later; the fork added the Claude sign-in folder), one "Advanced" (the hubs block has its own "More"), nothing critical here
-        self.assertEqual(got[3]["eval"], [6, 1, False])
+        # Five fields at once, one Advanced (the hubs block has its own More), no engine-specific settings.
+        self.assertEqual(got[3]["eval"], [5, 1, False, False, False])
         with open(cfg) as f:
             self.assertEqual(json.load(f)["critic"], {"enabled": True, "effort": "low"})
         self.assertEqual(got[-1]["errors"], [])
