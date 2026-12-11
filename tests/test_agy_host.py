@@ -159,6 +159,90 @@ class Agy(unittest.TestCase):
                 self.spawn(h)
         self.assertIn("not installed", str(ctx.exception))
 
+    def test_addressed_mcp_is_refused_before_any_launch_side_effect(self):
+        # The real resolver includes base tools, plugin MCP, aliases, and the session's grants.
+        from core import catalog
+        neutral = {"kind": "mcp", "as": "neutral", "server": {
+            "command": sys.executable, "args": ["-c", "print('neutral')"], "env": {"MARKER": "synthetic-value"}}}
+        h = self.host()
+        for config, tools, kind in (({}, ["test"], "work"), ({"base": ["test"]}, [], "work"),
+                                    ({"hub_tools": ["test"]}, [], "hub")):
+            h.mcp_servers = lambda **kw: catalog.session_servers(cfg=config, catalog={"test": neutral}, **kw)
+            for resume in (False, True):
+                with self.subTest(config=config, resume=resume), \
+                        mock.patch("hosts.agy.subprocess.Popen", side_effect=AssertionError("unexpected launch")) as popen, \
+                        mock.patch("hosts.agy.connect_hook") as hook, \
+                        mock.patch.object(h, "end_orphans") as orphans:
+                    with self.assertRaisesRegex(RuntimeError, "session-specific MCP") as ctx:
+                        self.spawn(h, tools=tools, kind=kind, resume=resume)
+                    self.assertNotIn("synthetic-value", str(ctx.exception))
+                    popen.assert_not_called()
+                    hook.assert_not_called()
+                    orphans.assert_not_called()
+                    self.assertNotIn("a", h.procs)
+
+    def test_project_mcp_respects_the_core_policy_but_is_not_connected(self):
+        from core import catalog
+        path = os.path.join(self.cwd, ".mcp.json")
+        neutral = {"mcpServers": {"neutral": {"command": sys.executable, "args": ["-c", "print('neutral')"]}}}
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(neutral, f)
+        h = self.host()
+        h.tool_flags = lambda **kw: catalog.launch_flags(cfg={}, catalog={}, state_dir=self.state, **kw)
+        with mock.patch("hosts.agy.subprocess.Popen", side_effect=AssertionError("unexpected launch")) as popen:
+            with self.assertRaisesRegex(RuntimeError, "session-specific MCP"):
+                self.spawn(h, project="all")
+            popen.assert_not_called()
+        self.assertEqual(self.spawn(h, project="none"), "spawned")
+        with open(path, encoding="utf-8") as f:
+            self.assertEqual(json.load(f), neutral)
+
+    def test_empty_project_mcp_does_not_block_the_legacy_launch(self):
+        from core import catalog
+        path = os.path.join(self.cwd, ".mcp.json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"mcpServers": {}}, f)
+        h = self.host()
+        h.tool_flags = lambda **kw: catalog.launch_flags(cfg={}, catalog={}, state_dir=self.state, **kw)
+        self.assertEqual(self.spawn(h), "spawned")
+
+    def test_unreadable_addressed_set_does_not_expose_the_resolver_error(self):
+        h = self.host()
+        h.mcp_servers = mock.Mock(side_effect=RuntimeError("token=synthetic-value"))
+        with mock.patch("hosts.agy.subprocess.Popen", side_effect=AssertionError("unexpected launch")) as popen:
+            with self.assertRaisesRegex(RuntimeError, "session-specific MCP") as ctx:
+                self.spawn(h)
+            popen.assert_not_called()
+        self.assertNotIn("synthetic-value", str(ctx.exception))
+
+    def test_empty_addressed_set_keeps_the_legacy_launch_after_a_refused_grant(self):
+        h = self.host()
+        h.mcp_servers = lambda tools, **_: {"neutral": {"command": sys.executable}} if "test" in tools else {}
+        self.assertEqual(self.spawn(h, name="b"), "spawned")
+        with self.assertRaisesRegex(RuntimeError, "session-specific MCP"):
+            self.spawn(h, name="a", tools=["test"])
+        # Removing the grant allows the old launch; it never claims an MCP server was connected.
+        self.assertEqual(self.spawn(h, name="a", tools=[]), "spawned")
+        self.assertTrue(h.alive("b"))
+        facts = self.facts(h, lambda f: sum(x[0] == "session.info" for x in f) == 2)
+        self.assertTrue(all(x[2]["mcp"] == [] for x in facts if x[0] == "session.info"))
+        self.assertEqual(len([x for x in self.logged(want=2) if "argv" in x]), 2)
+        with self.assertRaisesRegex(RuntimeError, "session-specific MCP"):
+            self.spawn(h, name="a", tools=["test"])
+        self.assertTrue(h.alive("a"))
+
+    def test_no_inherited_claude_live_mcp_control(self):
+        h = self.host()
+        self.spawn(h)
+        with mock.patch.object(h, "_mcp_ask") as ask:
+            self.assertEqual(h.mcp_set("a", tools=["test"], live=["test"]), "unsupported")
+            self.assertEqual(h.mcp_status("a"), "unsupported")
+            self.assertEqual(h.mcp_reconnect("a", "neutral"), "unsupported")
+            self.assertEqual(h.mcp_login("a", "neutral", "attempt"), "unsupported")
+            self.assertEqual(h.mcp_callback("a", "neutral", "attempt", "http://example.invalid"), "unsupported")
+            self.assertEqual(h.mcp_login_poll("a", "neutral", "attempt"), "unsupported")
+            ask.assert_not_called()
+
     def test_no_sign_in_is_one_line_and_no_second_process(self):
         with mock.patch.dict(os.environ, {"FAKE_AGY_MODE": "noauth"}):
             h = self.host()

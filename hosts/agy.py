@@ -16,7 +16,9 @@ The conversation continues across processes by `--conversation <id>`: a change o
 its level is the launch's --model) closes the process cleanly and starts the next one on the same conversation. The hub's
 instructions go in front of the first message of a new conversation. The ceiling of live processes is `agy.max_sessions` in
 hub.json (default 5). The bans of a hub session (pkill…) are the PreToolUse hook hooks/agy_hook.py, which the host puts into agy's
-hooks file (connect_hook). Not here yet (later stages): MCP servers, quota groups, hand-over from another engine.
+hooks file (connect_hook). Legacy launches still use agy's own customizations and are not MCP-isolated. Hub-selected
+MCP servers are refused before launch: agy has no verified session-local override excluding global, workspace and
+plugin MCP. Not here yet (later stages): quota groups, hand-over from another engine.
 """
 import collections
 import json
@@ -37,6 +39,7 @@ READY = "agy.ready"      # the launch's own mark in the queue: the process is up
 GONE = "agy.gone"        # the reader's mark after the process's last line: the exit code and the stderr tail
 MAX_SESSIONS = 5
 STDERR_KEEP = 20
+MCP_UNAVAILABLE = "Antigravity: session-specific MCP is not supported safely — remove the hub MCP grants or use another engine"
 NOTE = ("You work in Antigravity (agy) under the hub. The hub's commands (`hub send`, `hub task note`, `hub waiting`…) are in "
         "the shell; how to use them — the hub-base:hub skill. You do not have Claude Code's tools (AskUserQuestion, "
         "TaskStop, run_in_background) — read the rules about them as about your own counterparts; a question to the "
@@ -162,9 +165,37 @@ class AgyHost(StreamHost):
             cmd += ["--model", model]
         return cmd + MODES.get(proc.mode or "bypassPermissions", MODES["bypassPermissions"])
 
+    def check_mcp(self, name, tools, kind, cwd, project, effort, model):
+        """Refuse a hub-selected MCP set, not the legacy launch with no such set.
+
+        The CLI's settings overlay is not an MCP config override. ACP's per-session server list and worker process
+        do not establish isolation either: agy 1.5.28 starts workspace MCP during session/new even with default
+        customizations disabled. Never write these grants into agy's global or workspace config. Resolve the catalog
+        first, without writing its credentials; then inspect any project MCP selected by the core's launch policy.
+        """
+        scope = {"name": name, "tools": tools, "kind": kind, "cwd": cwd, "project": project}
+        try:
+            if self.mcp_servers(**scope):
+                raise RuntimeError(MCP_UNAVAILABLE)
+            flags = self.tool_flags(**scope, effort=effort, model=model)
+            for i, flag in enumerate(flags):
+                if flag == "--mcp-config":
+                    # The catalog supplies a path to a JSON file (possibly a filtered project copy).
+                    with open(flags[i + 1], encoding="utf-8") as fh:
+                        servers = json.load(fh)["mcpServers"]
+                    if not isinstance(servers, dict) or servers:
+                        raise RuntimeError(MCP_UNAVAILABLE)
+                elif flag.startswith("--mcp-config="):
+                    raise RuntimeError(MCP_UNAVAILABLE)
+        except Exception:
+            # The resolver can fail on invalid configurations; its exception may contain secrets.
+            raise RuntimeError(MCP_UNAVAILABLE) from None
+
     def spawn(self, name, session_id, resume=False, cwd=None, mode=None, tools=(), project="all", kind="work",
               profile=None, about=None, agents=(), effort=None, model=None, executor_of=None, lang=None,
               minihub=False, uncommitted=None, bus=None, ui_lang=None, liaison=False, spec=None, spec_boss=False, project_rules=None, **_):
+        cwd = existing_cwd(cwd)
+        self.check_mcp(name, tools, kind, cwd, project, effort, model)
         if self.alive(name):
             return "already running"
         if name in self.procs:
@@ -176,7 +207,6 @@ class AgyHost(StreamHost):
         self.end_orphans(name)
         if self.hooked is None:   # the bans of a hub session (hooks/agy_hook.py); not for a given test command, not for a copy of the hub
             self.hooked = False if self._agy or os.environ.get("HUB_ISOLATED") else connect_hook()
-        cwd = existing_cwd(cwd)
         agent_file = self.agent_file(profile, name, about, ui_lang) if profile else None
         env = native.environment(self, name, agent_file, {"cwd": cwd, "kind": kind, "model": model, "account": None,
                                                            "agent": profile, "resume": bool(resume)})
@@ -391,19 +421,22 @@ class AgyHost(StreamHost):
         raise RuntimeError("agy has no recap the hub can ask for")
 
     def mcp_status(self, name, **_):
-        return None
+        return "unsupported"
+
+    def mcp_set(self, name, tools=(), live=(), **_):
+        return "unsupported"   # never inherit Claude's mcp_set_servers control request
 
     def mcp_reconnect(self, name, server, **_):
-        return None
+        return "unsupported"
 
     def mcp_login(self, name, server, attempt, **_):
-        return None
+        return "unsupported"
 
     def mcp_callback(self, name, server, attempt, url, **_):
-        return None
+        return "unsupported"
 
     def mcp_login_poll(self, name, server, attempt, **_):
-        return None
+        return "unsupported"
 
     def resumable(self, name, sess):
         return bool(native.Remember(self.state_dir, name, "agy-conversations.json").get(sess.get("session_id")))
