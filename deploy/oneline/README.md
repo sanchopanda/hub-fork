@@ -192,19 +192,17 @@ A cloud role on the machine (AWS IAM, asked at the metadata address with IMDSv2,
 
 ## Uninstall
 
-`hub uninstall` (`core/uninstall.py`) takes off what the install put on: the service, the commands `hub` and
-`hub-telegram` (Windows: `bin\hub.cmd` and the user's PATH), the hub's menu shortcut (a file of someone else's under the
-name stays), the marked PATH line of the shell's profiles — only when
-`~/.local/bin` keeps nothing else (Claude Code's `claude` keeps it), and a profile left empty goes, as the install made
-it — the pointer `<state>/app` and the git and Python links through it, and every environment in `<data>/shells` no
-other hub of this user stands on (their `<state>/app`, a `layers/shell-update.json` that names one): write rights back
-first; the hub's own processes that outlived hub-up (a setup step) are stopped, a program of another hub keeps its
-environment. When nothing of `<data>` is in use, all of it goes (the downloads, the log) and linger, if the install
-turned it on (`<data>/linger.json`). Windows: the environment the command itself runs on is deleted by a PowerShell
-apart once the command has ended — only a folder that still holds its mark `.agents-hub-removing`, taken aside
-first, so a line run at once is not touched (`%TEMP%\agents-hub-uninstall.log`). The data (`<state>`, `hub.json`) stays: the line
-takes such a hub as its own again (its mark `<state>/layers/oneline.json`, written by setup.py); `--purge` deletes it too. Never touched: Claude Code,
-`~/.claude`, Codex and `~/.codex`, Chrome.
+`hub uninstall` shows what it will remove from this instance. It stops the hub and removes its service, its commands
+from the terminal, its menu shortcut, its environment pointer and the Git and Python links through that pointer.
+The marked PATH line in a regular shell profile goes if no other programs remain in `~/.local/bin`.
+
+The shared environment store (`<data>`), installer cache, and system settings such as linger stay. Separately installed
+CLI tools and their credentials stay too. An installer receipt can identify private Claude Code or Chrome artifacts
+that belong to this instance.
+
+The journal and settings stay by default. With `--purge`, uninstall removes the verified state directory and separately
+verified settings. Explicitly shared directories and settings of uncertain ownership stay. Use `--dry-run` to inspect
+the plan. See [the uninstall ownership rules](../../docs/uninstall-ownership.md).
 
 ## The look
 

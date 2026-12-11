@@ -703,6 +703,10 @@ class Uninstall(Base):
     def test_the_plan_takes_only_this_hubs_service_and_commands(self):
         repo = os.path.join(self.tmp, "code")
         own = self.wrapper("hub-mine", f'#!/bin/sh\nHUB_STATE_DIR="{self.state}" HUB_CONFIG_DIR="x" exec py "{repo}/bin/hub" "$@"\n')
+        inner = os.path.join(self.state, "bin", "hub")
+        os.makedirs(os.path.dirname(inner))
+        with open(inner, "w") as f:
+            f.write(f'#!/bin/sh\nHUB_STATE_DIR="{self.state}" exec py "{repo}/bin/hub" "$@"\n')
         other = self.wrapper("hub-other", f'#!/bin/sh\nHUB_STATE_DIR="/elsewhere" exec py "{repo}/bin/hub" "$@"\n')
         bare = self.wrapper("hub", f'#!/bin/sh\nexec py "{repo}/bin/hub" "$@"\n')
         foreign = self.wrapper("hub-thing", "#!/bin/sh\necho someone else's\n")
@@ -711,6 +715,7 @@ class Uninstall(Base):
             steps = uninstall.plan(self.state, os.path.join(self.tmp, "cfg"), home=self.home, repo=repo, unit=unit)
         paths = [s.get("path") for s in steps]
         self.assertIn(own, paths)
+        self.assertIn(inner, paths)
         self.assertNotIn(other, paths)
         self.assertNotIn(foreign, paths)
         self.assertNotIn(bare, paths)   # the bare `hub` leads to the default hub, which this one is not
@@ -750,7 +755,7 @@ class Uninstall(Base):
                 code = uninstall.main(["--purge"], self.state, cfg, None,
                                       ask=lambda q, it=iter(["y", os.path.basename(self.state)]): next(it), tty=True)
                 steps = ex.call_args[0][0]
-            self.assertEqual({s["path"] for s in steps if s["do"] == "tree"}, {self.state, cfg})
+            self.assertEqual({s["path"] for s in steps if s["do"] == "tree"}, {self.state})
             self.assertEqual(code, 0)
 
     def test_a_second_hub_keeps_the_default_hubs_settings_and_commands(self):
@@ -853,6 +858,22 @@ class Uninstall(Base):
             bad = uninstall.execute([s for s in self.purge_steps() if s["do"] == "codex_logout"], say=said.append)
         self.assertEqual(bad, 1, said)
         self.assertTrue(said[0].lstrip().startswith("✗"), said)
+
+    def test_purge_keeps_an_external_codex_sign_in(self):
+        foreign = os.path.join(self.tmp, "external-codex")
+        os.makedirs(foreign)
+        auth = os.path.join(foreign, "auth.json")
+        with open(auth, "w") as f:
+            f.write("{}")
+        hub = os.path.join(self.state, "codex-home")
+        os.makedirs(hub)
+        winsafe.symlink(self, auth, os.path.join(hub, "auth.json"))
+        steps = self.purge_steps()
+        self.assertNotIn("codex_logout", [s["do"] for s in steps])
+        with mock.patch.object(uninstall, "halt"), mock.patch.object(uninstall, "codex_logout") as logout:
+            self.assertEqual(uninstall.execute(steps, say=lambda _: None), 0)
+        logout.assert_not_called()
+        self.assertTrue(os.path.isfile(auth))
 
     def test_a_codex_sign_in_does_not_change_whose_settings_folder_goes(self):
         # the default hub with a Codex sign-in: its own settings folder still goes with it
@@ -995,12 +1016,22 @@ class PurgeMarks(Base):
         steps = uninstall.plan(self.state, config_dir, home=self.home, repo=os.path.join(self.tmp, "code"), purge=True)
         return {s["path"] for s in steps if s["do"] == "tree"}
 
-    def test_a_settings_folder_named_hub_without_the_hubs_settings_stays(self):
+    def test_an_unclaimed_settings_folder_stays_even_with_hub_json(self):
         notes = os.path.join(self.tmp, "hub-notes")
         self.write(os.path.join(notes, "todo.txt"), "mine")
         self.assertEqual(self.trees(notes), {self.state})
         self.write(os.path.join(notes, "hub.json"), "{}")
-        self.assertEqual(self.trees(notes), {self.state, notes})
+        self.assertEqual(self.trees(notes), {self.state})
+
+    def test_a_linked_settings_root_stays_even_when_the_pointer_names_this_hub(self):
+        foreign = os.path.join(self.tmp, "external")
+        self.write(os.path.join(foreign, "state-dir"), self.state + "\n")
+        cfg = os.path.join(self.home, ".config", "hub-core")
+        os.makedirs(os.path.dirname(cfg), exist_ok=True)
+        winsafe.symlink(self, foreign, cfg, target_is_directory=True)
+        self.assertEqual(self.trees(cfg), {self.state})
+        steps = uninstall.plan(self.state, cfg, home=self.home, purge=True)
+        self.assertNotIn(os.path.join(cfg, "state-dir"), [s["path"] for s in steps if s["do"] == "remove"])
 
     def test_the_standard_settings_folder_goes_without_hub_json_too(self):
         # the default hub's own folder (its bot, its accounts) is the hub's by its place
@@ -1008,6 +1039,192 @@ class PurgeMarks(Base):
         self.write(os.path.join(cfg, "state-dir"), self.state + "\n")   # the install's pointer: this is the default hub
         self.write(os.path.join(cfg, "telegram.json"), "{}")
         self.assertEqual(self.trees(cfg), {self.state, cfg})
+
+    def receipt(self, config, paths):
+        def stamp(path):
+            got = os.lstat(path)
+            return {"dev": got.st_dev, "ino": got.st_ino}
+
+        self.write(os.path.join(self.state, "layers", "install-ownership.json"), json.dumps({
+            "version": 1, "state": os.path.realpath(self.state), "config": os.path.realpath(config),
+            "state_id": stamp(self.state),
+            "owned": [{"path": os.path.realpath(path), "kind": kind, **stamp(path)} for path, kind in paths],
+        }))
+
+    def test_receipt_removes_only_current_owned_artifacts(self):
+        cfg = os.path.join(self.tmp, "cfg")
+        claude = os.path.join(self.state, "claude-code", "1")
+        chrome = os.path.join(self.state, "runtime", "chrome.json")
+        stale = os.path.join(self.state, "runtime", "chrome", "1")
+        self.write(os.path.join(cfg, "hub.json"), "{}")
+        self.write(os.path.join(claude, "bin"), "owned")
+        self.write(chrome, "{}")
+        self.write(os.path.join(stale, "bin"), "old")
+        foreign = os.path.join(self.tmp, "foreign")
+        self.write(os.path.join(foreign, "bin"), "foreign")
+        self.receipt(cfg, [(cfg, "tree"), (claude, "tree"), (chrome, "file"), (stale, "tree"), (foreign, "tree")])
+        os.rename(stale, stale + "-old")
+        self.write(os.path.join(stale, "bin"), "replacement")
+        steps = uninstall.plan(self.state, cfg, home=self.home)
+        removed = {s["path"] for s in steps if s["do"] in ("tree", "remove")}
+        self.assertEqual(removed, {os.path.realpath(claude), os.path.realpath(chrome)})
+        self.assertEqual(self.trees(cfg), {self.state, cfg})
+        os.rename(claude, claude + "-old")
+        self.write(os.path.join(claude, "bin"), "replacement")
+        with mock.patch.object(uninstall, "halt"):
+            self.assertEqual(uninstall.execute(steps, say=lambda _: None), 1)
+        self.assertTrue(os.path.isfile(os.path.join(claude, "bin")))
+        self.assertFalse(os.path.exists(chrome))
+
+    def test_purge_preserves_a_state_root_containing_another_instance(self):
+        other = os.path.join(self.state, "another")
+        self.write(os.path.join(other, "journal.jsonl"), HUB_JOURNAL)
+        with mock.patch.object(uninstall, "other_states", return_value=[other]):
+            self.assertEqual(self.trees(os.path.join(self.tmp, "cfg")), set())
+
+    def test_receipt_removes_private_codex_and_browser_mcp_only(self):
+        from core import codexinstall
+        codex = codexinstall.own_place(self.state)
+        binaries = [codex, codexinstall.helper_of(codex), codexinstall.bwrap_of(codex)]
+        browser = os.path.join(self.state, "runtime", "browser-mcp", "1")
+        foreign = os.path.join(self.state, "bin", "other-tool")
+        shared = codexinstall.place(self.home)
+        for file in [*binaries, os.path.join(browser, "entry.js"), foreign, shared]:
+            self.write(file, "fake tool")
+        cfg = os.path.join(self.tmp, "cfg")
+        self.receipt(cfg, [(p, "file") for p in [*binaries, foreign, shared]] + [(browser, "tree")])
+        steps = uninstall.plan(self.state, cfg, home=self.home)
+        with mock.patch.object(uninstall, "halt"):
+            self.assertEqual(uninstall.execute(steps, say=lambda _: None), 0)
+        self.assertEqual([p for p in [*binaries, browser, foreign, shared] if os.path.exists(p)], [foreign, shared])
+
+    def test_receipt_removes_only_precise_voice_and_tunnel_paths(self):
+        cfg = os.path.join(self.tmp, "cfg")
+        runtime = os.path.join(self.state, "runtime")
+        voice = os.path.join(runtime, "voice", "1")
+        model = os.path.join(runtime, "voice-models", "model.bin")
+        manifest = os.path.join(runtime, "voice.json")
+        tunnel = os.path.join(self.state, "cloudflared", "1", "cloudflared")
+        sibling = os.path.join(os.path.dirname(tunnel), "notes.txt")
+        external = os.path.join(self.home, ".local", "bin", "cloudflared")
+        for path in [os.path.join(voice, "native", "lib"), model, manifest, tunnel, sibling, external]:
+            self.write(path, "fixture")
+        self.receipt(cfg, [(path, "file") for path in (model, manifest, tunnel, sibling, external)] +
+                     [(path, "tree") for path in (voice, os.path.dirname(voice), os.path.dirname(tunnel))])
+        steps = uninstall.plan(self.state, cfg, home=self.home)
+        with mock.patch.object(uninstall, "halt"):
+            self.assertEqual(uninstall.execute(steps, say=lambda _: None), 0)
+        self.assertEqual([path for path in (voice, model, manifest, tunnel, sibling, external) if os.path.exists(path)],
+                         [sibling, external])
+
+    @unittest.skipIf(platforms.current.APP_OS == "windows", "private stores are installed on macOS and Linux")
+    def test_private_runtime_store_requires_receipt_and_no_foreign_pointer(self):
+        cfg = os.path.join(self.tmp, "cfg")
+        store = os.path.join(self.state, "runtime-store")
+        shell = os.path.join(store, "shells", "1-open")
+        self.write(os.path.join(shell, "start.py"))
+        self.assertNotIn(self.state, self.trees(cfg))
+        self.receipt(cfg, [(store, "tree")])
+        self.assertIn(self.state, self.trees(cfg))
+        other = os.path.join(self.tmp, "another")
+        os.makedirs(other)
+        winsafe.symlink(self, shell, os.path.join(other, "app"), target_is_directory=True)
+        with mock.patch.object(uninstall, "other_states", return_value=[other]):
+            self.assertNotIn(self.state, self.trees(cfg))
+            self.assertFalse(any(s["do"] == "tree" and uninstall._same(s["path"], store)
+                                 for s in uninstall.plan(self.state, cfg, home=self.home)))
+
+    @unittest.skipIf(platforms.current.APP_OS == "windows", "private stores are installed on macOS and Linux")
+    def test_private_runtime_store_checks_lock_processes_and_references_during_execution(self):
+        cfg = os.path.join(self.tmp, "cfg")
+        store = os.path.join(self.state, "runtime-store")
+        shell = os.path.join(store, "shells", "1-open")
+        self.write(os.path.join(shell, "start.py"))
+        self.receipt(cfg, [(store, "tree")])
+        steps = uninstall.plan(self.state, cfg, home=self.home)
+        say = lambda _: None
+        with mock.patch.object(uninstall, "runtime_store_lock", return_value=None), \
+                mock.patch.object(uninstall, "halt") as halt:
+            self.assertEqual(uninstall.execute(steps, say=say), 1)
+        halt.assert_not_called()
+        pending = os.path.join(self.state, "layers", "shell-update.json")
+        self.write(pending, '{"status":"swapping"}')
+        self.assertNotIn(self.state, self.trees(cfg))
+        with mock.patch.object(uninstall, "runtime_store_lock", side_effect=lambda _home: io.StringIO()), \
+                mock.patch.object(uninstall, "halt") as halt:
+            self.assertEqual(uninstall.execute(steps, say=say), 1)
+        halt.assert_not_called()
+        os.unlink(pending)
+        other = os.path.join(self.tmp, "another")
+        os.makedirs(other)
+        winsafe.symlink(self, shell, os.path.join(other, "app"), target_is_directory=True)
+        with mock.patch.object(uninstall, "runtime_store_lock", side_effect=lambda _home: io.StringIO()), \
+                mock.patch.object(uninstall, "halt"), \
+                mock.patch.object(uninstall, "other_states", side_effect=[[other], [], [], []]), \
+                mock.patch.object(platforms.current, "processes_in", side_effect=[[123], [], []]):
+            for _ in range(2):
+                self.assertGreater(uninstall.execute(steps, say=say), 0)
+                self.assertTrue(os.path.isdir(shell))
+            self.assertEqual(uninstall.execute(steps, say=say), 0)
+        self.assertFalse(os.path.exists(store))
+
+    @unittest.skipIf(platforms.current.APP_OS == "windows", "private stores are installed on macOS and Linux")
+    def test_private_runtime_store_uses_the_writer_lock_through_removal(self):
+        from core import lock
+
+        cfg = os.path.join(self.tmp, "cfg")
+        store = os.path.join(self.state, "runtime-store")
+        shared = os.path.join(self.home, "agents-hub")
+        lockfile = os.path.join(shared, "runtime-store.lock")
+        legacy = os.path.join(shared, "shells", "1-open", "start.py")
+        self.write(legacy, "shared")
+        self.write(os.path.join(store, "shells", "2-open", "start.py"), "private")
+        self.receipt(cfg, [(store, "tree")])
+        steps = uninstall.plan(self.state, cfg, home=self.home)
+
+        def tree_under_lock(path):
+            self.assertIsNone(lock.acquire(lockfile))
+            return remove_tree(path)
+
+        remove_tree = uninstall._rmtree
+        with mock.patch.object(platforms.current, "oneline_data", return_value=shared), \
+                mock.patch.object(platforms.current, "processes_in", return_value=[]), \
+                mock.patch.object(uninstall, "halt") as halt:
+            for phase in ("install", "update", "rollback"):
+                with self.subTest(phase=phase), lock.acquire(lockfile):
+                    self.assertEqual(uninstall.execute(steps, say=lambda _: None), 1)
+                    self.assertTrue(os.path.isdir(store))
+                    halt.assert_not_called()
+            with mock.patch.object(uninstall, "_rmtree", side_effect=tree_under_lock):
+                self.assertEqual(uninstall.execute(steps, say=lambda _: None), 0)
+            halt.assert_called_once()
+        with lock.acquire(lockfile):
+            self.assertFalse(os.path.exists(store))
+            self.assertTrue(os.path.isfile(legacy))
+
+    @unittest.skipIf(platforms.current.APP_OS == "windows", "private stores are installed on macOS and Linux")
+    def test_purge_checks_for_a_private_store_created_after_planning_under_writer_lock(self):
+        from core import lock
+
+        cfg = os.path.join(self.tmp, "cfg")
+        shared = os.path.join(self.home, "agents-hub")
+        os.makedirs(shared)
+        journal = os.path.join(self.state, "journal.jsonl")
+        self.write(journal, HUB_JOURNAL)
+        steps = uninstall.plan(self.state, cfg, home=self.home, purge=True)
+        lockfile = os.path.join(shared, "runtime-store.lock")
+        store = os.path.join(self.state, "runtime-store")
+        with mock.patch.object(platforms.current, "oneline_data", return_value=shared), \
+                mock.patch.object(uninstall, "halt") as halt:
+            with lock.acquire(lockfile):
+                self.assertEqual(uninstall.execute(steps, say=lambda _: None), 1)
+                self.assertTrue(os.path.isfile(journal))
+                self.write(os.path.join(store, "shells", "2-open", "start.py"))
+                self.receipt(cfg, [(store, "tree")])
+            self.assertEqual(uninstall.execute(steps, say=lambda _: None), 1)
+            halt.assert_not_called()
+        self.assertTrue(os.path.isfile(journal))
+        self.assertTrue(os.path.isdir(store))
 
     def test_the_home_folder_and_above_are_never_removed_as_settings(self):
         self.write(os.path.join(self.home, "hub.json"), "{}")

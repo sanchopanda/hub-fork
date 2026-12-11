@@ -8,6 +8,7 @@ Never touched: Claude Code and its sign-in (~/.claude — Anthropic's, the perso
 hold the person's own work), another hub on the same machine (its service, its commands, its folders). The plan is
 built first and shown; `--dry-run` stops there."""
 import contextlib
+import json
 import os
 import re
 import shutil
@@ -55,14 +56,14 @@ def _is_default(state, home):
 
 
 def commands(state, repo, home):
-    """The terminal commands of this hub in ~/.local/bin: a `hub-<name>` wrapper that names this state folder; the
+    """The terminal commands of this hub in ~/.local/bin and the explicit wrappers in <state>/bin. The
     bare `hub`/`hub-telegram` only when this hub is the one they lead to (the default one) — a second hub on the same
     code must not take the first one's commands."""
     folder = os.path.join(home, ".local", "bin")
     try:
         names = sorted(os.listdir(folder))
     except OSError:
-        return []
+        names = []
     out = []
     # the code of the hub: this one, and a one-line hub's <state>/code (its wrapper names that, `hub uninstall` may run
     # through the layer's own path)
@@ -71,11 +72,13 @@ def commands(state, repo, home):
     # this state folder exactly: followed by a quote, a space, a ";" or the line's end (`set "HUB_STATE_DIR=…"` of a .cmd
     # too), not the start of a longer path
     named = re.compile(r"""HUB_STATE_DIR=["']?""" + re.escape(state) + r"""(?=["'\s;]|$)""", re.M)
-    for name in names:
-        if not (name in COMMANDS or name.startswith("hub-")):
-            continue
-        path = os.path.join(folder, name)
-        if not os.path.isfile(path) or os.path.islink(path):
+    paths = [(os.path.join(folder, name), name in COMMANDS and is_default)
+             for name in names if name in COMMANDS or name.startswith("hub-")]
+    local = os.path.join(state, "bin")
+    if not appcode.is_pointer(state) and not appcode.is_pointer(local):
+        paths.extend((os.path.join(local, name), False) for name in COMMANDS)
+    for path, implicit in paths:
+        if not _identity(path, "file"):
             continue
         text = _read(path)
         if not any(o in text for o in ours):
@@ -83,7 +86,7 @@ def commands(state, repo, home):
         names_state = "HUB_STATE_DIR=" in text
         if names_state and named.search(text):
             out.append(path)
-        elif not names_state and name in COMMANDS and is_default:
+        elif not names_state and implicit:
             out.append(path)
     return out
 
@@ -110,7 +113,7 @@ def marked(state):
 
 
 def looks_like_hub(state, home):
-    return not _wide(state, home) and marked(state)
+    return not appcode.is_pointer(state) and not _wide(state, home) and marked(state)
 
 
 # the first line of the `hub` left in place of the main hub's when it is removed and other hubs of the machine stay
@@ -165,7 +168,6 @@ PATH_LINE = 'export PATH="$HOME/.local/bin:$PATH"'
 PROFILES = (".zshrc", ".bash_profile", ".bash_login", ".profile", ".bashrc")
 SHELLS, DATA = "shells", "agents-hub"
 LINGER = "linger.json"   # in <data>: the install turned linger on itself (deploy/oneline/setup.py)
-DATA_NAMES = frozenset({SHELLS, "downloads", "install.log", LINGER})   # all <data> holds of its own, and install.lock*
 GIT_WRAPPER = "git of the hub's environment"   # the Mac's <state>/bin/git (deploy/oneline/setup.py git_wrapper)
 BUNDLE = "Agents Hub.app"   # the Mac's launcher copied from the layer into <state>
 BUNDLES = (BUNDLE, "Hub by Icons8.app")   # ...the team's or the open flavor's (deploy/mac/app.py NAMES, tests/test_mac_app.py)
@@ -226,7 +228,7 @@ def data_dirs(state, home):
     return [d for d in out if os.path.isdir(d)]
 
 
-def _service_states(home):
+def _service_envs(home):
     """The state folders the hubs' services of this user name (launchd agents, systemd --user units: HUB_STATE_DIR —
     core/appmove.unit_env reads them as launchd and systemd do)."""
     import glob
@@ -234,7 +236,7 @@ def _service_states(home):
     units = os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config"), "systemd", "user")
     found = [{"kind": "launchd", "path": p} for p in glob.glob(os.path.join(home, "Library", "LaunchAgents", "*.plist"))]
     found += [{"kind": "systemd", "path": p} for p in glob.glob(os.path.join(units, "*.service"))]
-    return [s for s in (appmove.unit_env(u).get("HUB_STATE_DIR") for u in found) if s]
+    return [appmove.unit_env(unit) for unit in found]
 
 
 def other_states(state, home, registry=None):
@@ -243,40 +245,11 @@ def other_states(state, home, registry=None):
     found = [e["state"] for e in instance.entries(registry) if not e["gone"]]
     found += [statemark.default_state(home) or platforms.current.state_dir()]
     found += [e["state"] for e in instance.siblings()]
-    found += _service_states(home)
+    found += [env.get("HUB_STATE_DIR") for env in _service_envs(home)]
     out = []
     for s in found:
         if s and os.path.isdir(s) and not _same(s, state) and not any(_same(s, o) for o in out):
             out.append(s)
-    return out
-
-
-def _paths_in(value):
-    if isinstance(value, str):
-        yield value
-    elif isinstance(value, dict):
-        for v in value.values():
-            yield from _paths_in(v)
-    elif isinstance(value, list):
-        for v in value:
-            yield from _paths_in(v)
-
-
-def shells_in_use(state, home, registry=None):
-    """The environments (real paths, normcase) the other hubs stand on: their pointer <state>/app, and any path their
-    record of an environment update names (layers/shell-update.json: the next one, not switched to yet)."""
-    out = set()
-    for s in other_states(state, home, registry):
-        link = os.path.join(s, APP)
-        if os.path.lexists(link):
-            out.add(_norm(link))
-        try:
-            import json
-            with open(os.path.join(s, "layers", "shell-update.json"), encoding="utf-8") as f:
-                rec = json.load(f)
-        except (OSError, ValueError):
-            continue
-        out |= {_norm(p) for p in _paths_in(rec) if os.path.isabs(p)}
     return out
 
 
@@ -303,38 +276,70 @@ def _install_running(data):
         return False
 
 
-def shell_steps(state, home, registry=None):
-    """The environments nobody else stands on: each, or the whole <data> when no environment there is in use and it
-    holds only the install's own files (the downloads, the log)."""
-    steps, used = [], shells_in_use(state, home, registry)
-    for data in data_dirs(state, home):
-        if _install_running(data):
-            steps.append({"do": "keep", "what": i18n.t("cli.uninstall.shells_busy", path=data)})
+def keep_path(path):
+    return {"do": "keep", "path": path, "what": i18n.t("cli.uninstall.copy_kept", why=path)}
+
+
+OWNERSHIP = os.path.join("layers", "install-ownership.json")
+RUNTIME_STORE = "runtime-store"
+
+
+def _below(path, parent):
+    return os.path.normcase(path).startswith(os.path.normcase(os.path.join(parent, "")))
+
+
+def _identity(path, kind):
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return None
+    matches = stat.S_ISDIR(info.st_mode) if kind == "tree" else stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+    if matches and info.st_ino > 0 and not appcode.is_pointer(path):
+        return {"dev": info.st_dev, "ino": info.st_ino}
+    return None
+
+
+def ownership(state, config_dir):
+    """Read an installer receipt for this directory identity and return current, allowlisted claims."""
+    from core import codexinstall
+
+    root, cfg = os.path.realpath(state), os.path.realpath(config_dir)
+    state_id = _identity(state, "tree")
+    receipt = os.path.join(root, OWNERSHIP)
+    if not state_id or not _identity(receipt, "file") or appcode.is_pointer(os.path.dirname(receipt)):
+        return {}
+    try:
+        got = json.loads(_read(receipt, 1 << 20))
+    except ValueError:
+        return {}
+    if not isinstance(got, dict) or got.get("version") != 1 or got.get("state") != root \
+            or got.get("state_id") != state_id or not isinstance(got.get("owned"), list):
+        return {}
+    runtime = os.path.join(root, "runtime")
+    chrome = os.path.join(runtime, "chrome")
+    trees = (os.path.join(root, "claude-code"), chrome, os.path.join(runtime, "browser-mcp"))
+    voice = os.path.join(runtime, "voice")
+    models = os.path.join(runtime, "voice-models")
+    cloud = os.path.join(root, "cloudflared")
+    codex = codexinstall.own_place(root)
+    files = (chrome + ".json", voice + ".json", codex, codexinstall.helper_of(codex), codexinstall.bwrap_of(codex))
+    out = {}
+    for entry in got["owned"]:
+        if not isinstance(entry, dict):
             continue
-        folder = os.path.join(data, SHELLS)
-        try:
-            shells = sorted(os.listdir(folder))
-        except OSError:
-            shells = []
-        free = [os.path.join(folder, n) for n in shells if _norm(os.path.join(folder, n)) not in used]
-        try:
-            names = set(os.listdir(data))
-        except OSError:
+        path, kind = entry.get("path"), entry.get("kind")
+        if not isinstance(path, str) or "\0" in path or kind not in ("file", "tree") or path != os.path.realpath(path):
             continue
-        if len(free) == len(shells) and all(n in DATA_NAMES or n.startswith("install.lock") for n in names):
-            linger = os.path.join(data, LINGER)
-            if os.path.isfile(linger) and platforms.current.APP_OS == "linux" \
-                    and not [s for s in _service_states(home) if not _same(s, state)]:
-                user = os.environ.get("USER") or os.path.basename(home)
-                steps.append({"do": "run", "argv": ["loginctl", "disable-linger", user],
-                              "what": i18n.t("cli.uninstall.linger", user=user)})
-            steps.append({"do": "shell", "path": data, "state": state, "what": i18n.t("cli.uninstall.shells", path=data)})
-            continue
-        for path in free:
-            steps.append({"do": "shell", "path": path, "state": state, "what": i18n.t("cli.uninstall.shell", path=path)})
-        if len(free) < len(shells):
-            steps.append({"do": "keep", "what": i18n.t("cli.uninstall.shells_kept", path=folder)})
-    return steps
+        parent = os.path.dirname(path)
+        cloud_binary = os.path.dirname(parent) == cloud and os.path.basename(path) in ("cloudflared", "cloudflared.exe")
+        allowed = kind == "tree" and (path == cfg == got.get("config")
+                                      or path == os.path.join(root, RUNTIME_STORE) or parent == voice) \
+            or any(_below(path, p) or path == p and kind == "tree" for p in trees) \
+            or kind == "file" and (path in files or parent == models or cloud_binary)
+        identity = _identity(path, kind) if allowed else None
+        if identity and all(entry.get(key) == value for key, value in identity.items()):
+            out[path] = (kind, identity)
+    return out
 
 
 def profile_steps(home, gone):
@@ -345,7 +350,8 @@ def profile_steps(home, gone):
         left = [n for n in os.listdir(folder) if not any(_same(os.path.join(folder, n), g) for g in gone)]
     except OSError:
         left = []
-    marked = [os.path.join(home, n) for n in PROFILES if PATH_MARK in _read(os.path.join(home, n), 1 << 20)]
+    profiles = [os.path.join(home, n) for n in PROFILES]
+    marked = [p for p in profiles if _identity(p, "file") and PATH_MARK in _read(p, 1 << 20)]
     if not marked:
         return []
     if left:
@@ -422,7 +428,7 @@ def oneline_steps(state, home, purge):
         if os.path.lexists(p):
             before.append({"do": "remove", "path": p, "what": i18n.t("cli.uninstall.file", path=p)})
     for bundle in (os.path.join(state, n) for n in BUNDLES):
-        if platforms.current.APP_OS == "mac" and os.path.isdir(bundle):
+        if platforms.current.APP_OS == "mac" and _identity(bundle, "tree"):
             before.append({"do": "run", "argv": [LSREGISTER, "-u", bundle], "ok": tuple(range(1, 256)),
                            "what": i18n.t("cli.uninstall.bundle", path=bundle)})
             if not purge:
@@ -434,15 +440,83 @@ def oneline_steps(state, home, purge):
             if os.path.islink(p) and os.readlink(p).startswith(os.path.join(app, "")) or \
                     name == "git" and os.path.isfile(p) and GIT_WRAPPER in _read(p, 512):
                 after.append({"do": "remove", "path": p, "what": i18n.t("cli.uninstall.file", path=p)})
-        if os.path.lexists(app):
+        if appcode.is_pointer(app):
             after.append({"do": "pointer", "path": app, "what": i18n.t("cli.uninstall.pointer", path=app)})
     return before, after
+
+
+def _owned_config(state, config, pointers, anchor, claims):
+    identity = _identity(config, "tree")
+    if not identity:
+        return None
+    if claims.get(os.path.realpath(config)) == ("tree", identity):
+        return identity
+    named = anchor.get("config_dir") if anchor else None
+    if isinstance(named, str) and os.path.isabs(named) and _same(named, config):
+        return identity
+    if any(_identity(p, "file") and _same(os.path.dirname(p), config)
+           and _same(_read(p).strip() or "/nonexistent", state) for p in pointers):
+        return identity
+    return None
+
+
+def _other_paths(state, home, registry):
+    states = other_states(state, home, registry)
+    paths = states + [instance.config_dir(path) for path in states]
+    paths += [e.get("config_dir") for e in instance.entries(registry)
+              if not e["gone"] and not _same(e["state"], state)]
+    paths += [env.get("HUB_CONFIG_DIR") for env in _service_envs(home)
+              if env.get("HUB_STATE_DIR") and not _same(env["HUB_STATE_DIR"], state)]
+    for pointer in statemark.pointers(home):
+        named = _read(pointer).strip()
+        if os.path.isabs(named) and not _same(named, state):
+            paths.append(os.path.dirname(pointer))
+    return [os.path.realpath(p) for p in paths if isinstance(p, str) and os.path.isabs(p) and "\0" not in p]
+
+
+def _exclusive(path, protected):
+    root = os.path.realpath(path)
+    return not any(_same(p, root) or _below(p, root) or _below(root, p) for p in protected)
+
+
+def runtime_store_lock(home=None):
+    """Shared with installers and updates that write private environment stores."""
+    from core import lock
+    folder = platforms.current.oneline_data(home)
+    platforms.current.makedirs_private(folder)
+    return lock.acquire(os.path.join(folder, "runtime-store.lock"))
+
+
+def _runtime_foreign(path, state, home, registry):
+    from core import envs
+    return any(_same(p, path) or _below(p, path) for p in envs.kept(other_states(state, home, registry)))
+
+
+def _runtime_pending(state):
+    from core import envs, shellnext
+    status = shellnext.read(state).get("status")
+    if status in ("preparing", "ready", "swapping", "swapped"):
+        return True
+    staged = shellnext._json(os.path.join(state, "layers", envs.NEXT))
+    at = staged.get("at")
+    return isinstance(staged.get("file"), str) and isinstance(at, (int, float)) and time.time() - at < envs.NEXT_DAYS * 86400
+
+
+def _check_runtime_store(guard):
+    path, state, config, home, registry, identity = guard
+    if ownership(state, config).get(path) != ("tree", identity) or _runtime_foreign(path, state, home, registry):
+        raise OSError(_word("left"))
+    if _runtime_pending(state):
+        raise OSError(_word("shells_busy", path=path))
+    running = platforms.current.processes_in(path)
+    if running:
+        raise OSError(_word("shell_busy", pid=running[0]))
 
 
 def plan(state, config_dir, home=None, repo=REPO, unit=None, purge=False, registry=None, copies=True):
     """[step]: {"do": run | remove | path | tree | stub | unstub | unregister | halt | profile | pointer | shell | keep,
     "argv"/"path", "what"}; unit — platforms.service_unit(state). A hub of the one-line install also loses its pointer
-    to the environment and the environments no other hub stands on (oneline_steps, shell_steps)."""
+    to the shared environment (oneline_steps)."""
     home = home or os.path.expanduser("~")
     steps = []
     hub = [sys.executable, os.path.join(repo, "bin", "hub")]
@@ -452,6 +526,7 @@ def plan(state, config_dir, home=None, repo=REPO, unit=None, purge=False, regist
     # unit no service manager runs; the Windows task, which only starts it) is stopped and waited for, so its data is
     # not deleted while it writes its snapshot; one that is already down is no failure
     steps.append({"do": "halt", "path": state, "service_off": bool(unit), "what": i18n.t("cli.uninstall.stop")})
+    guard_index = len(steps)
     line = oneline(state)
     before, after = oneline_steps(state, home, purge) if line else ([], [])
     steps += before
@@ -472,30 +547,66 @@ def plan(state, config_dir, home=None, repo=REPO, unit=None, purge=False, regist
     cmds = commands(state, repo, home)
     for path in cmds:
         if not (keep_stub and _same(path, stub)):
-            steps.append({"do": "remove", "path": path, "what": i18n.t("cli.uninstall.command", path=path)})
+            steps.append({"do": "remove", "path": path, "identity": _identity(path, "file"),
+                          "what": i18n.t("cli.uninstall.command", path=path)})
     pointers = statemark.pointers(home)   # the install wrote one of them; a hub moved by hand may have both
+    claims = ownership(state, config_dir)
+    shared = data_dirs(state, home) if line else []
+    protected = _other_paths(state, home, registry) + shared
+    runtime = os.path.join(os.path.realpath(state), RUNTIME_STORE)
+    runtime_exists = os.path.lexists(runtime)
+    runtime_claim = claims.pop(runtime, None)
+    runtime_guard, runtime_step = None, None
+    if runtime_claim and _runtime_pending(state):
+        return [{"do": "blocked", "what": i18n.t("cli.uninstall.shells_busy", path=runtime)}]
+    if runtime_claim and not WINDOWS() and _exclusive(runtime, protected) and not _runtime_foreign(runtime, state, home, registry):
+        runtime_guard = (runtime, state, config_dir, home, registry, runtime_claim[1])
+        steps.insert(guard_index, {"do": "runtime_guard", "runtime_store": runtime_guard,
+                                   "error": i18n.t("cli.uninstall.file", path=runtime)})
+        runtime_step = {"do": "tree", "path": runtime, "identity": runtime_claim[1], "runtime_store": runtime_guard,
+                        "what": i18n.t("cli.uninstall.file", path=runtime)}
+    elif runtime_exists:
+        steps.append(keep_path(runtime))
     if purge:
         # its Codex sign-ins first (the spec of several hubs, 2.6): the sign-out Codex itself does ("Sign out" in
         # "Settings -> Codex"), then the folder that holds them goes; a failed sign-out does not keep the data
-        for folder in codex_homes(state):
-            steps.append({"do": "codex_logout", "path": state, "home": folder,
-                          "what": i18n.t("cli.uninstall.codex_logout", path=folder)})
-        if os.path.isdir(state):
+        state_id = _identity(state, "tree")
+        if state_id and not _wide(state, home) and _exclusive(state, protected) and (not runtime_exists or runtime_guard):
+            for folder in codex_homes(state):
+                steps.append({"do": "codex_logout", "path": state, "home": folder,
+                              "what": i18n.t("cli.uninstall.codex_logout", path=folder)})
             # Windows: cmd reads bin\hub.cmd, which runs this, again when the command ends ("The batch file cannot be
             # found") — that folder goes after it (platforms.remove_later)
             keep = "bin" if WINDOWS() and os.path.isfile(os.path.join(state, "bin", "hub.cmd")) else None
-            steps.append({"do": "tree", "path": state, "keep": keep, "what": i18n.t("cli.uninstall.state", path=state)})
-        # the default settings folder belongs to the default hub: a second hub run without HUB_CONFIG_DIR names it too
-        standard = any(_same(config_dir, os.path.dirname(p)) for p in pointers) \
-            or _same(config_dir, platforms.current.config_dir())
-        theirs = standard and not _is_default(state, home)
-        # another folder (HUB_CONFIG_DIR) is the hub's by its hub.json in it, not by its name
-        if os.path.isdir(config_dir) and not _same(config_dir, state) and not theirs and not _wide(config_dir, home) \
-                and (standard or os.path.exists(os.path.join(config_dir, "hub.json"))):
-            steps.append({"do": "tree", "path": config_dir, "what": i18n.t("cli.uninstall.config", path=config_dir)})
+            step = {"do": "tree", "path": state, "keep": keep, "identity": state_id, "state_root": True,
+                    "home": home,
+                    "what": i18n.t("cli.uninstall.state", path=state)}
+            if runtime_guard:
+                runtime_step = {**step, "runtime_store": runtime_guard}
+            else:
+                steps.append(step)
+        elif os.path.lexists(state):
+            steps.append(keep_path(state))
+        if os.path.isdir(config_dir) and not _same(config_dir, state) and not _below(_norm(config_dir), _norm(state)):
+            cfg_id = _owned_config(state, config_dir, pointers, anchor, claims)
+            if cfg_id and not _wide(config_dir, home) and _exclusive(config_dir, [state, *protected]):
+                steps.append({"do": "tree", "path": config_dir, "identity": cfg_id,
+                              "what": i18n.t("cli.uninstall.config", path=config_dir)})
+            else:
+                steps.append(keep_path(config_dir))
         for pointer in pointers:
-            if _same(_read(pointer).strip() or "/nonexistent", state) and not _same(os.path.dirname(pointer), config_dir):
+            if not appcode.is_pointer(os.path.dirname(pointer)) and _exclusive(pointer, protected) \
+                    and _identity(pointer, "file") and _same(_read(pointer).strip() or "/nonexistent", state) \
+                    and not any(s["do"] == "tree" and _below(_norm(pointer), _norm(s["path"]))
+                                for s in steps + ([runtime_step] if runtime_step else [])):
                 steps.append({"do": "remove", "path": pointer, "what": i18n.t("cli.uninstall.command", path=pointer)})
+    else:
+        for path, (kind, identity) in claims.items():
+            if not _same(path, config_dir) and _exclusive(path, protected) \
+                    and not any(_below(path, parent) and parent_kind == "tree" and not _same(parent, config_dir)
+                                for parent, (parent_kind, _) in claims.items()):
+                steps.append({"do": "tree" if kind == "tree" else "remove", "path": path,
+                              "identity": identity, "what": i18n.t("cli.uninstall.file", path=path)})
     # another program's `hub` stays as it is (deploy/commands.py)
     if keep_stub and (WINDOWS() or not os.path.lexists(stub) or is_stub(stub) or stub in cmds):
         steps.append({"do": "stub", "path": stub, "text": stub_text(rest, stub.lower().endswith(".cmd")),
@@ -508,12 +619,9 @@ def plan(state, config_dir, home=None, repo=REPO, unit=None, purge=False, regist
             steps.append({"do": "unstub", "path": stub, "what": i18n.t("cli.uninstall.unstub", path=stub)})
     if main and not keep_stub:   # the PATH line was written for this hub's commands
         steps += profile_steps(home, cmds)
-    if line:   # last: the Python this runs on lies there (its modules are loaded by now)
-        steps += after + shell_steps(state, home, registry)
-        # the folders the install made for its places, when nothing else is left in them (not said: nothing of the hub)
-        steps.append({"do": "prune", "paths": [os.path.join(home, *p) for p in (
-            (".local", "bin"), (".local", "share", "applications"), (".local", "share"), (".local",),
-            (".config", "systemd", "user"), (".config", "systemd"))]})
+    steps += after + [keep_path(path) for path in shared]
+    if runtime_step:
+        steps.append(runtime_step)
     return steps
 
 
@@ -523,14 +631,16 @@ def codex_homes(state, depth=4):
     the core's config.toml and an auth.json); links are not followed."""
     out = []
     hub = os.path.join(state, "codex-home")
-    if os.path.isfile(os.path.join(hub, "auth.json")):
+    if _identity(hub, "tree") and _identity(os.path.join(hub, "auth.json"), "file"):
         out.append(hub)
     base = os.path.join(state, "moddata")
+    if not _identity(base, "tree"):
+        return out
     for root, dirs, files in os.walk(base, onerror=lambda e: None):
-        dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(root, d))]
+        dirs[:] = [d for d in dirs if not appcode.is_pointer(os.path.join(root, d))]
         if root[len(base):].count(os.sep) >= depth:
             dirs[:] = []
-        if "auth.json" in files and "config.toml" in files:
+        if "auth.json" in files and "config.toml" in files and _identity(os.path.join(root, "auth.json"), "file"):
             out.append(root)
     return out
 
@@ -658,6 +768,32 @@ def _word(key, **params):
 
 
 def execute(steps, run=subprocess.run, say=print):
+    if steps and steps[0]["do"] == "blocked":
+        say(steps[0]["what"])
+        return 1
+    guard = next((s["runtime_store"] for s in steps if s.get("runtime_store")), None)
+    root = next((s for s in steps if s.get("state_root")), None)
+    if guard is None and (root is None or WINDOWS()):
+        return _execute(steps, run, say)
+    path, home = (guard[0], guard[3]) if guard else (os.path.join(root["path"], RUNTIME_STORE), root["home"])
+    try:
+        held = runtime_store_lock(home)
+    except OSError:
+        held = None
+    if held is None:
+        say(i18n.t("cli.uninstall.shells_busy", path=path))
+        return 1
+    with held:
+        if guard and _runtime_pending(guard[1]):
+            say(i18n.t("cli.uninstall.shells_busy", path=path))
+            return 1
+        if root and (_identity(root["path"], "tree") != root["identity"] or not guard and os.path.lexists(path)):
+            say(keep_path(root["path"])["what"])
+            return 1
+        return _execute(steps, run, say)
+
+
+def _execute(steps, run, say):
     """Each step on its own: a failure is said and the rest goes on — except after a hub that would not stop: nothing
     more is done, no data is deleted under it and its `hub` command stays to stop it with. -> the number of failed
     steps."""
@@ -686,6 +822,22 @@ def execute(steps, run=subprocess.run, say=print):
         try:
             if still_up:
                 raise OSError(_word("kept_running"))
+            if s["do"] == "runtime_guard":
+                try:
+                    _check_runtime_store(s["runtime_store"])
+                except OSError:
+                    still_up = True
+                    raise
+                continue
+            if "identity" in s and os.path.lexists(s["path"]):
+                kind = "tree" if s["do"] == "tree" else "file"
+                if _identity(s["path"], kind) != s["identity"]:
+                    raise OSError(_word("left"))
+            if s.get("runtime_store"):
+                _check_runtime_store(s["runtime_store"])
+                _writable_dirs(s["runtime_store"][0])
+            elif s.get("state_root") and os.path.lexists(os.path.join(s["path"], RUNTIME_STORE)):
+                raise OSError(_word("left"))
             if s["do"] == "run":
                 r = run(s["argv"], capture_output=True, text=True, encoding="utf-8", errors="replace",
                         stdin=subprocess.DEVNULL, timeout=120)
@@ -704,7 +856,8 @@ def execute(steps, run=subprocess.run, say=print):
             elif s["do"] == "path":
                 platforms.current.drop_user_path(s["path"])
             elif s["do"] == "codex_logout":
-                codex_logout(s["path"], s["home"])
+                if s["home"] in codex_homes(s["path"]):
+                    codex_logout(s["path"], s["home"])
             elif s["do"] == "copies":
                 done, after = drop_copies(s["state"], s["name"])
                 s = {**s, "what": done}
@@ -750,7 +903,7 @@ def execute(steps, run=subprocess.run, say=print):
         except (OSError, subprocess.SubprocessError, RuntimeError) as e:   # RuntimeError: codex app-server refused
             bad += 1
             service_failed = service_failed or bool(s.get("service"))
-            say("  ✗ " + s["what"] + f": {e}")
+            say("  ✗ " + (s.get("what") or s["error"]) + f": {e}")
     if later:
         try:
             defer(later, pids)

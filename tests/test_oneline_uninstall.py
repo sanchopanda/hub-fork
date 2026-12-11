@@ -112,7 +112,7 @@ class Base(unittest.TestCase):
 
 @unittest.skipIf(platforms.current.APP_OS == "windows", "the POSIX layout: links, folder rights, shell profiles")
 class TakesTheInstallOff(Base):
-    def test_the_pointer_the_environment_and_the_path_line_go_the_data_stays(self):
+    def test_the_pointer_and_path_line_go_the_shared_environment_stays(self):
         env = self.env()
         self.hub(self.state, env)
         zshrc = os.path.join(self.home, ".zshrc")
@@ -123,20 +123,17 @@ class TakesTheInstallOff(Base):
         steps = self.plan()
         kinds = [(s["do"], s.get("path")) for s in steps]
         self.assertIn(("pointer", os.path.join(self.state, "app")), kinds)
-        self.assertIn(("shell", self.data), kinds)   # nothing of <data> is in use: all of it
+        self.assertIn(("keep", self.data), kinds)
         self.assertIn(("profile", zshrc), kinds)
-        self.assertLess(kinds.index(("pointer", os.path.join(self.state, "app"))), kinds.index(("shell", self.data)))
-        self.assertEqual(kinds[-2:], [("shell", self.data), ("prune", None)])   # the Python this runs on lies there
         self.assertFalse([k for k in kinds if k[0] == "tree"])
         bad, said = self.run_plan(steps)
         self.assertEqual(bad, 0, said)
-        self.assertFalse(os.path.lexists(self.data))
+        self.assertTrue(os.path.isdir(self.data))
         self.assertFalse(os.path.lexists(os.path.join(self.state, "app")))
         self.assertFalse(os.path.lexists(os.path.join(self.state, "bin", "python3")))
         self.assertFalse(os.path.lexists(os.path.join(self.home, ".local", "bin", "hub")))
         self.assertEqual(read(zshrc), "alias ll='ls -l'\nexport EDITOR=vi\n")
         self.assertFalse(os.path.exists(os.path.join(self.home, ".bash_profile")))
-        self.assertFalse(os.path.lexists(os.path.join(self.home, ".local")))   # the folders it made, left empty
         # the data and the code layer stay: the install line takes this hub as its own again
         self.assertTrue(os.path.isfile(os.path.join(self.state, "journal.jsonl")))
         self.assertTrue(uninstall.oneline(self.state))
@@ -147,7 +144,7 @@ class TakesTheInstallOff(Base):
         job.state = self.state
         self.assertEqual(job.kind(), ("ours", None))
 
-    def test_purge_takes_the_state_and_the_environments(self):
+    def test_purge_takes_the_state_and_preserves_the_shared_store(self):
         env = self.env()
         self.hub(self.state, env)
         steps = self.plan(purge=True)
@@ -157,7 +154,7 @@ class TakesTheInstallOff(Base):
         bad, said = self.run_plan(steps)
         self.assertEqual(bad, 0, said)
         self.assertFalse(os.path.lexists(self.state))
-        self.assertFalse(os.path.lexists(self.data))
+        self.assertTrue(os.path.isdir(self.data))
 
     def test_the_environment_of_another_hub_stays(self):
         mine, theirs = self.env("2-team"), self.env("1-team")
@@ -166,11 +163,10 @@ class TakesTheInstallOff(Base):
         instance.register({"name": "other", "state": other}, self.registry)
         steps = self.plan()
         shells = [s["path"] for s in steps if s["do"] == "shell"]
-        self.assertEqual(shells, [mine])
-        self.assertTrue([s for s in steps if s["do"] == "keep" and os.path.join(self.data, "shells") in s["what"]])
+        self.assertEqual(shells, [])
         bad, said = self.run_plan(steps)
         self.assertEqual(bad, 0, said)
-        self.assertFalse(os.path.lexists(mine))
+        self.assertTrue(os.path.isdir(mine))
         self.assertTrue(os.path.isfile(os.path.join(theirs, "start.py")))
 
     def test_an_environment_the_next_update_of_another_hub_names_stays(self):
@@ -197,7 +193,7 @@ class TakesTheInstallOff(Base):
         self.hub(self.state, env)
         with mock.patch.object(platforms.current, "processes_in", return_value=[4242]), \
                 mock.patch.object(uninstall.time, "sleep"):
-            bad, said = self.run_plan(self.plan())
+            bad, said = self.run_plan([{"do": "shell", "path": env, "state": self.state, "what": "env"}])
         self.assertEqual(bad, 1)
         self.assertTrue(any("4242" in x for x in said), said)
         self.assertTrue(os.path.isfile(os.path.join(env, "start.py")))
@@ -213,7 +209,7 @@ class TakesTheInstallOff(Base):
         env = self.env()
         self.hub(self.state, env)
         write(os.path.join(self.data, "notes.txt"), "the person's\n")
-        self.assertEqual([s["path"] for s in self.plan() if s["do"] == "shell"], [env])
+        self.assertEqual([s["path"] for s in self.plan() if s["do"] == "shell"], [])
 
     def test_the_install_marks_its_hub_when_it_points_it_at_the_environment(self):
         env = self.env()
@@ -259,14 +255,14 @@ class TakesTheInstallOff(Base):
         cmds = uninstall.commands(self.state, os.path.join(self.state, "layers", "9.9.1-team"), self.home)
         self.assertEqual(sorted(os.path.basename(c) for c in cmds), ["hub", "hub-telegram"])
 
-    def test_linger_the_install_turned_on_goes_with_the_last_hub(self):
+    def test_shared_linger_stays_even_with_the_last_hub(self):
         self.hub(self.state, self.env())
         write(os.path.join(self.data, uninstall.LINGER), '{"user": "u"}\n')
         mine = os.path.join(self.home, ".config", "systemd", "user", "agents-hub.service")
         write(mine, f"[Service]\nExecStart=x/app/start.py\nEnvironment=HUB_STATE_DIR={self.state}\n")
         with mock.patch.object(platforms.current, "APP_OS", "linux"):
             argv = [s["argv"] for s in self.plan() if s["do"] == "run"]
-            self.assertIn(["loginctl", "disable-linger", "u"], argv)
+            self.assertNotIn(["loginctl", "disable-linger", "u"], argv)
             write(os.path.join(os.path.dirname(mine), "agents-hub-two.service"),
                   "[Service]\nExecStart=x/hub-up\nEnvironment=HUB_STATE_DIR=/elsewhere\n")
             argv = [s["argv"] for s in self.plan() if s["do"] == "run"]
@@ -406,7 +402,7 @@ class MenuShortcut(Base):
         self.put("agents-hub.desktop")
         bad, said = self.run_plan(self.plan())
         self.assertEqual(bad, 0, said)
-        self.assertFalse(os.path.lexists(os.path.join(self.home, ".local")))
+        self.assertFalse(os.path.lexists(self.apps("agents-hub.desktop")))
 
     def test_a_mac_has_none(self):
         self.hub(self.state, self.env())

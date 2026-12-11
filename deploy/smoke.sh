@@ -6,8 +6,8 @@
 #   sh deploy/smoke.sh [--here] [--line <address of install.sh>]
 # --line: the one-line install instead of this tree's installer — `curl -fsSL <address> | bash -s -- --yes --no-open`
 # (wget when there is no curl) from a delivery server or its stand, the hub started by the line itself (its service, or
-# in the background where there is no service manager); "clean" then also wants no environments folder, no marked
-# PATH line in the shell's profiles and no lingering the install turned on. SMOKE_SHOW=1 (not HUB_*: those are cleared
+# in the background where there is no service manager); "clean" checks removal of the instance and its marked PATH
+# line. Shared environments and linger are outside that instance. SMOKE_SHOW=1 (not HUB_*: those are cleared
 # below) prints each phase's output when it passed too (a record of a live stand); SMOKE_PORTS="<page> <Files>" gives
 # --here other ports than 8787 and 8788 (a machine where another account's hub has them).
 # By default it works in a fresh temporary HOME with the service manager cut off — the installer's own path for a
@@ -34,7 +34,6 @@ WORK=$(mktemp -d "${TMPDIR:-/tmp}/hub-smoke.XXXXXX") || exit 2
 STUBS="$WORK/stubs"
 FAILED=
 UP_PID=
-LINGERED=
 
 # nothing of the hub this check may run inside of: its sessions carry HUB_* (the state folder, the session, the tree).
 # The HUB_NO_* opt-outs (no model, no statistics, no catalog download) stay: they only take things away
@@ -217,21 +216,16 @@ EOF
 }
 
 uninstall() {
-  [ -f "$DATA/linger.json" ] && LINGERED=1   # the install turned linger on: uninstall turns it off
   "$BIN/hub" uninstall --purge --yes
 }
 
 clean() {
-  for path in "$STATE" "$CFG" "$UNIT" "$PLIST" "$BIN/hub" "$BIN/hub-telegram" "$DATA"; do
+  for path in "$STATE" "$CFG" "$UNIT" "$PLIST" "$BIN/hub" "$BIN/hub-telegram"; do
     if [ -e "$path" ] || [ -L "$path" ]; then echo "left: $path"; return 1; fi
   done
   for profile in .zshrc .bash_profile .bash_login .profile .bashrc; do   # not "name": phase() keeps its own there
     if grep -qF "$MARKED" "$HOME/$profile" 2>/dev/null; then echo "left: the PATH line in ~/$profile"; return 1; fi
   done
-  if [ -n "$HERE" ] && [ -n "$LINE" ] && [ "$OS" != Darwin ] && [ -n "$LINGERED" ] && \
-      [ -e "/var/lib/systemd/linger/$(id -un)" ]; then
-    echo "left: linger of $(id -un), which the install turned on"; return 1
-  fi
   if [ -n "$UP_PID" ] && kill -0 "$UP_PID" 2>/dev/null; then echo "hub-up still runs: $UP_PID"; return 1; fi
   answers 2>/dev/null
   case $? in
