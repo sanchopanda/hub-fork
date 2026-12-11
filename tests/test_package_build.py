@@ -792,6 +792,28 @@ class Factory(unittest.TestCase):
                 self.assertEqual(os.path.isfile(source_notice), flavor == "open" and not built)
                 self.assertEqual(os.path.isfile(wheel_notice), bool(built))
 
+    def test_the_open_linux_build_carries_the_notice_for_static_libffi(self):
+        versions = self.build.fetch.load()
+        pin, = versions["cffi"]["license_sources"]
+        linux = ("linux-x64", "linux-arm64")
+        self.assertEqual(set(pin["platforms"]), set(linux))
+        self.assertEqual(pin["members"], {"libffi-3.4.6/LICENSE": "libffi/LICENSE"})
+        text = b"pinned libffi notice"
+        tgz(os.path.join(self.src, "libffi.tar.gz"), {"libffi-3.4.6/LICENSE": (text, 0o644)})
+        versions["cffi"]["license_sources"] = [{**pin, **self.pin("libffi.tar.gz")}]
+        for platform, flavor in [(p, "open") for p in linux] + [
+                ("mac-arm64", "open"), ("mac-x64", "open"), ("linux-x64", "team")]:
+            with self.subTest(platform=platform, flavor=flavor):
+                top = os.path.join(self.root, f"{platform}-{flavor}")
+                os.mkdir(top)
+                self.build.licenses(top, versions, platform, ["cffi"], [], None, flavor=flavor, cache=self.cache)
+                dest = os.path.join(top, "licenses", "cffi", "sources", "libffi", "LICENSE")
+                carries_notice = flavor == "open" and platform in linux
+                self.assertEqual(os.path.isfile(dest), carries_notice)
+                if carries_notice:
+                    with open(dest, "rb") as f:
+                        self.assertEqual(f.read(), text)
+
     def test_a_part_with_a_program_of_another_platform_stops_the_build(self):
         v = self.versions("linux-x64")
         tgz(os.path.join(self.src, "gh.tar.gz"), {"gh_1_x/bin/gh": (ARM_MACHO, 0o755), "gh_1_x/LICENSE": (b"MIT", 0o644)})

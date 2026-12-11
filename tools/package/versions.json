@@ -149,8 +149,17 @@
   "cffi": {
     "version": "2.1.1",
     "note": "what cryptography loads (_cffi_backend), a wheel into the environment's Python",
-    "license": "MIT No Attribution (cffi/LICENSE)",
+    "license": "MIT No Attribution (CFFI); Linux wheels also link libffi 3.4.6 statically (MIT)",
     "wheel": true,
+    "license_sources": [
+      {
+        "platforms": ["linux-x64", "linux-arm64"],
+        "url": "https://github.com/libffi/libffi/archive/v3.4.6.tar.gz",
+        "size": 598175,
+        "sha256": "9ac790464c1eb2f5ab5809e978a1683e9393131aede72d1b0a0703771d3c6cda",
+        "members": {"libffi-3.4.6/LICENSE": "libffi/LICENSE"}
+      }
+    ],
     "files": {
       "linux-x64": {
         "url": "https://files.pythonhosted.org/packages/e9/02/4e7d553a7ac4b4238b38b3c1b80d486e9d4436f8d2acbf87a0997fe3f402/cffi-2.1.1-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",

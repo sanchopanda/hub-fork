@@ -79,6 +79,10 @@ code. It was drawn for Hub in Figma by Icons8, and Icons8 gives it under the rep
   [MIT license at revision 7e773759](https://github.com/kekekeks/MicroCom/blob/7e773759cfc1012a5d080d4129c4718a662884b0/LICENSE).
   That revision declares version 0.11.0 and predates the NuGet publication by just under five minutes. This is the
   historical basis for the attribution. Matching symbols or SourceLink have yet to verify the DLL's precise source commit.
+- **libffi 3.4.6** (MIT), linked statically into the two Linux CFFI 2.1.1 wheels. The open environments carry its
+  license at `licenses/cffi/sources/libffi/LICENSE`. See the
+  [libffi source archive](https://github.com/libffi/libffi/archive/v3.4.6.tar.gz) and the
+  [CFFI wheel recipe](https://github.com/python-cffi/cffi/blob/fd33e7700f0ebafe6f30bd5053f13327221b77a2/.github/workflows/ci.yaml#L147-L163).
 
 ## Bundled JavaScript libraries
 
