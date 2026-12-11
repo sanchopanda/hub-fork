@@ -11,7 +11,7 @@ const ROOT = path.join(import.meta.dirname, "..", "..");
 const DIR = path.join(ROOT, "modules", "web", "static", "clean");
 const { usageModel, emailSteps, left, WORDS } = await import(pathToFileURL(path.join(DIR, "usage.js")).href);
 const { clock } = await import(pathToFileURL(path.join(DIR, "..", "js", "clock.js")).href);
-const { countsDown, pctNum, pctText } = await import(pathToFileURL(path.join(DIR, "..", "js", "limitpct.js")).href);
+const { countsDown, pctNum, pctText, limitsFor } = await import(pathToFileURL(path.join(DIR, "..", "js", "limitpct.js")).href);
 const css = fs.readFileSync(path.join(DIR, "clean.css"), "utf8").replace(/\r\n/g, "\n");   // a Windows checkout: CRLF
 const main = fs.readFileSync(path.join(DIR, "clean.js"), "utf8");
 // the page's words come from the catalogs (web.clean.usage_*, web.limits.name_*): here the Russian ones, as clean.js builds them
@@ -126,8 +126,8 @@ test("the text line: yellow only while the core says economy (budget.mode), grey
     const el = (tag, cls, text) => { const n = { cls, text, dataset: {}, kids: [], classList: { add() {} }, append(...k) { this.kids.push(...k); },
       querySelectorAll: () => [], addEventListener() {} }; if (cls === "clean-lim") line = n; return n; };
     const root = { replaceChildren() {} };
-    new Function("hub", "on", "T", "clock", "USAGE_WORDS", "countsDown", "pctNum", "pctText", `${code}; return limitsLine;`)(
-      { el }, () => true, (k, fb) => fb, clock, WORDS, countsDown, pctNum, pctText)(root, s);
+    new Function("hub", "on", "T", "clock", "USAGE_WORDS", "countsDown", "pctNum", "pctText", "limitsFor", `${code}; return limitsLine;`)(
+      { el }, () => true, (k, fb) => fb, clock, WORDS, countsDown, pctNum, pctText, limitsFor)(root, s);
     return line.kids.filter((k) => k.cls === "limseg").map(pick);
   };
   assert.deepEqual(run(snap({ five: 0.4, week: 0.2, eco: true })), ["eco", "eco"], "economy — yellow");
@@ -156,6 +156,25 @@ test("old reading: a clock hint with the time and the reason; the link to the hu
   // the stream sends a snapshot only on a hub event: a quiet hub with a live link is not "no connection"
   assert.equal(usageModel(stale, { now: NOW, words, sinceSnap: 16 * 60 }).stale.why, "rest");
   assert.equal(usageModel(stale, { now: NOW, words, sinceSnap: null }).stale.why, "cache");
+});
+
+test("footer limits and usage bars follow the chosen provider, not the global row or old host", () => {
+  const s = snap({ five: 0.37, week: 0.37 });
+  s.limits.engine = "codex";
+  s.sessions = [{ kind: "hub", provider: "claude", current_provider: "codex", info: { host: "codex" }, model: "opus" }];
+  s.account.seen = { work: { status: "allowed", ts: NOW - 30, windows: {
+    five_hour: { used: 0.62, resets: NOW + 3600 }, seven_day: { used: 0.62, resets: NOW + 86400 } } } };
+  assert.equal(usageModel(s, { now: NOW, words }).windows[1].text, "62%");
+  s.sessions[0].provider = "codex";
+  assert.equal(usageModel(s, { now: NOW, words }).windows[1].text, pctText(37, true, words.left));
+  // Older snapshots omit the selected/current provider fields; a concrete model still names the chosen provider.
+  delete s.sessions[0].provider;
+  delete s.sessions[0].current_provider;
+  assert.equal(limitsFor(s).windows.seven_day.used, 0.62);
+  // No data for the chosen provider is not a license to reuse a reading from another account or provider.
+  delete s.account.seen;
+  assert.deepEqual(limitsFor(s), {});
+  assert.equal(usageModel(s, { now: NOW, words }), null);
 });
 
 test("the account line: the e-mail only with a pool of 2+ accounts, ✓ when it is the active one", () => {

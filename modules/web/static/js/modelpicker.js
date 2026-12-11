@@ -8,6 +8,9 @@ import { banner, post } from "./api.js";
 import { t } from "./i18n.js";
 import { el } from "./dom.js";
 import { openEnginePicker, providerName, modelsOf, installHint, isInstalled, infoOf, levelDefault, levelLabel } from "./enginepicker.js";
+import { parseModel, selectedProvider } from "./modelprovider.js";
+
+const providerOf = (s) => selectedProvider(s, S.snap);
 
 const changing = new Set();   // "model|effort" + the session whose change is still waiting for the core's answer: a second choice is not sent
 
@@ -58,19 +61,26 @@ const isBare = (id) => id === "default" || /^(agy|opencode|codex)\/$/.test(id); 
 // the models of the session's own engine as rows {id, label, efforts}: Claude's from the snapshot, the other engines' from their lists
 // (GET /api/engines; null until read). No "Default" row: a session always runs on some model, and the menu says which
 function listFor(s) {
-  const provider = s.provider && s.provider !== "claude" ? s.provider : null;
-  if (!provider) {
-    const all = S.snap?.commands?.efforts || [], per = S.snap?.commands?.model_efforts;
-    return (S.snap?.commands?.models || []).filter((id) => id !== "default")
-      .map((id) => ({ id, label: modelTitle(id), efforts: per?.[id] ? all.filter((e) => per[id].includes(e)) : all }));
+  const provider = providerOf(s), commands = S.snap?.commands || {};
+  const ids = (commands.models || []).filter((id) => id !== "default" && parseModel(id).provider === provider);
+  // The legacy command catalog is global, not the current session's provider. Use it only for its own engine.
+  if (ids.length) {
+    const all = commands.efforts || [], per = commands.model_efforts;
+    return ids.map((id) => ({ id, label: modelTitle(id), efforts: per?.[id] ? all.filter((e) => per[id].includes(e)) : all }));
   }
   const listed = modelsOf(provider, render);
-  return listed && listed.map((m) => ({ id: `${provider}/${m.id}`, label: m.label || m.id, efforts: m.efforts || [] }));
+  // Old servers may have only the Codex command catalog and no /api/engines endpoint.
+  // Claude's standard aliases are safe to offer while its own catalog is unavailable.
+  if (provider === "claude" && !listed?.length) {
+    const efforts = ["low", "medium", "high", "xhigh", "max"];
+    return ["opus", "sonnet", "fable", "haiku"].map(id => ({ id, label: modelTitle(id), efforts }));
+  }
+  return listed && listed.map((m) => ({ id: provider === "claude" ? m.id : `${provider}/${m.id}`, label: m.label || m.id, efforts: m.efforts || [] }));
 }
 function onProvider(s) {
-  const provider = s.provider, run = infoOf(s)?.model;
-  if (!provider || provider === "claude" || !run) return null;
-  const listed = modelsOf(provider, render) || [], names = new Map(listed.map((m) => [m.id, m.label || m.id]));
+  const provider = providerOf(s), run = infoOf(s)?.model;
+  if (provider === "claude" || !run) return null;
+  const listed = (listFor(s) || []).map((m) => ({ ...m, id: m.id.slice(provider.length + 1) })), names = new Map(listed.map((m) => [m.id, m.label || m.id]));
   let base = run.startsWith(provider + "/") ? run.slice(provider.length + 1) : run, level = "";
   const m = !names.has(base) && LEVEL.exec(base);
   if (m && (names.has(base.slice(0, -m[0].length)) || !listed.length)) { level = m[1]; base = base.slice(0, -m[0].length); }
@@ -90,7 +100,7 @@ function current(s) {
   const now = shown(s);
   if (isBare(now)) {   // nothing chosen, and the engine has not said which model it runs: the first of its list stands for it
     const first = listFor(s)?.[0];
-    if (first) return { label: first.label, short: s.provider && s.provider !== "claude" ? first.label : shortTitle(first.id), marked: first.id, now: first.id };
+    if (first) return { label: first.label, short: providerOf(s) !== "claude" ? first.label : shortTitle(first.id), marked: first.id, now: first.id };
   }
   return { label: modelTitle(now), short: shortTitle(now), marked: own, now };
 }
@@ -137,10 +147,9 @@ const effortHead = (s) => ({ text: t("web.dock.effort_now", { effort: effortLabe
 // the levels the session's model knows (its engine's list; a hub on Codex: commands.model_efforts)
 function levelsOf(s) {
   const cur = current(s), row = listFor(s)?.find((m) => m.id === cur.marked);
-  if (s.provider && s.provider !== "claude") return row?.efforts || [];
-  const all = S.snap?.commands?.efforts || [], per = S.snap?.commands?.model_efforts, run = infoOf(s)?.model;
-  const known = per && (per[s.model || "default"] || (run && per["codex/" + run]));
-  return known ? all.filter((e) => known.includes(e)) : row?.efforts || all;
+  if (providerOf(s) !== "claude") return row?.efforts || [];
+  const all = (S.snap?.commands?.efforts || []).filter((e) => e !== "ultra");
+  return row?.efforts || all;
 }
 // its own level stays listed even when the model does not know it — the menu shows what is set
 const efforts = (s) => [...new Set([...levelsOf(s), ...(effortNow(s) ? [effortNow(s)] : [])])];
@@ -151,7 +160,7 @@ const effortOptions = (s) => options(s, { key: "effort", own: effortNow(s), titl
 // style shows the section only there — so the level can be changed from a phone too
 export function modelControl(s) {
   // the choice is only s.model; info.model merely captions the button and the marked row
-  const own = s.model || "default", cur = current(s), label = cur.label, claude = !s.provider || s.provider === "claude";
+  const own = s.model || "default", cur = current(s), label = cur.label, provider = providerOf(s), claude = provider === "claude";
   const listed = listFor(s) || [], ids = listed.map((m) => m.id), names = new Map(listed.map((m) => [m.id, m.label]));
   // the marked row: the model the session runs on; before the engine has said — the first of the list (current())
   let marked = cur.marked;
@@ -162,21 +171,21 @@ export function modelControl(s) {
   }
   if (isBare(marked)) marked = ids[0] || marked;
   for (const id of [own, marked]) if (!isBare(id) && !ids.includes(id)) ids.push(id);   // what the session has and the list lacks — its own row
-  const gone = !isInstalled(s.provider || "claude");   // the session's engine is not on this machine: its models cannot be chosen
+  const gone = !isInstalled(provider);   // the session's engine is not on this machine: its models cannot be chosen
   // search from SEARCH_MIN rows up; a pin per row; the pinned ones go first (in pin order) under their heading
-  const provider = s.provider || "claude", bare = (id) => (claude || !id.startsWith(provider + "/") ? id : id.slice(provider.length + 1));   // pins are kept by the engine's own id
+  const bare = (id) => (claude || !id.startsWith(provider + "/") ? id : id.slice(provider.length + 1));   // pins are kept by the engine's own id
   const all = ids.map((id) => ({ id: bare(id), full: id, label: claude ? (id === marked ? label : modelTitle(id)) : names.get(id) || bare(id) }));
   const long = searchable(all), found = long ? matching(all, menuQuery("model:" + s.name)) : all;
   const [pinned, others] = split(found, provider);
   const shownIds = [...pinned, ...others].map((m) => m.full);
   const pins = (id) => ({ pin: { id: bare(id), on: pinned.some((m) => m.full === id), title: pinTitle(provider, bare(id)), icon: pinIcon, onClick: () => togglePin(provider, bare(id)) } });
   const items = options(s, { key: "model", own: marked, ids: shownIds, lock: gone, pin: gone ? null : pins,
-    title: (id) => claude ? (id === marked ? label : modelTitle(id)) : names.get(id) || id.slice(s.provider.length + 1),   // Claude's marked row: the full name of the running model
+    title: (id) => claude ? (id === marked ? label : modelTitle(id)) : names.get(id) || bare(id),   // Claude's marked row: the full name of the running model
     path: "/api/session/model", body: (id) => ({ model: id }) });
   if (pinned.length && others.length) items.splice(pinned.length, 0, { text: t("web.engines.all_head") });
   if (pinned.length) items.unshift({ text: t("web.engines.pins_head") });
   if (long && !found.length) items.push({ text: t("web.engines.no_match") });
-  if (gone) items.unshift({ text: `${t("web.engines.not_installed")} — ${installHint(s.provider || "claude")}` }, { sep: true });
+  if (gone) items.unshift({ text: `${t("web.engines.not_installed")} — ${installHint(provider)}` }, { sep: true });
   items.unshift({ label: t("web.engines.open"), onClick: () => openEnginePicker(s) }, { sep: true });   // provider, model, level
   if (isRunner(s)) items.unshift({ text: t("web.dock.model_executor_note") }, { sep: true });
   items.push(...[{ sep: true }, effortHead(s), ...effortOptions(s)].map((it) => ({ ...it, cls: "mod-eff" })));

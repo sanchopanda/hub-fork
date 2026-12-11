@@ -11792,6 +11792,68 @@ class PageInChrome(test_web.WebTest):
         self.assertEqual([level[n] for n in ("s-claude", "s-codex", "s-agy", "s-agy2")], ["high", "medium", "low", "high"])
         self.assertEqual(level["s-agy0"], "medium")   # the middle level of the model's list
 
+    def test_model_menu_switches_from_codex_to_claude_with_codex_global_commands(self):
+        self.seed_engine_catalogs()
+        self.web.codex_models = lambda: []
+        self.web.model_lists = lambda cfg: {
+            "codex": True, "models": ["codex/gpt-6.2-sol", "codex/gpt-6.2-astra", "default"],
+            "titles": {"codex/gpt-6.2-sol": "GPT-6.2-Sol", "codex/gpt-6.2-astra": "GPT-6.2-Astra"},
+            "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"],
+            "model_efforts": {"default": ["ultra"], "codex/gpt-6.2-sol": ["low", "medium", "high"]}}
+        self.web.config = lambda: {"host": "codex", "model_pins": {"claude": ["sonnet"], "codex": ["gpt-6.2-astra"]}}
+        own = {"channel": "cli", "owner": True}
+        self.ev("codex.host", None, on=True, whole=True, channel="core")
+        self.ev("session.requested", "central", session_id="s", cwd="/w", kind="hub", **own)
+        self.ev("session.started", "central", session_id="s")
+        self.ev("session.model_set", "central", model="codex/gpt-6.2-sol", **own)
+        self.ev("session.started", "central", session_id="s")
+        self.ev("session.info", "central", host="codex", model="gpt-6.2-sol", effort="ultra")
+        self.ev("turn.started", "central", marker=None)
+        self.ev("session.model_set", "central", model="opus", **own)
+        self.ev("session.info", "central", host="codex", model="gpt-6.2-sol", effort="ultra")
+        btn = "document.querySelector('.stat-mod .menu-btn')"
+        toggle = {"eval": f"({btn}.click(), 1)"}
+        rows = self.MODEL_ITEMS
+        shot = {"shot": os.path.join(os.environ.get("HUB_TEST_SHOTS") or self.state, "model-menu-claude.png"),
+                "width": 1300, "height": 844}
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/central"},
+                        {"until": f"{btn}?.innerText === 'Opus'"}, {"sleep": 300}, toggle, {"sleep": 300},
+                        {"eval": rows}, {"eval": "document.querySelector('.stat-eff .menu-btn').innerText"}, shot)
+        self.assertEqual(json.loads(got[5]["eval"]), [["Sonnet", "false"], ["Opus", "true"]])
+        self.assertEqual(got[6]["eval"], "medium")   # not the old Codex's level
+        got = self.page({"eval": "(document.querySelector('.stat-mod .menu [role=menuitem]').click(), 1)"},
+                        {"until": "document.querySelectorAll('.eng-dlg .eng-prov').length === 4"},
+                        {"eval": "[...document.querySelectorAll('.eng-dlg .eng-prov .eng-opt')].map(e => e.textContent)"},
+                        {"eval": "document.querySelector('.eng-foot .ghost').click(); 1"})
+        self.assertEqual(got[2]["eval"], ["Claude", "Codex", "Antigravity", "OpenCode"])
+        self.ev("turn.stopped", "central")
+        self.ev("session.started", "central", session_id="s")
+        self.ev("session.info", "central", model="claude-opus-5-5")
+        self.ev("session.model_set", "central", model="default", **own)
+        got = self.page({"until": f"{btn}?.innerText === 'GPT-6.2-Sol'"}, toggle, {"sleep": 300}, {"eval": rows})
+        self.assertEqual(json.loads(got[-1]["eval"]), [["GPT-6.2-Astra", "false"], ["GPT-6.2-Sol", "true"]])
+
+    def test_model_menu_with_an_older_server_without_provider_fields_or_engine_catalog(self):
+        self.web.codex_models = lambda: []
+        self.web.model_lists = lambda cfg: {"codex": True, "models": ["codex/gpt-6.2-sol", "default"],
+                                            "efforts": ["low", "medium", "high", "ultra"]}
+        self.ev("session.requested", "central", session_id="s", cwd="/w", channel="cli", owner=True)
+        self.ev("session.started", "central", session_id="s")
+        self.ev("session.info", "central", host="codex", model="gpt-6.2-sol", effort="ultra")
+        btn = "document.querySelector('.stat-mod .menu-btn')"
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/central"},
+                        {"until": f"{btn}?.innerText === 'GPT-6.2-SOL'"},
+                        {"eval": "import('/static/js/state.js').then(({S, render}) => {"
+                                 "const s = S.snap.sessions[0]; delete s.provider; delete s.current_provider;"
+                                 "s.model = 'opus';"
+                                 "const fetch = window.fetch; window.fetch = (url, ...args) => url === '/api/engines' "
+                                 "? Promise.resolve(new Response('', {status: 404})) : fetch(url, ...args); render(); }); 1"},
+                        {"until": f"{btn}?.innerText === 'Opus'"},
+                        {"eval": f"{btn}.click(); 1"}, {"sleep": 200}, {"eval": self.MODEL_ITEMS})
+        self.assertTrue(got[3]["until"])
+        self.assertEqual(json.loads(got[-1]["eval"]), [["Opus", "true"], ["Sonnet", "false"],
+                                                      ["Fable", "false"], ["Haiku", "false"]])
+
     def test_a_session_switched_from_codex_to_antigravity_shows_no_model_of_codex(self):
         # the owner switched a Codex session to Antigravity: the caption, the marked row and the level are the new engine's —
         # the first of its list until its process says its own — and never "gpt-…" of the engine before. The late word of the
@@ -11966,6 +12028,7 @@ class PageInChrome(test_web.WebTest):
 
     def test_limit_plates_follow_the_hub_and_count_live_sessions(self):
         from core import opencodeaccounts
+        self.seed_engine_catalogs()
         own = {"channel": "cli", "owner": True}
         now = time.time()
         for p, used in (("claude", .62), ("agy", .84)):
@@ -12016,12 +12079,13 @@ class PageInChrome(test_web.WebTest):
         got = self.page({"eval": "import('/static/js/state.js').then(m => window.__limState = m.S); 1"},
                         {"until": "window.__limState?.snap?.sessions.find(s => s.kind === 'hub')?.provider === 'agy'"},
                         {"eval": summary}, toggle, {"eval": counts}, toggle)
-        self.assertEqual(got[2]["eval"], "Codex · no data yet")
+        self.assertEqual(got[2]["eval"], "Antigravity 84%")
         self.assertEqual(json.loads(got[4]["eval"])["codex"], "1")
         self.ev("turn.stopped", "central")
         self.ev("session.started", "central", session_id="central")
         self.ev("session.info", "central", host="agy", model="gemini-4-neon")
-        got = self.page({"until": f"{summary} === 'Antigravity 84%'"}, toggle, {"eval": counts})
+        got = self.page({"until": "window.__limState?.snap?.sessions.find(s => s.kind === 'hub')?.current_provider === 'agy'"},
+                        {"until": f"{summary} === 'Antigravity 84%'"}, toggle, {"eval": counts})
         self.assertEqual(json.loads(got[-1]["eval"]), {"claude": "1", "codex": "0", "agy": "1", "opencode": "1"})
         self.ev("session.model_set", "central", model="opencode/deepseek/model", **own)
         self.ev("session.started", "central", session_id="central")
@@ -12061,6 +12125,66 @@ class PageInChrome(test_web.WebTest):
         patch = mock.patch.object(enginecatalog, "installed", lambda provider: provider in names)
         patch.start()
         self.addCleanup(patch.stop)
+
+    def test_folded_limits_follow_the_chosen_hub_engine_while_the_old_turn_runs(self):
+        own = {"channel": "cli", "owner": True}
+        now = time.time()
+        for p, used in (("claude", .62), ("codex", .37)):
+            self.ev("limits.read", None, provider=p, windows=[{"key": "five_hour", "used": used, "resets": now + 8000}],
+                    error=None, channel="core", owner=False)
+        self.ev("codex.host", None, on=True, whole=True, channel="core")
+        self.ev("session.requested", "central", session_id="s", cwd="/w", kind="hub", **own)
+        self.ev("session.started", "central", session_id="s")
+        self.ev("session.info", "central", host="codex", model="gpt-6.2-sol")
+        self.ev("turn.started", "central", marker=None)
+        self.ev("session.model_set", "central", model="opus", **own)
+        self.ev("session.info", "central", host="codex", model="gpt-6.2-sol")
+        summary = "document.querySelector('#limbar .limsum').textContent"
+        toggle = {"eval": "document.querySelector('#limbar .limhead').click(); 1"}
+        counts = ("Object.fromEntries([...document.querySelectorAll('#limbar .limplate')].map(e => "
+                  "[e.dataset.provider, e.querySelector('.limcount').textContent]))")
+        shot = {"shot": os.path.join(os.environ.get("HUB_TEST_SHOTS") or self.state, "limits-switch-claude.png"),
+                "width": 1300, "height": 844}
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/"}, {"until": "document.querySelector('#limbar .limhead')"},
+                        {"eval": counts}, toggle, {"eval": summary}, shot)
+        self.assertEqual(got[2]["eval"], {"claude": "0", "codex": "1", "agy": "0", "opencode": "0"})
+        self.assertEqual(got[4]["eval"], "Claude 62%")
+        self.ev("turn.stopped", "central")
+        self.ev("session.started", "central", session_id="s")
+        self.ev("session.info", "central", model="claude-opus-5-5")
+        self.ev("turn.started", "central", marker=None)
+        self.ev("session.model_set", "central", model="default", **own)
+        got = self.page({"until": f"{summary} === 'Codex 37%'"}, toggle, {"eval": counts})
+        self.assertEqual(got[-1]["eval"], {"claude": "1", "codex": "0", "agy": "0", "opencode": "0"})
+
+    def test_footer_limits_do_not_reuse_another_engines_last_reading(self):
+        self.seed_engine_catalogs()
+        self.web.codex_models = lambda: []
+        self.web.model_lists = lambda cfg: {"codex": True, "models": ["codex/gpt-6.2-sol", "default"],
+                                            "efforts": ["low", "medium", "high"]}
+        own = {"channel": "cli", "owner": True}
+        now = time.time()
+        self.ev("codex.host", None, on=True, whole=True, channel="core")
+        self.ev("session.requested", "central", session_id="s", cwd="/w", kind="hub", **own)
+        self.ev("session.started", "central", session_id="s")
+        for p, used in (("claude", .62), ("codex", .37)):
+            self.ev("account.limits", None, engine=p, windows={"seven_day": {"used": used, "resets": now + 8000}},
+                    status="allowed")
+        self.ev("session.model_set", "central", model="opus", **own)
+        self.ev("session.started", "central", session_id="s")
+        self.ev("session.info", "central", model="claude-opus-5-5")
+        pct = "(document.querySelector('.clean-lim .limpct')?.textContent || null)"
+        dock = "(document.querySelector('.status .limline .limpct')?.textContent || null)"
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/central", "look": None},
+                        {"until": pct}, {"eval": pct}, {"eval": dock},
+                        {"eval": "document.querySelector('#limbar')?.textContent || null"},
+                        {"shot": os.path.join(os.environ.get("HUB_TEST_SHOTS") or self.state, "limits-footer-claude.png"),
+                         "width": 1300, "height": 844})
+        self.assertEqual([got[2]["eval"], got[3]["eval"]], ["62%", "62%"], got)
+        self.ev("session.model_set", "central", model="codex/gpt-6.2-sol", **own)
+        got = self.page({"until": f"{pct} === '63%'"},
+                        {"eval": pct}, {"eval": dock})
+        self.assertEqual([got[1]["eval"], got[2]["eval"]], ["63%", "63%"])
 
     def test_the_limit_plates_are_only_for_the_installed_engines(self):
         self.installed_only("claude", "agy")

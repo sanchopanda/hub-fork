@@ -6,6 +6,7 @@ import { el, time } from "./dom.js";
 import { clock } from "./clock.js";
 import { S } from "./state.js";
 import { locale, t } from "./i18n.js";
+import { selectedProvider } from "./modelprovider.js";
 
 const NAMES = { claude: "Claude", codex: "Codex", agy: "Antigravity", opencode: "OpenCode" };
 const ORDER = ["claude", "codex", "agy", "opencode"];
@@ -103,11 +104,12 @@ const current = (s) => !live(s) ? null : s.current_provider !== undefined ? s.cu
   : s.info?.host || s.provider || (s.info?.model ? "claude" : null);
 
 function summary(hub, board, now) {
-  const p = hub && current(hub);
+  const p = hub && selectedProvider(hub, S.snap);
   if (!NAMES[p]) return { text: t("web.limbar.label"), title: "" };
   const pl = plate(p, board[p], now);
   if (p === "opencode") {
-    const model = hub.info?.host === p && hub.info?.model || (hub.provider === p ? hub.model : "") || "";
+    const model = hub.model && hub.model !== "default" ? hub.model
+      : hub.info?.host === p ? hub.info?.model || "" : "";
     const vendor = model.replace(/^opencode\//, "").split("/")[0];
     const b = S.snap?.opencode_balance?.[vendor];
     const note = b ? (!b.ok ? t("web.limbar.balance_none", { provider: b.label })

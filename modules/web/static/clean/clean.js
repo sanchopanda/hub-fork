@@ -32,7 +32,7 @@ import { clock } from "../js/clock.js";
 import { mountFit } from "./fit.js";
 import { AGO, PAUSE, byRecent, detailOf, liveLine, pauseTitle, pausedByLimit, pausedPill, pausedPrev, sessionIndex } from "./rows.js";
 import { WORDS as USAGE_WORDS, emailSteps, usageModel } from "./usage.js";
-import { countsDown, pctNum, pctText } from "../js/limitpct.js";
+import { countsDown, pctNum, pctText, limitsFor } from "../js/limitpct.js";
 import { characterOf, faceByName, faceOf, hubCharacter, loadTags } from "./faces.js";
 
 const on = () => document.documentElement.classList.contains("th-clean");
@@ -1003,20 +1003,21 @@ export default function register(hub) {
   const FULL = { five_hour: ["web.limits.name_five_hour", "5 hours"], seven_day: ["web.limits.name_week", "Week"],
     seven_day_opus: ["web.limits.name_week_opus", "Week · Opus"], seven_day_sonnet: ["web.limits.name_week_sonnet", "Week · Sonnet"] };
   const limitsLine = (root, snap) => {
-    const wins = on() ? Object.entries(snap?.limits?.windows || {}).filter(([name, w]) => name in SHORT && typeof w.used === "number") : [];
+    const lim = limitsFor(snap);
+    const wins = on() ? Object.entries(lim.windows || {}).filter(([name, w]) => name in SHORT && typeof w.used === "number") : [];
     if (!wins.length) { root.replaceChildren(); return; }
     const order = Object.keys(SHORT);
     wins.sort(([a], [b]) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99));
     const line = hub.el("span", "clean-lim");
-    const acc = snap?.accounts?.on ? snap?.account?.active : null;
+    const acc = (!lim.engine || lim.engine === "claude") && snap?.accounts?.on ? snap?.account?.active : null;
     if (acc) line.append(hub.el("span", "limseg limacc", acc));
     const now = Date.now() / 1000;
     // percentage color — as LimitsBlock.tone in the native UI: economy — yellow (it has no red and orange "running out"),
     // otherwise 95%+ and "not working" (limits.status = rejected) — red, 80–95% — orange, the rest — gray
-    const stopped = snap?.limits?.status === "rejected", eco = snap?.budget?.mode === "economy";
+    const stopped = lim.status === "rejected", eco = snap?.budget?.mode === "economy";
     const tone = (u) => eco ? "eco" : stopped || u >= 95 ? "high" : u >= 80 ? "warn" : "ok";
     // Codex counts down, as its /status: the line says "47%", the tooltip "47% left" (the colour still follows the share used)
-    const down = countsDown(snap?.limits), left = T("web.limits.left", USAGE_WORDS.left);
+    const down = countsDown(lim), left = T("web.limits.left", USAGE_WORDS.left);
     for (const [name, w] of wins) {
       const used = w.resets && w.resets < now ? 0 : Math.round(w.used * 100);
       const seg = hub.el("span", "limseg");

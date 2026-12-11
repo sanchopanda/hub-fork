@@ -259,7 +259,7 @@ def pin_flags(words, need=False, task=None):
 def codex_model(model):
     """A model typed for a session or an executor, in the form the hub's engine takes (core/modelrule.codex_name: on a
     Codex hub a bare listed id becomes codex/<id>); an unknown one ends the command with the form and real ids."""
-    from core import catalog, modelrule
+    from core import catalog, engines, modelrule
     try:
         cfg = catalog.load_config(STATE)
     except ValueError:   # broken hub.json: as typed, the core decides
@@ -268,7 +268,8 @@ def codex_model(model):
     # service's environment, not this terminal's); a Claude name needs no look
     host = catalog.codex_host(cfg) or model not in ("", "default") and not catalog.known_model(model) and \
         catalog.codex_state(current())
-    model, why = modelrule.codex_name(model, cfg, STATE, host=bool(host))
+    route = engines.claude_route(current()) if host and catalog.known_model(model) else None
+    model, why = modelrule.codex_name(model, cfg, STATE, host=bool(host), claude_route=route)
     if why:
         sys.exit(why)
     return model

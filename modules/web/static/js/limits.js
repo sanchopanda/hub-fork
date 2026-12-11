@@ -4,7 +4,7 @@ import { el, time } from "./dom.js";
 import { clock } from "./clock.js";
 import { S } from "./state.js";
 import { locale, t } from "./i18n.js";
-import { countsDown, pctNum, pctText } from "./limitpct.js";
+import { countsDown, pctNum, pctText, limitsFor } from "./limitpct.js";
 
 const NAMES = { five_hour: t("web.limits.name_five_hour"), seven_day: t("web.limits.name_week"),
   seven_day_opus: t("web.limits.name_week_opus"), seven_day_sonnet: t("web.limits.name_week_sonnet") };
@@ -30,8 +30,8 @@ function codexWin(name) {
 
 // compact, no bars, in the status line under the input: just the 5-hour window and its percentage, then the week and
 // its percentage: "5 h 47% · week 68%"; the reset time goes in the tooltip (Codex: the share left, "left" in the tooltip)
-export function limitsLine() {
-  const lim = S.snap?.limits;
+export function limitsLine(s) {
+  const lim = limitsFor(S.snap, s);
   const wins = Object.entries(lim?.windows || {}).filter(([, w]) => typeof w.used === "number");
   if (!wins.length) return null;
   wins.sort(([a], [b]) => (ORDER.indexOf(a) + 1 || 99) - (ORDER.indexOf(b) + 1 || 99));
@@ -40,7 +40,7 @@ export function limitsLine() {
   line.setAttribute("aria-label", t(lim.engine === "codex" ? "web.limits.cx_f_label" : "web.limits.label"));
   const now = Date.now() / 1000;
   const down = countsDown(lim), left = t("web.limits.left");   // Codex: the share left, as its /status says; the word — in the tooltip
-  if (S.snap?.accounts?.on) {
+  if ((!lim.engine || lim.engine === "claude") && S.snap?.accounts?.on) {
     // Claude accounts are on: show whose limit this is; a click opens the limits of all accounts
     const name = S.snap.account?.active;
     if (name) {   // the pool account's email goes next to the name; on a narrow screen it does not fit with the percentages — name only

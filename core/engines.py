@@ -101,6 +101,30 @@ def route_choice(model, routing, liaison=False):
     return model, route_key(model, routing, liaison)
 
 
+def selected_provider(st, sess):
+    """The chosen engine, including an inherited router model, independently of the open process.
+
+    An old journal without a recorded default keeps an empty choice for clients to interpret.
+    """
+    own = provider_of(sess.get("model"))
+    if own:
+        return own
+    routing = st.get("engine_routing")
+    if routing:
+        _, key = route_choice(None, routing, bool(sess.get("liaison")))
+        return DEFAULT_PROVIDER if key == "stream" else key
+    return "codex" if (st.get("codex") or {}).get("whole") else native_default(st)
+
+
+def claude_route(st):
+    """True/False when the recorded router can/cannot route a Claude choice to Claude, else unknown."""
+    routing = st.get("engine_routing")
+    if routing:
+        key = route_key("opus", routing)
+        return key in routing["hosts"] and key in ("stream", "claude")
+    return None
+
+
 def mcp_style(st, sess):
     """The addressed MCP contract of the next launch, from the router's recorded inputs. Older journals lack
     these inputs; use their model and reported host, while the launch itself still checks its set."""

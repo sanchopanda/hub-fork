@@ -85,8 +85,8 @@ snapshot and the module slice keep the old shape.
 
 The page's session row also has `process_live` (the core's `machines.LIVE` states, including starting) and
 `current_provider` (the engine of that process, or null without a process). The older `provider` is the session's
-chosen model's provider and may name a different engine during a switch. During startup the choice is shown
-until the host reports its own engine.
+chosen provider, including the model inherited from the recorded router default. It may name a different engine during a
+switch. Older journals may have an empty choice. During startup the choice is shown until the host reports its own engine.
 
 **Writing**: only facts, into the core's spool: `core.spool.put(<state>/spool, type, entity, data, src="ext:<name>")`.
 The core writes the fact to the journal and decides what to do with it. The core sets the channel and the sender: a fact

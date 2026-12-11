@@ -285,7 +285,7 @@ export function refreshTodosAndStatus(dockEl, s) {
   // specs on (a person's /spec on, core/specmode.py): its big tasks start with a spec; /spec off turns them off
   const spec = s.specs_on ? el("span", "stat-spec", t("web.dock.specs_on")) : null;
   if (spec) spec.title = t("web.dock.specs_on_title");
-  const lim = limitsLine();   // right: .status pushes the edges apart
+  const lim = limitsLine(s);   // right: .status pushes the edges apart
   placeBuilt(status, [...[par, spec, mod, eff].filter(Boolean), left, ...(lim ? [lim] : [])]);
 }
 

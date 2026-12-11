@@ -10,6 +10,8 @@ import { t } from "./i18n.js";
 import { S, render } from "./state.js";
 import { plate, balanceLines } from "./limbar.js";
 import { searchable, matching, split, pinButton } from "./modelpins.js";
+import { parseModel, selectedProvider } from "./modelprovider.js";
+export { parseModel } from "./modelprovider.js";
 
 const NAMES = { claude: "Claude", codex: "Codex", agy: "Antigravity", opencode: "OpenCode" };
 const ORDER = ["claude", "codex", "agy", "opencode"];
@@ -22,8 +24,9 @@ export const isInstalled = (p) => S.snap?.engines_installed?.[p] !== false;
 // what the engine of the session said about itself (session.info) — unless it is the word of another engine: a session that was
 // switched from Codex to Antigravity keeps Codex's model there until its new process starts (the core drops it too; an old state)
 export function infoOf(s) {
-  const info = s?.info, p = s?.provider;
-  return info && !(p && p !== "claude" && info.host && info.host !== p) ? info : null;
+  const info = s?.info, p = selectedProvider(s, S.snap);
+  const reported = info?.host || s?.current_provider;
+  return info && (!reported || reported === p) ? info : null;
 }
 // the level to take when nothing says which one the engine runs on: the middle one, else the first
 export const levelDefault = (levels) => (levels.includes("medium") ? "medium" : levels[0] || "");
@@ -48,13 +51,6 @@ export function listedId(listed, run) {
 }
 
 // a model string as the core keeps it -> {provider, model}; an old extension string is read as what it meant
-export function parseModel(str) {
-  const s = String(str || "");
-  for (const p of ["codex", "agy", "opencode"]) if (s.startsWith(p + "/")) return { provider: p, model: s.slice(p.length + 1) };
-  if (s.startsWith("claude-agy")) return { provider: "agy", model: s.replace(/^claude-agy-?/, "").replace(/-(low|medium|high|xhigh)$/, "") };
-  if (/^claude-(deepseek|kimi|qwen)$/.test(s)) return { provider: "opencode", model: "" };
-  return { provider: "claude", model: s === "default" ? "" : s };
-}
 // the string the core takes for a provider and a model; the provider alone is its default model
 export const modelString = (provider, model) => (provider === "claude" ? model || "default" : `${provider}/${model}`);
 
@@ -87,8 +83,8 @@ export function openEnginePicker(s, project = false) {
   const label = s.name, planPath = project ? "/api/project/model_plan" : "/api/session/model_plan",
     planBody = project ? { project: s.slug } : { session: s.name }, setPath = project ? "/api/project/model" : "/api/session/model",
     setBody = project ? { project: s.slug } : { session: s.name };
-  const run = project ? null : infoOf(s), host = run?.host;
-  const now = parseModel(s.model || run?.model), pick = { provider: !s.model && ["codex", "agy", "opencode"].includes(host) ? host : now.provider,
+  const run = project ? null : infoOf(s);
+  const now = parseModel(s.model || run?.model), pick = { provider: project ? now.provider : selectedProvider(s, S.snap),
     model: now.model, effort: s.effort || run?.effort || "" };
   const ownProvider = pick.provider;   // the engine the session is on: only it has said what it runs
   const dlg = el("dialog", "eng-dlg");

@@ -7,7 +7,7 @@
 // without a browser. The weekly Opus and Sonnet windows, when the core sends them, are extra rows of the expanded view.
 
 import { clock } from "../js/clock.js";
-import { countsDown, pctText } from "../js/limitpct.js";
+import { countsDown, pctText, limitsFor } from "../js/limitpct.js";
 
 export const SPAN = { five_hour: 5 * 3600, seven_day: 7 * 86400, seven_day_opus: 7 * 86400, seven_day_sonnet: 7 * 86400 };
 export const ORDER = ["five_hour", "seven_day", "seven_day_opus", "seven_day_sonnet"];
@@ -59,7 +59,8 @@ function ageWhy(active, linkDown, sinceSnap) {
 // The block's data from a snapshot, or null when there is nothing to show (no 5-hour or weekly window).
 // now and sinceSnap are seconds; sinceSnap — how long ago the last snapshot came (null — none since the page opened).
 export function usageModel(snap, { now, words = WORDS, locale, linkDown = false, sinceSnap = 0 } = {}) {
-  const limits = snap?.limits || {}, acc = snap?.account || {}, accounts = snap?.accounts || {};
+  const limits = limitsFor(snap), claude = !limits.engine || limits.engine === "claude";
+  const acc = claude ? snap?.account || {} : {}, accounts = claude ? snap?.accounts || {} : {};
   const current = limits.account || acc.active || "";
   const ids = ORDER.filter((id) => typeof limits.windows?.[id]?.used === "number");
   if (!MAIN.some((id) => ids.includes(id))) return null;

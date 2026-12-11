@@ -89,14 +89,16 @@ def incomplete_provider(model, state_dir=None, tr=None):
     return t("cli.model.provider_needs_model_form", model=text, provider=engines.NAMES[provider], form=form)
 
 
-def codex_name(model, cfg, state_dir=None, host=None):
+def codex_name(model, cfg, state_dir=None, host=None, claude_route=None):
     """`hub session model`, `--model` on a hub with the Codex host -> (the model for the core, None) or (None, refusal).
     The host takes only codex/<id>: a bare id of a listed model gets the prefix (the help used to name only Claude's
     models, and a session that typed the bare id was refused). On a hub entirely on Codex a Claude name is refused too,
     the list read or not: the host would silently run the hub's model. codex/<id> not in a list older than
     codexcli.MODELS_MAX_AGE goes as typed (a codex update may have brought the model), and a bare one gets the prefix;
     a malformed one never. Until model/list is read — a bare id as typed, the core checks the form. A Claude hub — as
-    typed. host: whether the hub has the Codex host (the core's mark codex.host; None — by hub.json and HUB_CODEX)."""
+    typed. host: whether the hub has the Codex host (the core's mark codex.host; None — by hub.json and HUB_CODEX).
+    claude_route: the recorded router's ability to route a Claude model to Claude, if known; this takes priority over
+    the global host setting, which may still describe the previous configuration."""
     cfg = cfg or {}
     why = incomplete_provider(model, state_dir)
     if why:
@@ -112,7 +114,8 @@ def codex_name(model, cfg, state_dir=None, host=None):
     if bare in ids:
         return f"codex/{bare}", None
     claude = catalog.known_model(model) and not model.startswith("codex/")
-    if claude and not codex_only(cfg):   # Claude's sessions next to Codex's (HUB_CODEX=1)
+    mixed = not codex_only(cfg) if claude_route is None else claude_route
+    if claude and mixed:   # the recorded router can send Claude choices to Claude
         return model, None
     formed = bool(MODEL_ID.match(bare))
     if not claude and formed and ids and not fresh:   # the list may predate the model: the host refuses what Codex lacks
@@ -121,7 +124,7 @@ def codex_name(model, cfg, state_dir=None, host=None):
         return model, None
     from core import i18n
     examples = ", ".join([f"codex/{i}" for i in ids[:3]] or ["codex/<id>"])
-    examples += "" if codex_only(cfg) else f" (Claude: {', '.join(catalog.MODELS)})"
+    examples += f" (Claude: {', '.join(catalog.MODELS)})" if mixed else ""
     return None, i18n.t("cli.model.codex_unknown", model=model, examples=examples)
 
 

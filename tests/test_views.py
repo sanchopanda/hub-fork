@@ -81,6 +81,36 @@ class TimelineTest(unittest.TestCase):
 
 
 class CurrentProvider(unittest.TestCase):
+    def test_selected_provider_is_separate_from_the_open_process_and_inherits_the_router_model(self):
+        r = views.Reader()
+        own = {"channel": "cli", "owner": True}
+        routing = {"default": "stream", "alias": {"claude": "stream"},
+                   "hosts": ["stream", "codex"], "model": "codex/gpt-6.2-sol"}
+        raw = [
+            {"type": "catalog.loaded", "data": {"tools": {}, "routing": routing}},
+            {"type": "codex.host", "data": {"on": True, "channel": "core"}},
+            {"type": "session.requested", "entity": "central", "data": {"session_id": "s", "cwd": "/w", "kind": "hub", **own}},
+            {"type": "session.started", "entity": "central", "data": {"session_id": "s"}},
+            {"type": "session.info", "entity": "central", "data": {"host": "codex", "model": "gpt-6.2-sol"}},
+            {"type": "turn.started", "entity": "central", "data": {"marker": None}},
+            {"type": "session.model_set", "entity": "central", "data": {"model": "opus", **own}},
+            {"type": "session.info", "entity": "central", "data": {"host": "codex", "model": "gpt-6.2-sol"}},
+            {"type": "turn.stopped", "entity": "central"},
+            {"type": "session.started", "entity": "central", "data": {"session_id": "s"}},
+            {"type": "session.info", "entity": "central", "data": {"model": "claude-opus-5-5"}},
+            {"type": "turn.started", "entity": "central", "data": {"marker": None}},
+            {"type": "session.model_set", "entity": "central", "data": {"model": "default", **own}},
+        ]
+        got = []
+        for ev in events(raw):
+            r.feed(ev)
+            rows = r.snapshot()["sessions"]
+            if rows:
+                got.append((rows[0]["provider"], rows[0]["current_provider"]))
+        self.assertEqual(got[2:6], [("codex", "codex"), ("codex", "codex"),
+                                    ("claude", "codex"), ("claude", "codex")])
+        self.assertEqual(got[-1], ("codex", "claude"))
+
     def test_current_provider_follows_the_process_not_its_next_model(self):
         r = views.Reader()
         own = {"channel": "cli", "owner": True}

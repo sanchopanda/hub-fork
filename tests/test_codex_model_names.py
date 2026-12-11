@@ -78,6 +78,24 @@ class Base(unittest.TestCase):
 
 
 class SessionModel(Base):
+    def test_claude_choice_uses_the_recorded_mixed_router_even_with_codex_global_config(self):
+        self.listed()
+        j = journal.Journal(os.path.join(self.state, "journal.jsonl"))
+        j.append("codex.host", None, {"on": True, "channel": "core", "owner": False})
+        j.append("catalog.loaded", None, {"tools": {}, "routing": {"default": "stream",
+                 "alias": {"claude": "stream"}, "hosts": ["stream", "codex"], "model": ""}})
+        r = self.hub("session", "model", "maps", "opus", "--pinned", "keep")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        (ev,) = self.spooled()
+        self.assertEqual((ev["type"], ev["data"]["model"], ev["data"]["decisions"]),
+                         ("session.switch_requested", "opus", {"*": "keep"}))
+        r = self.hub("session", "model", "maps", "gpt-9-sol")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.spooled()[0]["data"]["model"], "codex/gpt-9-sol")
+        j.append("catalog.loaded", None, {"tools": {}, "routing": {"default": "codex",
+                 "alias": {"claude": "codex"}, "hosts": ["codex"], "model": ""}})
+        self.refused(self.hub("session", "model", "maps", "opus"))
+
     def test_a_bare_listed_id_becomes_codex_form(self):
         self.listed()
         r = self.hub("session", "model", "maps", "gpt-9-astra")
