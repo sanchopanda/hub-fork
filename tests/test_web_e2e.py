@@ -26498,10 +26498,27 @@ class CleanTheme(PageInChrome):
         self.settle()
         api = self.web.tail.reader.state["sessions"]["api"]
         self.assertEqual((api["state"], bool(api.get("limit_cut"))), ("idle", True))
+        # A real header slot is moved into the new header on every redraw. Inserting a loose DOM node instead loses it
+        # on the next snapshot, independently of whether the theme marks the right pill.
+        from unittest import mock
+        path = os.path.join(self.state, "plug-pause-pill")
+        os.makedirs(path)
+        with open(os.path.join(path, "hub-plugin.json"), "w") as f:
+            json.dump({"name": "pausepill", "description": "probe", "why": "w", "web": "main.js", "hub": "^1.35"}, f)
+        with open(os.path.join(path, "main.js"), "w") as f:
+            f.write("export default function register(hub) {\n"
+                    "  hub.addSlot('session.header.start', { id: 'm', render(root) {\n"
+                    "    root.classList.add('pill'); root.id = 'alien'; root.textContent = 'beta'; } });\n}\n")
+        cfg = os.path.join(self.state, "hub.json")
+        with open(cfg, "w") as f:
+            json.dump({"extensions": {"pausepill": {"path": path, "web": "main.js"}}}, f)
+        env = mock.patch.dict(os.environ, {"HUB_CONFIG": cfg})
+        env.start()
+        self.addCleanup(env.stop)
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         words = {lang: json.load(open(os.path.join(root, "i18n", f"{lang}.json"), encoding="utf-8")) for lang in ("ru", "en")}
         paused = {w["web.clean.paused"] for w in words.values()}
-        pill = ("(() => { const p = document.querySelector('main > .head .pill'), a = getComputedStyle(p, '::after');"
+        pill = ("(() => { const p = document.querySelector('main > .head h2 + .pill'), a = getComputedStyle(p, '::after');"
                 " return [p.dataset.s, p.dataset.cleanPause || '', a.content, getComputedStyle(p).color, p.title, p.getAttribute('aria-label'),"
                 " matchMedia('(prefers-color-scheme: dark)').matches]; })()")
         row = ("(() => { const r = document.querySelector('#list [data-s=\"api\"] .srow');"
@@ -26509,8 +26526,12 @@ class CleanTheme(PageInChrome):
         shots = os.environ.get("HUB_TEST_SHOTS")   # a folder: the chat of the paused session as pictures, Classic and Clean, desktop and phone
         pic = lambda look, width: ({"shot": os.path.join(shots, f"limit-pause-{look}-{width}.png"), "width": width, "height": 560, "theme": "light"}
                                    if shots else {"sleep": 1})
-        got = self.page({"local": {"hub.opt.core:clean": '{"detail":true}'}}, self.go("#/s/api"), {"wait": "api"}, {"sleep": 600},
+        ready = lambda name, state: {"until": f"document.querySelector('main > .head h2')?.title === {json.dumps(name)}"
+                                    f" && document.querySelector('main > .head h2 + .pill')?.dataset.s === {json.dumps(state)}"
+                                    " && !!document.querySelector('main > .head #alien + h2')", "ms": 8000}
+        got = self.page({"local": {"hub.opt.core:clean": '{"detail":true}'}}, self.go("#/s/api"), ready("api", "idle"), {"sleep": 600},
                         pic("clean", 1440), {"eval": pill}, {"eval": row}, pic("clean", 390), {"sleep": 300}, pic("clean", 390), {"errors": 300})
+        self.assertTrue(got[2]["until"], got)
         # the same cut, but the session asks the owner (a dialog): it needs him now, so the pill keeps the core's words in the
         # red of "waits for you" — not "Paused", grey or white on red; nor does a plugin's pill before the name get the mark
         self.ev("session.requested", "ask", session_id="s-ask", cwd="/w")
@@ -26522,15 +26543,21 @@ class CleanTheme(PageInChrome):
         self.settle()
         ask = self.web.tail.reader.state["sessions"]["ask"]
         self.assertEqual((ask["state"], bool(ask.get("limit_cut"))), ("dialog", True))
-        alien = ("(() => { const p = document.createElement('span'); p.className = 'pill'; p.id = 'alien'; p.textContent = 'beta';"
-                 " document.querySelector('main > .head h2').before(p); })()")
+        redraw = ("(() => { const h = document.querySelector('main > .head'), a = h.querySelector('#alien');"
+                  " window.dispatchEvent(new Event('hub-theme'));"
+                  " return [h !== document.querySelector('main > .head'), a === document.querySelector('main > .head #alien'),"
+                  " !!document.querySelector('main > .head #alien + h2')]; })()")
         seen = ("(() => { const p = document.querySelector('main > .head h2 + .pill'), a = document.querySelector('#alien');"
                 " return [p.dataset.s, 'cleanPause' in p.dataset, getComputedStyle(p, '::after').content, getComputedStyle(p).backgroundColor,"
                 " getComputedStyle(p).fontSize, 'cleanPause' in a.dataset, a.title]; })()")
         for where, s_state, marked in (("#/s/ask", "dialog", False), ("#/s/api", "idle", True)):
             with self.subTest(where=where):
-                it = self.page(self.go(where), {"wait": where[4:]}, {"sleep": 600}, {"eval": alien}, {"sleep": 600}, {"eval": seen},
-                               *([pic("clean-dialog", 1440)] if shots and not marked else []))[5]["eval"]
+                probe = self.page(self.go(where), ready(where[4:], s_state), {"eval": redraw}, {"sleep": 600}, {"eval": seen},
+                                  *([pic("clean-dialog", 1440)] if shots and not marked else []))
+                self.assertTrue(probe[1]["until"], probe)
+                self.assertEqual(probe[2]["eval"], [True, True, True], probe)
+                self.assertIn("eval", probe[4], probe)
+                it = probe[4]["eval"]
                 self.assertEqual(it[:2], [s_state, marked])
                 self.assertEqual(it[5:], [False, ""])                    # the plugin's pill: no mark, no tooltip
                 if not marked:
