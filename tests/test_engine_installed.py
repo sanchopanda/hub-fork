@@ -32,6 +32,7 @@ class Base(unittest.TestCase):
         os.makedirs(self.home)
         # a machine with nothing: PATH is a folder of ours, HOME is empty, no variable names a program
         env = {"PATH": self.bin, "HOME": self.home, "HUB_STATE_DIR": os.path.join(self.dir, "state"),
+               "HUB_CONFIG": os.path.join(self.dir, "hub.json"),
                "HUB_CODEX_BIN": "", "HUB_AGY_BIN": "", "HUB_OPENCODE_BIN": "", "HUB_CLAUDE": ""}
         patch = mock.patch.dict(os.environ, env)
         patch.start()
@@ -44,6 +45,68 @@ class Base(unittest.TestCase):
         enginecatalog.forget()
 
 class Found(Base):
+    def test_first_setup_does_not_confirm_a_implicit_codex_profile_wrapper(self):
+        path = program(self.bin, "codex", "#!/bin/sh\nexport CODEX_HOME=/other\n")
+        state = os.environ["HUB_STATE_DIR"]
+        rows = enginecatalog.first_installations(state, {"setup_provider": "pending"})
+        self.assertFalse(rows["codex"]["installed"])
+        self.assertIsNone(rows["codex"]["path"])
+        with mock.patch.dict(os.environ, {"HUB_CODEX_BIN": path}):
+            rows = enginecatalog.first_installations(state, {"setup_provider": "pending"})
+            self.assertTrue(rows["codex"]["installed"])
+            self.assertEqual(rows["codex"]["path"], path)
+
+    def test_only_discovered_verified_installations_can_be_selected(self):
+        first = program(self.bin, "codex", "\x7fELF-first")
+        other = os.path.join(self.dir, "other")
+        os.makedirs(other)
+        second = program(other, "codex", "\x7fELF-second")
+        os.environ["PATH"] = os.pathsep.join([self.bin, other])
+        state = os.environ["HUB_STATE_DIR"]
+        with mock.patch.object(enginecatalog, "_version", return_value="1.2.3"):
+            rows = enginecatalog.discovery("codex", state)
+            self.assertEqual([r["path"] for r in rows], [first, second])
+            self.assertEqual(enginecatalog.resolve_candidate("codex", rows[1]["id"], state), second)
+            self.assertIsNone(enginecatalog.resolve_candidate("codex", second, state))
+            os.unlink(second)
+            self.assertIsNone(enginecatalog.resolve_candidate("codex", rows[1]["id"], state))
+
+    def test_wrapper_and_explicit_launch_are_not_new_selectable_choices(self):
+        path = program(self.bin, "codex", "#!/bin/sh\nCODEX_HOME=/x exec /usr/bin/codex")
+        state = os.environ["HUB_STATE_DIR"]
+        with mock.patch.object(enginecatalog, "_version", return_value="1.2.3"):
+            self.assertFalse(enginecatalog.discovery("codex", state)[0]["selectable"])
+            self.assertIsNone(enginecatalog.resolve_candidate("codex", enginecatalog.candidate_id(path), state))
+        native = program(self.bin, "codex", "\x7fELF-binary")
+        with mock.patch.dict(os.environ, {"HUB_CODEX_BIN": native}), mock.patch.object(enginecatalog, "_version", return_value="1.2.3"):
+            self.assertFalse(enginecatalog.discovery("codex", state)[0]["selectable"])
+            self.assertIsNone(enginecatalog.resolve_candidate("codex", enginecatalog.candidate_id(native), state))
+
+    def test_selection_is_pinned_on_start_not_when_settings_are_edited(self):
+        from core import catalog
+        first = program(self.bin, "agy", "\x7fELF-first")
+        other = os.path.join(self.dir, "other")
+        os.makedirs(other)
+        second = program(other, "agy", "\x7fELF-second")
+        state = os.environ["HUB_STATE_DIR"]
+        os.environ["PATH"] = os.pathsep.join([self.bin, other])
+        with mock.patch.object(enginecatalog, "_version", return_value="1.2.3"):
+            with catalog.edit_settings(catalog.config_path(state)) as cfg:
+                cfg["engine_binaries"] = {"agy": second}
+            self.addCleanup(self.clear_selection, state)
+            self.assertEqual(enginecatalog.binary("agy"), first)
+            enginecatalog.pin(state)
+            self.assertEqual(enginecatalog.binary("agy"), second)
+            self.clear_selection(state)
+            self.assertEqual(enginecatalog.binary("agy"), second)
+            enginecatalog.pin(state)
+            self.assertEqual(enginecatalog.binary("agy"), first)
+
+    def clear_selection(self, state):
+        from core import catalog
+        with catalog.edit_settings(catalog.config_path(state)) as cfg:
+            cfg.pop("engine_binaries", None)
+
     def test_codex_on_the_path_is_found(self):
         self.assertIsNone(enginecatalog.binary("codex"))
         exe = program(self.bin, "codex")

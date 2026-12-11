@@ -33,6 +33,7 @@ class CodexCriticPage(PageInChrome):
         real = self.web.config
         self.enterContext(mock.patch.object(self.web, "config", lambda: {**real(), "host": "codex"}))
         self.enterContext(mock.patch("core.codexcli.page_status", lambda state_dir: None))
+        self.enterContext(mock.patch.object(self.web, "engine_settings", return_value={}))
         return real
 
     def settings(self, **kw):
@@ -91,6 +92,53 @@ class CodexCriticPage(PageInChrome):
         got = self.page(self.settings(), self.TAB, {"until": "!!document.querySelector('.cx')", "ms": 10000},
                         {"sleep": 500}, {"eval": f"[document.querySelectorAll('.cx .ac-sum').length, !!{ROW}]"})
         self.assertEqual(got[4]["eval"], [1, False], got)   # the older server: the sign-in line, no critic row
+
+    def test_engine_settings_replaces_codex_and_keeps_its_controls_and_old_address(self):
+        self.hub(signed=False)
+        now = time.time()
+        self.ev("codex.host", None, on=True, whole=False, channel="core", owner=False)
+        self.ev("account.limits", None, engine="codex", status="allowed",
+                windows={"five_hour": {"used": 0.2, "resets": now + 3600}})
+        self.ev("account.limits", None, status="allowed",
+                windows={"five_hour": {"used": 0.9, "resets": now + 3600}})
+        self.settle()
+        path = "/example/bin/codex"
+        rows = {p: {"installed": p != "agy", "path": "/example/bin/" + p if p != "agy" else None,
+                    "version": "1.2.3" if p != "agy" else None, "auth": "unknown",
+                    "profile": "/example/hub/codex-home" if p == "codex" else "/example/home/.claude" if p == "claude" else None,
+                    "config": "/example/home/.gemini/config" if p == "agy" else "/example/home/.config/opencode/opencode.json" if p == "opencode" else None,
+                    "candidates": [{"id": "a", "path": path, "version": "1.2.3", "selectable": True},
+                                   {"id": "b", "path": "/example/other/codex", "version": "2.0.0", "selectable": True}]
+                    if p == "codex" else []} for p in ("claude", "codex", "agy", "opencode")}
+        self.enterContext(mock.patch.object(self.web, "engine_settings", return_value={"engines": rows}))
+        self.enterContext(mock.patch.object(self.web, "codex_auth", return_value="saved"))
+        self.enterContext(mock.patch.object(self.web, "engine_select", return_value=(200, {"ok": True})))
+        folder = os.environ.get("HUB_TEST_SHOTS")
+        shots = [{"shot": os.path.join(folder, f"engines-{w}.png"), "width": w, "height": 900}
+                 for w in (390, 1440)] if folder else []
+        got = self.page(self.settings(), self.TAB,
+                        {"until": "!!document.querySelector('select[data-engine=codex]')", "ms": 10000},
+                        {"eval": """[document.querySelector('[data-settings-tab][aria-selected=true]').dataset.settingsTab,
+                           [...document.querySelectorAll('.engine-settings-card')].map(x => x.dataset.engine),
+                           document.querySelector('.engine-settings-card[data-engine=codex]').innerText,
+                           !!document.querySelector('.cx .ac-go'),
+                           document.querySelectorAll('select[data-engine=codex] option').length]"""}, *shots)
+        self.assertTrue(got[2]["until"], got)
+        selected, cards, codex, control, options = got[3]["eval"]
+        self.assertEqual(selected, "engines")
+        self.assertEqual(cards, ["claude", "codex", "agy", "opencode"])
+        self.assertIn(path, codex)
+        self.assertIn("/example/hub/codex-home", codex)
+        self.assertTrue(control)
+        self.assertEqual(options, 3)
+        self.assertNotIn(i18n.tr("en", "web.codex.logged_out"), codex)
+        self.assertNotIn(i18n.tr("ru", "web.codex.logged_out"), codex)
+        self.assertIn("80%", codex)
+        self.assertNotIn("10%", codex)
+        self.page({"eval": """(() => { const s = document.querySelector('select[data-engine=codex]');
+                    s.value = 'b'; s.dispatchEvent(new Event('change')); return 1; })()"""},
+                  {"until": "document.querySelector('.engine-settings > .ac-note')?.textContent.length > 0", "ms": 5000})
+        self.web.engine_select.assert_called_once_with({"provider": "codex", "id": "b"})
 
 
 def load_tests(loader, standard, pattern):

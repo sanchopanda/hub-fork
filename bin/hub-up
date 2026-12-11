@@ -236,6 +236,8 @@ def main(argv):
     os.environ.pop("HUB_SESSION", None)
     from core import catalog
     catalog.pin_claude_dir(default_state_dir())   # claude_config_dir: the hub folder for the core, modules and sessions
+    from core import enginecatalog
+    enginecatalog.pin(default_state_dir())
     from core import ownclaude
     if ownclaude.mine():   # the release's own copy is there: its updates off in every process of the hub (d2263524)
         ownclaude.switches()

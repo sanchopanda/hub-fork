@@ -291,7 +291,7 @@ class Setup:
         from core import enginecatalog, engines
         def discover():
             cfg = self.cfg()
-            rows = {p: enginecatalog.installation(p, self.state_dir, cfg) for p in engines.PROVIDERS}
+            rows = enginecatalog.first_installations(self.state_dir, cfg)
             return {"installed": [p for p in engines.PROVIDERS if rows[p]["installed"] or
                                   any(r["selectable"] for r in rows[p]["candidates"])],
                     "candidates": {p: row["candidates"] for p, row in rows.items()},

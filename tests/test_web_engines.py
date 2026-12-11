@@ -29,7 +29,7 @@ class Engines(unittest.TestCase):
         self.addCleanup(current.rmtree, self.state)
         self.cfg = tempfile.mkdtemp(prefix="web-engines-cfg-")
         self.addCleanup(current.rmtree, self.cfg)
-        env = mock.patch.dict(os.environ, {"HUB_CONFIG_DIR": self.cfg})
+        env = mock.patch.dict(os.environ, {"HUB_CONFIG_DIR": self.cfg, "HUB_CONFIG": os.path.join(self.cfg, "hub.json")})
         env.start()
         self.addCleanup(env.stop)
         self.web = Web(self.state)
@@ -75,6 +75,141 @@ class Engines(unittest.TestCase):
         self.assertFalse(got["agy"]["ok"])
         self.assertEqual(got["agy"]["error"], "agy is not installed")
         self.assertTrue(got["claude"]["ok"])
+
+    def test_settings_select_only_a_verified_id_and_do_not_restart_or_sign_in(self):
+        from core import catalog
+        with mock.patch.object(enginecatalog, "resolve_candidate", return_value=None):
+            code, _ = ask(self.port, "POST", "/api/engines/select", {"provider": "codex", "id": "/arbitrary"})
+            self.assertEqual(code, 400)
+        path = os.path.join(self.state, "test-codex")
+        with mock.patch.object(enginecatalog, "resolve_candidate", return_value=path):
+            code, _ = ask(self.port, "POST", "/api/engines/select", {"provider": "codex", "id": "verified"})
+            self.assertEqual(code, 200)
+        cfg = catalog.load_config(self.state)
+        self.assertEqual(cfg["engine_binaries"], {"codex": path})
+        code, _ = ask(self.port, "POST", "/api/engines/select", {"provider": "codex", "id": None})
+        self.assertEqual(code, 200)
+        self.assertNotIn("engine_binaries", catalog.load_config(self.state))
+
+    def test_selection_does_not_accept_a_non_page_request(self):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        c.request("POST", "/api/engines/select", json.dumps({"provider": "codex", "id": "verified"}),
+                  {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/json"})
+        r = c.getresponse()
+        self.assertEqual(r.status, 403)
+        r.read()
+        c.close()
+
+    def test_first_choice_uses_the_same_discovery_and_launches_the_selected_installation(self):
+        from core import catalog, daemon, engines
+        from tests.test_engine_installed import program
+        first, second = (os.path.join(self.state, n) for n in ("first-bin", "second-bin"))
+        for folder in (first, second):
+            os.makedirs(folder)
+        path = catalog.config_path(self.state)
+        env = {"PATH": os.pathsep.join((first, second)), "HOME": self.state, "HUB_STATE_DIR": self.state}
+        with mock.patch.dict(os.environ, env), mock.patch.object(enginecatalog, "BIN_MORE", {}), \
+                mock.patch.object(enginecatalog, "_version", return_value="9.9.9"), \
+                mock.patch("hosts.codex.codex_rules.prepare_home"):
+            for p in engines.PROVIDERS:
+                for folder in (first, second):
+                    program(folder, p, "\x7fELF-test")
+            for p in engines.PROVIDERS:
+                with self.subTest(provider=p):
+                    catalog.write_settings(path, {"setup_provider": "pending", "rules": ["keep"]})
+                    enginecatalog.pin(self.state)
+                    code, setup = ask(self.port, "GET", "/api/setup?full=0")
+                    self.assertEqual(code, 200)
+                    rows = setup["provider_choice"]["candidates"][p]
+                    selected = os.path.realpath(os.path.join(second, p))
+                    ident = next(r["id"] for r in rows if r["path"] == selected)
+                    if p in ("agy", "opencode"):
+                        self.assertEqual(ask(self.port, "POST", "/api/setup/host", {"host": p, "id": ident})[0], 400)
+                    self.assertEqual(ask(self.port, "POST", "/api/setup/host", {"host": p, "id": ident, "confirmed": True})[0], 202)
+                    self.assertEqual(catalog.read_settings(path)["engine_binaries"], {p: selected})
+                    self.assertEqual(enginecatalog.current_path(p, self.state), os.path.join(first, p))
+                    enginecatalog.pin(self.state)   # exactly the service-start operation
+                    self.assertEqual(enginecatalog.current_path(p, self.state), selected)
+                    host = daemon.make_host(self.state)
+                    self.assertEqual(host.key_for(""), "stream" if p == "claude" else p)
+                    actual = {"claude": lambda: host.claude[0], "codex": lambda: host.hosts["codex"].codex[0],
+                              "agy": lambda: host.agy()[0], "opencode": lambda: host.exe()[0]}[p]()
+                    self.assertEqual(actual, selected)
+                    self.assertEqual(catalog.read_settings(path)["rules"], ["keep"])
+                    self.assertGreaterEqual(ask(self.port, "POST", "/api/setup/host", {"host": p, "id": ident})[0], 400)
+                    host.shutdown(0.1)
+
+    def test_first_choice_rejects_a_request_outside_the_owner_page(self):
+        from core import catalog
+        path = catalog.config_path(self.state)
+        catalog.write_settings(path, {"setup_provider": "pending"})
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        c.request("POST", "/api/setup/host", json.dumps({"host": "codex", "id": "verified"}),
+                  {"Host": f"127.0.0.1:{self.port}", "Content-Type": "application/json"})
+        r = c.getresponse()
+        self.assertEqual(r.status, 403)
+        r.read()
+        c.close()
+        self.assertEqual(catalog.read_settings(path)["setup_provider"], "pending")
+
+    @unittest.skipUnless(os.name == "posix", "a standalone native version-only fixture")
+    def test_verified_selected_binary_is_actually_invoked_after_pin(self):
+        import shutil
+        import subprocess
+        from core import catalog, daemon
+        git = shutil.which("git")
+        if not git or not enginecatalog._native(git):
+            self.skipTest("no native git version fixture")
+        folders = [os.path.join(self.state, n) for n in ("bin-a", "bin-b")]
+        for folder in folders:
+            os.makedirs(folder)
+            shutil.copy2(git, os.path.join(folder, "agy"))
+        env = {"PATH": os.pathsep.join(folders), "HOME": self.state, "HUB_STATE_DIR": self.state}
+        with mock.patch.dict(os.environ, env), mock.patch.object(enginecatalog, "BIN_MORE", {}):
+            path = catalog.config_path(self.state)
+            catalog.write_settings(path, {"setup_provider": "pending"})
+            rows = enginecatalog.discovery("agy", self.state)
+            selected = os.path.realpath(os.path.join(folders[1], "agy"))
+            row = next(r for r in rows if r["path"] == selected)
+            if not row["selectable"]:
+                self.skipTest("platform git is not relocatable")
+            self.assertEqual(ask(self.port, "POST", "/api/setup/host", {"host": "agy", "id": row["id"],
+                                                                       "confirmed": True})[0], 202)
+            enginecatalog.pin(self.state)
+            host = daemon.make_host(self.state)
+            try:
+                command = host.agy()
+                self.assertEqual(command, [selected])
+                got = subprocess.run(command + ["--version"], capture_output=True, text=True, timeout=5)
+                self.assertEqual(got.returncode, 0)
+                self.assertIn(row["version"], got.stdout)
+            finally:
+                host.shutdown(0.1)
+
+    def test_codex_file_without_login_fact_is_saved_not_logged_out(self):
+        from core import codexcli
+        home = codexcli.home_of(self.state)
+        os.makedirs(home, exist_ok=True)
+        with open(os.path.join(home, "auth.json"), "w") as f:
+            json.dump({"token": "synthetic-secret-never-in-page"}, f)
+        data = self.web.codex_view({"host": "codex"})["codex"]
+        self.assertIsNone(data["login"])
+        self.assertEqual(data["auth"], "saved")
+        self.assertNotIn("synthetic-secret", json.dumps(data))
+
+    def test_engine_settings_returns_independent_profile_and_cli_metadata_without_secrets(self):
+        from core import codexcli
+        sample = {"installed": False, "path": None, "real_path": None, "version": None,
+                  "selected": None, "fixed": False, "pending": False, "candidates": []}
+        with mock.patch.object(enginecatalog, "installation", side_effect=lambda *args: dict(sample)):
+            code, got = ask(self.port, "GET", "/api/engines/settings")
+        self.assertEqual(code, 200)
+        rows = got["engines"]
+        self.assertEqual(set(rows), {"claude", "codex", "agy", "opencode"})
+        self.assertEqual(rows["codex"]["profile"], codexcli.home_of(self.state))
+        self.assertIsNone(rows["codex"]["path"])
+        self.assertEqual(rows["agy"]["auth"], "unknown")
+        self.assertEqual(rows["opencode"]["auth"], "unknown")
 
 
 if __name__ == "__main__":

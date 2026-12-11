@@ -16,7 +16,7 @@ import { pluginsSection } from "./plugins.js";
 import { accountsSection } from "./accounts.js";
 import { secretsSection, refreshSecrets } from "./secrets.js";
 import { appSetupSection, setupOn } from "./setup.js";
-import { codexSection } from "./codex.js";
+import { enginesSection, refreshEngines } from "./engines-settings.js";
 import { instancesSection, refreshInstances } from "./instances.js";
 import { themesSection } from "./themes.js";
 import { hubsSection, refreshHubs } from "./hubs.js";
@@ -34,10 +34,9 @@ const builtinTabs = () => [
   { id: "about", title: t("web.settings.tab.about"), make: () => (setupOn() ? withSetup(aboutSection()) : aboutSection()) },
   { id: "general", title: t("web.settings.tab.main"), make: generalSection, keep: true, refresh: refreshGeneral },   // right after "About"
   { id: "modules", title: t("web.settings.tab.modules") + (browsersDown() ? " ·" : ""), make: modulesSection },
-  // session login is handled by a module that did not answer (snapshot accounts: null) — no tab
-  // a hub entirely on Codex (hub.json "host": "codex"): the Codex sign-in instead of Claude's accounts
-  ...(S.snap?.codex ? [{ id: "codex", title: "Codex", make: codexSection }]
-    : S.snap?.accounts === null ? [] : [{ id: "accounts", title: t("web.settings.tab.accounts"), make: accountsSection }]),
+  // Codex account actions live in Engines; Claude's independent account controls stay available when their module answers.
+  { id: "engines", title: t("web.engine_settings.tab"), make: enginesSection, keep: true, refresh: refreshEngines },
+  ...(S.snap?.accounts === null ? [] : [{ id: "accounts", title: t("web.settings.tab.accounts"), make: accountsSection }]),
   // the hub's vault (spec d2345345): here unless the owner turned it off (secrets.enabled: false in hub.json)
   ...((S.snap.settings || []).find((r) => r.key === "secrets.enabled")?.value === false ? []
     : [{ id: "secrets", title: t("web.settings.tab.secrets"), make: secretsSection, keep: true, refresh: refreshSecrets }]),
@@ -52,7 +51,7 @@ const withSetup = (about) => { about.prepend(appSetupSection()); return about; }
 
 // a plugin's hub.openSettings(tab) (1.28): the tab choice and memory live here, as with a click
 addEventListener("hub-open-settings", (e) => {
-  const id = String(e.detail);
+  const id = String(e.detail) === "codex" ? "engines" : String(e.detail);
   if (id === "x:usage" && hasView("usage")) {   // "Usage" left the tabs for a ☰ view next to "Flow": the old tab address leads there
     e.preventDefault();
     location.hash = "#/x/usage";
@@ -212,6 +211,7 @@ function current(list) {
   if (location.hash === "#/browsers") localStorage.setItem(TAB, "modules");   // old address — browsers are now under "Modules"
   if (["jev", "browsers"].includes(localStorage.getItem(TAB))) localStorage.setItem(TAB, "modules");
   if (localStorage.getItem(TAB) === "updates") localStorage.setItem(TAB, "about");
+  if (localStorage.getItem(TAB) === "codex") localStorage.setItem(TAB, "engines");
   return list.find((x) => x.id === localStorage.getItem(TAB)) || list[0];
 }
 

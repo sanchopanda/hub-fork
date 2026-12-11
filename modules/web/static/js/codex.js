@@ -11,6 +11,7 @@ import { locale, t } from "./i18n.js";
 import { pctText } from "./limitpct.js";
 
 const WIN = { five_hour: () => t("web.codex.win_five_hour"), seven_day: () => t("web.codex.win_week") };
+const AUTH = { saved: "web.engine_settings.auth_saved", lost: "web.engine_settings.auth_lost", unknown: "web.engine_settings.auth_unknown" };
 // every reading here is Codex's: the share left, as its /status says ("47% left")
 const left = (pct) => pctText(pct, true, t("web.limits.left"));
 
@@ -107,7 +108,9 @@ function criticRow(on) {
 }
 
 export function codexSection() {
-  const cx = S.snap?.codex || {}, lim = S.snap?.limits || {}, now = Date.now() / 1000;
+  const cx = S.snap?.codex || {}, board = S.snap?.provider_limits?.codex, now = Date.now() / 1000;
+  // Mixed hubs have separate engine windows. Only a pre-board server uses the old hub-wide row.
+  const lim = board ? { windows: Object.fromEntries((board.windows || []).map((w) => [w.key, w])) } : S.snap?.limits || {};
   const pool = cx.pool && cx.pool.rows && cx.pool.rows.length ? cx.pool : null;
   const wrap = el("div", "ac cx");
   const note = el("p", "ac-note");
@@ -118,26 +121,32 @@ export function codexSection() {
     wrap.append(poolRows(wrap, note, pool, now));
   } else {
     const head = el("p", "ac-sum");
-    head.textContent = cx.login ? t("web.codex.logged_in", { email: cx.login.email || "?", plan: cx.login.plan || "?" })
-      : t("web.codex.logged_out");
+    head.textContent = cx.auth === "lost" ? t(AUTH.lost)
+      : cx.login && cx.auth === "known" ? [t("web.engine_settings.auth_known"), cx.login.email, cx.login.plan].filter(Boolean).join(" · ")
+      : cx.login ? t("web.codex.logged_in", { email: cx.login.email || "?", plan: cx.login.plan || "?" })
+      : cx.auth === "out" ? t("web.codex.logged_out") : t(AUTH[cx.auth] || AUTH.unknown);
     wrap.append(head);
     if (cx.lost) wrap.append(el("p", "ac-stop", t("web.codex.lost", { why: cx.lost.why || "" })));
+    let hasLimits = false;
     for (const [name, w] of Object.entries(lim.windows || {})) {
       if (typeof w.used !== "number" || !WIN[name]) continue;
+      hasLimits = true;
       const gone = w.resets && w.resets < now;
       const pct = gone ? 0 : Math.round(w.used * 100);
       wrap.append(el("p", "cx-lim", `${WIN[name]()}: ${left(pct)}` + (w.resets && !gone ? ` · ${t("web.codex.resets", { when: when(w.resets) })}` : "")));
     }
+    if (!hasLimits) wrap.append(el("p", "cx-lim", t("web.limbar.none")));
   }
   const page = cx.page;
   if (page && page.code && !page.result) wrap.append(codeBox(page.url, page.code, page.account));
   else if (page && page.result && !page.result.ok) note.textContent = t("web.codex.failed", { why: page.result.why || "" });
   const acts = el("div", "cx-acts");
   if (!pool) {
-    const btn = el("button", "btn quiet ac-go", cx.login ? t("web.codex.logout") : t("web.codex.login"));
+    const signed = cx.login || cx.auth === "saved";
+    const btn = el("button", "btn quiet ac-go", signed ? t("web.codex.logout") : t("web.codex.login"));
     btn.addEventListener("click", async () => {
       btn.disabled = true;
-      if (cx.login) {
+      if (signed) {
         note.textContent = "…";
         const r = await post("/api/codex/logout", {});
         note.textContent = r.error ? t("web.codex.failed", { why: r.error }) : t("web.codex.done");
@@ -147,6 +156,15 @@ export function codexSection() {
       btn.disabled = false;
     });
     acts.append(btn);
+    if (cx.auth === "saved" && !cx.login) {
+      const again = el("button", "btn quiet ac-go", t("web.codex.login"));
+      again.addEventListener("click", async () => {
+        again.disabled = true;
+        await signIn(wrap, note, "/api/codex/login", {});
+        again.disabled = false;
+      });
+      acts.append(again);
+    }
   }
   if (!(cx.pool && cx.pool.cut)) {   // cut: this hub's build has no Codex pool (the open flavor) — one sign-in
     const add = el("button", "btn quiet ac-go cx-add", t("web.codex.add"));

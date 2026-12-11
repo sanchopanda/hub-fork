@@ -717,7 +717,7 @@ class Web:
                         cfg.setdefault("engine_binaries", {})[host] = chosen
                     else:
                         # A fixed launch or an unselectable wrapper may be confirmed as-is without pinning a path.
-                        rows = {p: enginecatalog.installation(p, self.state_dir, cfg) for p in engines.PROVIDERS}
+                        rows = enginecatalog.first_installations(self.state_dir, cfg)
                         row = rows[host]
                         current = row["path"] and not any(r["selectable"] for r in row["candidates"])
                         if not current and any(r["installed"] or any(c["selectable"] for c in r["candidates"])
@@ -1076,6 +1076,8 @@ class Web:
                 return 400, self.t("web.srv.pin_limit", n=modelpins.MAX) if problem == "limit" else self.t("web.srv.pin_bad")
             self.put("settings.changed", None, {"what": "model_pins"})   # every tab gets a snapshot with the new order
             return 200, {"ok": True, "pins": kept}
+        if path == "/api/engines/select":
+            return self.engine_select(body)
         if path == "/api/settings/set":  # the Settings tab: only the allowlist in modules/web/settings.py
             return self.settings_set(str(body.get("key") or ""), body.get("value"))
         if path.startswith("/api/schedule/"):
@@ -2272,6 +2274,66 @@ class Web:
                 return None
         return codexcli.start_login(self.state_dir, account=name, home=None if hub else home, hub=hub, again=again)
 
+    def engine_select(self, body):
+        from core import enginecatalog, engines
+        provider, ident = body.get("provider"), body.get("id")
+        if (set(body) != {"provider", "id"} or provider not in engines.PROVIDERS
+                or (ident is not None and not isinstance(ident, str)) or enginecatalog.fixed(provider)):
+            return 400, self.t("web.engine_settings.invalid")
+        path = enginecatalog.resolve_candidate(provider, ident, self.state_dir) if ident is not None else None
+        if ident is not None and path is None:
+            return 400, self.t("web.engine_settings.invalid")
+        with self.market().editing() as cfg:
+            chosen = enginecatalog.selections(cfg)
+            if path is None:
+                chosen.pop(provider, None)
+            else:
+                chosen[provider] = path
+            if chosen:
+                cfg[enginecatalog.SELECTION] = chosen
+            else:
+                cfg.pop(enginecatalog.SELECTION, None)
+        self.put("settings.changed", None, {"what": enginecatalog.SELECTION})
+        return 200, {"ok": True}
+
+    def engine_settings(self):
+        """Settings reads local facts, not credentials or external model calls."""
+        from concurrent.futures import ThreadPoolExecutor
+        from core import enginecatalog, engines, codexcli, opencodeaccounts
+        cfg = self.config()
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            rows = dict(zip(engines.PROVIDERS, pool.map(
+                lambda p: enginecatalog.installation(p, self.state_dir, cfg), engines.PROVIDERS)))
+        # Profiles are independent of CLI installation. An explicit wrapper may name an unknown profile.
+        env = catalog.pin_claude_dir(self.state_dir, dict(os.environ))
+        rows["claude"]["profile"] = env.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+        rows["codex"]["profile"] = codexcli.home_of(self.state_dir)
+        rows["codex"]["active_profile"] = codexcli.active_home(self.state_dir)
+        rows["agy"]["config"] = os.path.expanduser("~/.gemini/config")
+        rows["opencode"]["config"] = opencodeaccounts.config_file()
+        rows["opencode"]["credentials"] = opencodeaccounts.auth_file()
+        for row in rows.values():
+            row["auth"] = "unknown"
+        rows["codex"]["auth"] = self.codex_auth()
+        if rows["claude"]["installed"] and enginecatalog._native(rows["claude"]["real_path"]):
+            from core import claudeauth
+            from core import ownclaude
+            got = claudeauth.status(ownclaude.command(self.state_dir), env=env, timeout=5)
+            if got is not None:
+                rows["claude"]["auth"] = "known" if got["loggedIn"] else "profile_out"
+        return {"engines": rows}
+
+    def codex_auth(self):
+        from core import codexcli
+        known = self.tail.reader.state.get("codex") or {}
+        if known.get("lost"):
+            return "lost"
+        if known.get("login"):
+            return "known"
+        if os.path.isfile(os.path.join(codexcli.home_of(self.state_dir), "auth.json")):
+            return "saved"
+        return "out" if known.get("since") else "unknown"
+
     def codex_view(self, cfg):
         """Codex (experimental): a hub with the Codex host — "Settings -> Codex": the sign-in (email, plan, lost or
         not), a sign-in from the page if one is going on (the link, the code, the account), and the rows of the Codex
@@ -2285,7 +2347,7 @@ class Web:
         page = codexcli.page_status(self.state_dir) or {}
         acc = known.get("account") or {}
         rows = codexcli.pool_view(self.tail.reader.state)
-        return {"codex": {"login": known.get("login"), "lost": known.get("lost"), "since": known.get("since"),
+        return {"codex": {"login": known.get("login"), "auth": self.codex_auth(), "lost": known.get("lost"), "since": known.get("since"),
                           "critic": critic.enabled(cfg),   # the row under the sign-in: the critic's switch (the Modules card's)
                           "page": {"url": (page.get("info") or {}).get("url"), "code": (page.get("info") or {}).get("code"),
                                    "account": (page.get("info") or page.get("result") or {}).get("account"),
@@ -3333,6 +3395,8 @@ class Web:
                     from core import enginecatalog
                     return self.send(200, json.dumps(enginecatalog.read_all(web.state_dir, stale_ok=True), ensure_ascii=False),
                                      cache="no-cache")
+                if self.path == "/api/engines/settings":
+                    return self.send(200, json.dumps(web.engine_settings(), ensure_ascii=False), cache="no-cache")
                 if self.path in ("/", "/index.html"):
                     if self.headers.get("Accept-Language"):   # a person's browser; a probe of the port (hub instance) sends none
                         web.came(i18n.negotiate(self.headers["Accept-Language"]))

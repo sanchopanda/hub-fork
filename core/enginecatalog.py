@@ -10,11 +10,15 @@ age: the page shows the age, it does not hide the list. Nothing here prints a se
 (OpenCode's list is then cut to its connected providers, which reads only the names in its sign-in file: core/opencodeaccounts.py).
 """
 import json
+import hashlib
 import os
+import re
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from core import engines
 
@@ -26,6 +30,157 @@ BIN_HOME = {"agy": os.path.join("~", ".local", "bin", "agy"), "opencode": os.pat
 PINS_HOME = ("codex",)   # engines whose launcher script of the machine may send them to the owner's sign-in, and that the hub puts itself
 BIN_MORE = {"codex": ("/opt/homebrew/bin", "/usr/local/bin")}   # where Homebrew and the installers put it, outside a service's PATH
 CLAUDE = (("opus", "Opus"), ("sonnet", "Sonnet"), ("fable", "Fable"), ("haiku", "Haiku"))
+LAUNCH_ENV = {**BIN_ENV, "claude": "HUB_CLAUDE"}
+PIN_MARK = "HUB_ENGINE_BIN_PINS"
+SELECTION = "engine_binaries"
+
+
+def _pins(env=None):
+    try:
+        got = json.loads((os.environ if env is None else env).get(PIN_MARK, "{}"))
+        return got if isinstance(got, dict) else {}
+    except ValueError:
+        return {}
+
+
+def fixed(provider):
+    """An explicit launch environment belongs to the administrator, not the settings page."""
+    key = LAUNCH_ENV[provider]
+    value = os.environ.get(key)
+    return bool(value and _pins().get(key) != value)
+
+
+def current_path(provider, state_dir):
+    from core import ownclaude
+    from hosts.codex import codex_bin
+    readers = {"claude": lambda: (ownclaude.command(state_dir) or [""])[0],
+               "codex": lambda: codex_bin(state_dir)}
+    cmd = readers.get(provider, lambda: binary(provider))()
+    if not cmd:
+        return None
+    path = shutil.which(cmd)
+    return os.path.abspath(path) if path else None
+
+
+def _paths(provider, state_dir):
+    """Discover executable names in the same install locations as the host, not arbitrary browser paths.
+    The real path identifies an installation even if several directories link to it."""
+    from core import codexinstall, ownclaude
+    names = [shutil.which(provider, path=d) for d in os.environ.get("PATH", "").split(os.pathsep) if d]
+    local = {"claude": "~/.local/bin/claude", **BIN_HOME}
+    names.append(os.path.expanduser(local[provider]))
+    names.extend(os.path.join(d, provider) for d in BIN_MORE.get(provider, ()))
+    extras = {"claude": lambda: [ownclaude.mine(state_dir)],
+              "codex": lambda: [codexinstall.own_place(state_dir)]}
+    names = extras.get(provider, lambda: [])() + names
+    names.append(current_path(provider, state_dir))
+    return list(dict.fromkeys(os.path.realpath(p) for p in names
+                              if p and os.path.isfile(p) and os.access(p, os.X_OK)))[:16]
+
+
+def _native(path):
+    """Do not offer scripts/shims as new launch choices: a wrapper can silently replace the hub's profile."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(4)
+    except OSError:
+        return False
+    return head.startswith((b"\x7fELF", b"MZ")) or head in (
+        b"\xfe\xed\xfa\xce", b"\xce\xfa\xed\xfe", b"\xfe\xed\xfa\xcf", b"\xcf\xfa\xed\xfe",
+        b"\xca\xfe\xba\xbe", b"\xbe\xba\xfe\xca", b"\xca\xfe\xba\xbf", b"\xbf\xba\xfe\xca")
+
+
+def _version(path):
+    """Only the version number leaves the probe; no auth, config contents, banners or error output.
+    Use a disposable home and no provider credentials, including on Codex's version-only invocation."""
+    if not _native(path):
+        return None
+    try:
+        with tempfile.TemporaryDirectory(prefix="hub-engine-version-") as home:
+            env = {k: v for k, v in os.environ.items() if k in ("PATH", "SystemRoot", "SYSTEMROOT", "WINDIR", "PATHEXT")}
+            env.update({k: home for k in ("HOME", "USERPROFILE", "CODEX_HOME", "CLAUDE_CONFIG_DIR",
+                                         "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "TMPDIR", "TEMP", "TMP")})
+            result = subprocess.run([path, "--version"], env=env, cwd=home, stdin=subprocess.DEVNULL,
+                                    capture_output=True, text=True, errors="replace", timeout=3)
+        match = re.search(r"(?<![\w.])\d+\.\d+\.\d+(?![\w.])", result.stdout[:512])
+        return match.group(0) if result.returncode == 0 and match else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def candidate_id(path):
+    return hashlib.sha256(path.encode("utf-8", errors="surrogatepass")).hexdigest()[:32]
+
+
+def discovery(provider, state_dir):
+    """The discovered installs, including unverified ones for information; never a command from a request."""
+    if provider not in engines.PROVIDERS:
+        return []
+    paths = _paths(provider, state_dir)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        versions = list(pool.map(_version, paths))
+    return [{"id": candidate_id(path), "path": path, "version": version,
+             "selectable": bool(version and _native(path) and not fixed(provider))}
+            for path, version in zip(paths, versions)]
+
+
+def resolve_candidate(provider, ident, state_dir):
+    """Resolve only a fresh discovered native install; an expired/forged ID or a fixed launch is refused."""
+    if provider not in engines.PROVIDERS or not isinstance(ident, str) or fixed(provider):
+        return None
+    return next((path for path in _paths(provider, state_dir)
+                 if candidate_id(path) == ident and _native(path) and _version(path)), None)
+
+
+def selections(cfg):
+    got = cfg.get(SELECTION)
+    return {p: got[p] for p in engines.PROVIDERS if isinstance(got.get(p), str)} if isinstance(got, dict) else {}
+
+
+def installation(provider, state_dir, cfg):
+    """Settings/setup share discovery and effective launch resolution; the chosen ID may be pending a restart."""
+    path = current_path(provider, state_dir)
+    rows = discovery(provider, state_dir)
+    desired = selections(cfg).get(provider)
+    actual = os.path.realpath(path) if path else None
+    return {"installed": bool(path), "path": path, "real_path": actual,
+            "version": next((r["version"] for r in rows if r["path"] == actual), None),
+            "fixed": fixed(provider), "selected": candidate_id(desired) if desired else None,
+            "selected_path": desired, "pending": bool(desired != _pins().get(LAUNCH_ENV[provider])),
+            "candidates": rows}
+
+
+def first_installations(state_dir, cfg):
+    """Setup offers a current wrapper only if it preserves the hub's profile or was explicitly named by its owner."""
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        rows = dict(zip(engines.PROVIDERS, pool.map(lambda p: installation(p, state_dir, cfg), engines.PROVIDERS)))
+    for provider in PINS_HOME:
+        row = rows[provider]
+        if row["path"] and not row.get("fixed") and pins_home(row["path"]):
+            row.update(installed=False, path=None, version=None)
+    return rows
+
+
+def pin(state_dir):
+    """At the service start, pin the selected binaries for all children, not their profiles.
+    On an in-place service restart discard only our previous overrides, never the administrator's."""
+    from core import catalog
+    for key, value in _pins().items():
+        if key in LAUNCH_ENV.values() and os.environ.get(key) == value:
+            os.environ.pop(key, None)
+    os.environ.pop(PIN_MARK, None)
+    try:
+        cfg = catalog.read_settings(catalog.config_path(state_dir))
+    except (OSError, ValueError):
+        cfg = {}
+    pinned = {}
+    for provider, path in selections(cfg if isinstance(cfg, dict) else {}).items():
+        candidate = resolve_candidate(provider, candidate_id(path), state_dir)
+        if candidate and candidate == path:
+            key = LAUNCH_ENV[provider]
+            os.environ[key] = pinned[key] = candidate
+    os.environ[PIN_MARK] = json.dumps(pinned)
+    forget()
 
 
 def pins_home(path):

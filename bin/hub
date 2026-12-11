@@ -29,6 +29,9 @@ from core import catalog as _catalog  # noqa: E402
 if _catalog.OWNER_CLAUDE_DIR not in os.environ:   # from sessions and modules: the folder the hub was started with, until it restarts
     _catalog.pin_claude_dir(STATE)   # claude_config_dir: from the owner's terminal, the same Claude Code folder as the hub's
 from core import ownclaude as _ownclaude  # noqa: E402
+from core import enginecatalog as _enginecatalog  # noqa: E402
+if _enginecatalog.PIN_MARK not in os.environ:
+    _enginecatalog.pin(STATE)
 if _ownclaude.mine(STATE):   # the release's own copy: its updates off for every claude a hub command starts
     _ownclaude.switches()
 

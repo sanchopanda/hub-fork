@@ -2468,3 +2468,11 @@ the tests, and if they are green the hub restarts when sessions are free, and th
 `hub update`. Turn it off with `"update": {"enabled": false}`. Without an `origin` remote (the shared hub itself) it does
 nothing. A hub from git has one channel, `main` (nightly): `update.channel` is not read (an earlier `stable` means `main`),
 `update.branch` names another branch to follow.
+
+## Engine installation settings (fork)
+
+`GET /api/engines/settings` returns `{engines: {<provider>: {installed, path, real_path, version, profile?, active_profile?, config?, credentials?, auth, fixed, selected, selected_path, pending, candidates}}}`. A missing version or profile is not an error. Authentication status is a local fact (recorded, saved but not validated, lost, signed out, local profile reports no sign-in, or unknown), not a network check or a secret. The response never includes credentials.
+
+`POST /api/engines/select {provider, id}` is an owner-page action. Only an opaque ID of a verified currently discovered candidate is accepted; `null` returns to automatic discovery. The preference is kept in `hub.json` (`engine_binaries`) and pinned by the next normal hub start. No restart is requested; existing environment overrides are not replaced, and the profile/account selection is independent. Previous servers without the endpoint still expose their existing account actions.
+
+New main-hub installers create `setup_provider: "pending"` only for a new configuration with no previous state. While pending, `GET /api/setup` reports the first-run choice from the same installation discovery and the core does not spawn model sessions. `POST /api/setup/host` confirms the provider and a verified ID (or the current read-only launch); the native engines require manual sign-in confirmation. The one-time preference and optional binary path are saved together; the normal restart activates them. Older configurations and instances with an engine already selected do not enter this flow.
