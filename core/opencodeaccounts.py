@@ -20,6 +20,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from core import net
 
 TTL = 300         # s: a balance is asked again after five minutes
 RETRY = 60        # s: a failed one is asked again sooner
@@ -143,7 +144,6 @@ def _get(url, key):
     """GET with the key as a Bearer header, through the owner's proxy the way the hub's other outside asks go (core/net); a
     status of 400 or more is an HTTPError, as urllib's."""
     import urllib.parse
-    from core import net
     parts = urllib.parse.urlsplit(url)
     conn = net.connection(parts.scheme, parts.hostname, parts.port or 443, ASK_TIMEOUT)
     try:
