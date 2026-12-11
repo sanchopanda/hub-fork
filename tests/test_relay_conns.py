@@ -203,7 +203,7 @@ class Connections(unittest.TestCase):
     def test_a_private_network_is_a_proxy_not_one_client(self):
         self.assertIsNone(self.mod.counted("127.0.0.1"))
         for net in self.mod.UNCOUNTED:
-            self.assertIsNone(self.mod.counted(str(next(net.hosts()))), net)
+            self.assertIsNone(self.mod.counted(str(next(iter(net.hosts())))), net)
         self.assertIsNone(self.mod.counted("::ffff:127.0.0.1"))
         self.assertEqual(self.mod.counted("fd00::5"), "fd00::/64")
         self.assertEqual(self.mod.counted("203.0.113.5"), "203.0.113.5")

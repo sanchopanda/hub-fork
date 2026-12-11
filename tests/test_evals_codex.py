@@ -337,9 +337,10 @@ class StuckRun(Hub):
     def test_without_waitid_a_run_still_works_and_leaves_no_process(self):
         # macOS before Python 3.13 has no os.waitid: a run of a Claude case there crashed (AttributeError) — a plain wait,
         # the group still ends; a driver that finished — its result as before
-        saved = os.waitid
-        del os.waitid
-        self.addCleanup(setattr, os, "waitid", saved)
+        if hasattr(os, "waitid"):
+            saved = os.waitid
+            del os.waitid
+            self.addCleanup(setattr, os, "waitid", saved)
         self.test_a_run_over_its_time_is_na_and_leaves_no_process_behind()
         here = os.path.join(self.tmp, "evals")
         with open(os.path.join(here, "driver.py"), "w") as f:

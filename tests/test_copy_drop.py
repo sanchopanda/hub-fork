@@ -58,6 +58,7 @@ class Drop(unittest.TestCase):
         patch = mock.patch.object(worktree, "cwd_folders", return_value=set())
         patch.start()
         self.addCleanup(patch.stop)
+        self.low_disk(40)   # ordinary expiry tests do not depend on how full the machine's disk is
 
     def raise_(self, name):
         self.h.record("task.run_requested", name, {"task": "do it", "channel": "session", "owner": False,

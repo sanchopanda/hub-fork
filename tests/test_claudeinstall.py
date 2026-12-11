@@ -584,10 +584,10 @@ class Command(unittest.TestCase):
         srv = self.server("2.1.400", {})
         empty = os.path.join(self.tmp, "empty")
         os.makedirs(empty)
-        r = self.hub(srv, HUB_TEST_CLAUDE_RELEASE="", PATH=empty + os.pathsep + os.path.dirname(sys.executable))
+        r = self.hub(srv, HUB_TEST_CLAUDE_RELEASE="", PATH=empty)
         self.assertEqual(r.returncode, 1, r.stdout + r.stderr)   # nothing to run: the install scripts say so
         exe.script(os.path.join(empty, "claude"), 'print("2.1.300 (Claude Code)")\n')
-        r = self.hub(srv, HUB_TEST_CLAUDE_RELEASE="", PATH=empty + os.pathsep + os.path.dirname(sys.executable))
+        r = self.hub(srv, HUB_TEST_CLAUDE_RELEASE="", PATH=empty)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn(empty, r.stdout)   # the line names what the hub runs instead
         self.assertEqual(srv.requests, [])

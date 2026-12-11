@@ -616,7 +616,7 @@ class Settle(unittest.TestCase):
         tiny_png(os.path.join(self.dir, "pic.png"))
         if FFMPEG:
             import subprocess
-            subprocess.run([FFMPEG, "-v", "quiet", "-f", "lavfi", "-i", "color=c=blue:s=64x64:d=0.5", "-c:v", "libx264",
+            subprocess.run([FFMPEG, "-v", "quiet", "-f", "lavfi", "-i", "color=c=blue:s=64x64:d=0.5", *video.encoder(FFMPEG),
                             "-pix_fmt", "yuv420p", os.path.join(self.dir, "clip.mp4")], check=True)
         handler = functools.partial(Slow, directory=self.dir)
         self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
