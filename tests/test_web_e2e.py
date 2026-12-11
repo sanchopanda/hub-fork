@@ -12647,12 +12647,14 @@ class PageInChrome(test_web.WebTest):
     # (Cumulative Layout Shift), and the largest thing on the first screen is drawn within this many ms
     # (Largest Contentful Paint); the page is local, so its paint is far faster than the limit
     CLS_GOOD, LCP_GOOD_MS = 0.1, 2500
-    VITALS = ("(window.__vitals = null, new Promise((done) => { let cls = 0, lcp = 0; "
-              "new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) cls += e.value; })"
+    VITALS = ("(window.__vitals = null, new Promise((done) => { let cls = 0, lcp = 0; const shifts = []; "
+              "new PerformanceObserver((l) => { for (const e of l.getEntries()) if (!e.hadRecentInput) { cls += e.value;"
+              "shifts.push([e.value, e.sources.map(s => [s.node?.nodeName, s.node?.id, s.node?.className,"
+              "s.previousRect.toJSON(), s.currentRect.toJSON()])]); } })"
               ".observe({type: 'layout-shift', buffered: true}); "
               "new PerformanceObserver((l) => { for (const e of l.getEntries()) lcp = Math.max(lcp, e.startTime); })"
               ".observe({type: 'largest-contentful-paint', buffered: true}); "
-              "setTimeout(() => done([Math.round(cls * 1000) / 1000, Math.round(lcp)]), 300); })"
+              "setTimeout(() => done([Math.round(cls * 1000) / 1000, Math.round(lcp), shifts]), 300); })"
               ".then((v) => { window.__vitals = v; }), 1)")
 
     def test_the_page_loads_without_layout_shifts_and_paints_fast_on_a_phone_and_a_desktop(self):
@@ -12671,10 +12673,26 @@ class PageInChrome(test_web.WebTest):
                                     {"eval": self.VITALS}, {"until": "!!window.__vitals"}, {"eval": "window.__vitals"})
                     what = (theme, width, where)
                     self.assertTrue(got[4]["until"], what)
-                    cls, lcp = got[-1]["eval"]
-                    self.assertLessEqual(cls, self.CLS_GOOD, what)
+                    cls, lcp, shifts = got[-1]["eval"]
+                    self.assertLessEqual(cls, self.CLS_GOOD, (what, shifts))
                     self.assertGreater(lcp, 0, what)
                     self.assertLessEqual(lcp, self.LCP_GOOD_MS, what)
+
+    def test_empty_session_list_does_not_paint_before_the_first_snapshot(self):
+        self.vitals_stand()
+        # Hold the first snapshot after the real stream delivers it, so the initial frame is deterministic.
+        hold = ("window.EventSource = class extends EventSource { addEventListener(type, fn, ...args) {"
+                " super.addEventListener(type, type === 'snapshot' ? e => { window.__releaseSnapshot = () => fn(e); } : fn, ...args); } };")
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/sessions", "init": hold},
+                        {"until": "!!window.__releaseSnapshot"},
+                        {"eval": "(() => { const n = document.querySelector('#list'); return [getComputedStyle(n).visibility, n.clientHeight > 0]; })()"},
+                        {"eval": "window.__releaseSnapshot(), 1"},
+                        {"until": "document.querySelectorAll('#list .srow').length >= 3"},
+                        {"eval": "getComputedStyle(document.querySelector('#list')).visibility"})
+        self.assertTrue(got[1]["until"], got)
+        self.assertEqual(got[2]["eval"], ["hidden", True])   # no paint, but its place is reserved
+        self.assertTrue(got[4]["until"], got)
+        self.assertEqual(got[5]["eval"], "visible")
 
     # the parts that stand in one line or one column are aligned to the pixel: the header's controls on one centre line,
     # the list's rows with their state icons and names in one column, the feed's messages of one kind in one column
@@ -18584,6 +18602,27 @@ class PageInChrome(test_web.WebTest):
         self.assertEqual(set(json.loads(got[4]["eval"])), {"Hub", "devops", "maps"})
         self.assertEqual(json.loads(got[5]["eval"])[1], ["Now", "true"])
         self.assertEqual(got[6]["eval"], [True, True])   # full width, above the list
+
+    def test_limit_panel_keeps_search_and_active_switch_above_it(self):
+        # The limit panel may grow when engine readings arrive, but must not move the sidebar's primary controls.
+        self.busy_fleet()
+        self.ev("limits.read", None, provider="agy", windows=[
+            {"key": "gemini_seven_day", "label": "week", "used": 0.59, "resets": time.time() + 3600}],
+            error=None, channel="core", owner=False)
+        geometry = ("(() => { const rect = (q) => document.querySelector(q).getBoundingClientRect();"
+                    " const s = rect('.search-row'), a = rect('#active-bar'), l = rect('#limbar'), n = rect('#list');"
+                    " return [s.bottom <= a.top, a.bottom <= l.top, l.bottom <= n.top, l.height > 0]; })()")
+        for theme in ("core:classic", "core:clean"):
+            with self.subTest(theme=theme):
+                got = self.page({"go": "about:blank", "look": None}, {"local": {"hub.theme": json.dumps({"id": theme})}},
+                                {"shot": os.path.join(self.state, "sidebar.png"), "width": 390, "height": 844},
+                                {"go": f"http://127.0.0.1:{self.port}/#/sessions"},
+                                {"until": "!!document.querySelector('#limbar .limplate[data-provider=agy] .limp')"},
+                                {"shot": os.path.join(os.environ.get("HUB_TEST_SHOTS") or self.state, f"sidebar-{theme.split(':')[1]}.png"),
+                                 "width": 390, "height": 844},
+                                {"eval": geometry})
+                self.assertTrue(got[4]["until"], got)
+                self.assertEqual(got[-1]["eval"], [True] * 4, got)
 
     # whether a session is read, per the page snapshot (the result arrived, the owner opened it — /api/seen
     # reached the core)

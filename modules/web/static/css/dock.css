@@ -510,7 +510,7 @@ a.card-ref { text-decoration: underline dotted 1px; text-underline-offset: 3px; 
 .limplate.stale { opacity: 0.55; }
 .limn { overflow: hidden; text-overflow: ellipsis; }
 .limcount { justify-self: start; padding-inline: 0.4em; border-radius: 0.5em; background: color-mix(in srgb, var(--muted-foreground) 12%, transparent); color: var(--foreground); }
-.limp { text-align: right; color: var(--foreground); }
+.limp { text-align: end; color: var(--foreground); }
 .limin { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; font-size: 0.92em; opacity: 0.8; }   /* which window and when it resets: under the row, small */
 .limbal { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; font-size: 0.92em; opacity: 0.8; }   /* an account's balance (OpenCode): under the row, small */
 .limnote { grid-column: 3 / -1; overflow: hidden; text-overflow: ellipsis; }

@@ -72,6 +72,8 @@ aside { position: relative; display: flex; flex-direction: column; min-height: 0
 .search.view-search:has(.dictate.stop) input { padding-inline-end: 64px; }
 .search.view-search:has(.dictate.stop) input:not(:placeholder-shown) { padding-inline-end: 92px; }
 .list { flex: 1; overflow-y: auto; padding: 0 var(--space-2) var(--space-3); }
+/* Before the initial snapshot the empty scroll pane reserves its space, but has nothing to paint. */
+#list:empty { visibility: hidden; }
 .list ul { list-style: none; margin: 0; padding: 0; }
 .srow { display: grid; grid-template-columns: 18px minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: auto; gap: var(--space-2); align-items: center; width: 100%;
   padding: 7px var(--space-2); border: 0; border-radius: var(--radius); background: transparent; text-align: start; cursor: pointer; }
