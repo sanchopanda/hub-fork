@@ -712,6 +712,13 @@ class Factory(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         self.assertTrue(all("-B" in c for c in calls), calls)
 
+    def test_source_build_parallelism_can_be_limited(self):
+        with mock.patch.dict(os.environ, {"HUB_PACKAGE_JOBS": "2"}):
+            self.assertEqual(self.build.build_jobs(), 2)
+        with mock.patch.dict(os.environ, {"HUB_PACKAGE_JOBS": "0"}):
+            with self.assertRaises(self.build.Refused):
+                self.build.build_jobs()
+
     def test_a_part_with_a_program_of_another_platform_stops_the_build(self):
         v = self.versions("linux-x64")
         tgz(os.path.join(self.src, "gh.tar.gz"), {"gh_1_x/bin/gh": (ARM_MACHO, 0o755), "gh_1_x/LICENSE": (b"MIT", 0o644)})

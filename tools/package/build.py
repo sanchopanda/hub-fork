@@ -455,6 +455,15 @@ WHEEL_OPENSSL = "openssl"     # the OpenSSL license beside the wheel in the cach
 SMOKE = os.path.join(HERE, "cryptosmoke.py")
 
 
+def build_jobs():
+    """Limit native compilation without letting the builder's compiler flags into the wheel."""
+    available = os.cpu_count() or 4
+    requested = os.environ.get("HUB_PACKAGE_JOBS", str(available))
+    if not re.fullmatch(r"[1-9][0-9]{0,3}", requested):
+        raise Refused("HUB_PACKAGE_JOBS must be a positive integer")
+    return min(int(requested), available)
+
+
 def wheel_key(versions, key, plat):
     """The cache name of a built wheel: its spec and the pins of the build's Python and tools ("with")."""
     spec = versions[key]["build"][plat]
@@ -567,7 +576,8 @@ def wheel_from_source(versions, key, plat, spec, cache, work, out):
     src, ossl = os.path.join(work, "openssl-src"), os.path.join(work, "openssl")
     unpack(get(pin_part(ssl["source"]), cache), src)
     run(["/usr/bin/perl", "./Configure", f"--prefix={ossl}", "--libdir=lib", *ssl["configure"]], cwd=src, env=clean)
-    run(["make", f"-j{os.cpu_count() or 4}"], cwd=src, env=clean, timeout=3600)
+    jobs = build_jobs()
+    run(["make", f"-j{jobs}"], cwd=src, env=clean, timeout=3600)
     run(["make", "install_sw"], cwd=src, env=clean)
     lic = os.path.join(out, WHEEL_OPENSSL)
     os.makedirs(lic)
@@ -582,6 +592,7 @@ def wheel_from_source(versions, key, plat, spec, cache, work, out):
     run([python, "-m", "pip", "install", "--no-index", "--no-deps", "--disable-pip-version-check", *tools], env=clean)
     env = {**clean, "PATH": os.pathsep.join([os.path.join(rust, "bin"), os.path.join(venv, "bin"), clean["PATH"]]),
            "CARGO_HOME": os.path.join(cache, "cargo-home"), "RUSTC": os.path.join(rust, "bin", "rustc"),
+           "CARGO_BUILD_JOBS": str(jobs),
            "OPENSSL_DIR": ossl, "OPENSSL_STATIC": "1", "MATURIN_PEP517_ARGS": " ".join(spec["maturin"]),
            "PIP_DISABLE_PIP_VERSION_CHECK": "1", **spec["env"]}
     wheelhouse = os.path.join(work, "wheelhouse")
