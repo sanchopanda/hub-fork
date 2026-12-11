@@ -6,6 +6,7 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-11 — The away and queue-pause strips sit directly below All/Now, above the engine limits. The strips keep their usual gaps, and expanding or folding the limits does not move them. Reload the page after the update.
 - 2026-12-11 — The engine limit panel and limit-cut cards stay above the session list, but below search and All/Now. The search and sidebar fold button keep their position, and keyboard focus moves from plugin tiles to search. The empty session list reserves its space until the first snapshot without a layout shift. Reload the page after the update.
 - 2026-12-11 — Reasoning level labels use the page language; the values sent to the engine stay the same. Reload the page after the update.
 - 2026-12-11 — The limit percentage aligns at the end of its row in right-to-left languages as well. Reload the page after the update.

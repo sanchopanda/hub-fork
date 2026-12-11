@@ -19214,13 +19214,17 @@ class PageInChrome(test_web.WebTest):
 
     def test_sections_live_behind_the_menu_button(self):
         # owner decision: schedule, flow and summary must be folded into a burger, they take half of the useful sidebar.
-        # The sections sit behind a button in the hub row; the session list is right under the switcher
+        # The sections sit behind a button in the hub row; only the engine limit panel sits between the switcher and the list.
         self.fleet()
         rect = "(() => { const r = document.querySelector('SEL').getBoundingClientRect(); return [Math.round(r.top), Math.round(r.height)]; })()"
         got = self.page({"go": f"http://127.0.0.1:{self.port}/#/"}, {"until": "document.querySelector('#list li[data-s=\"maps\"]')"},
                         self.STEADY,
                         {"eval": "[document.getElementById('nav-extra').hidden, [...document.querySelectorAll('#nav-extra .nm')].map(n => n.textContent)]"},
-                        {"eval": rect.replace("SEL", "#list")}, {"eval": rect.replace("SEL", "#active-bar")},
+                        {"eval": rect.replace("SEL", "#list")},
+                        {"eval": "(() => { const b = document.querySelector('#active-bar').getBoundingClientRect(),"
+                                 " p = document.querySelector('#limbar'), r = p.getBoundingClientRect();"
+                                 " return [Math.round(b.top), Math.round(b.height), p.hidden || getComputedStyle(p).visibility === 'hidden'"
+                                 " ? 0 : Math.round(r.height), r.top >= b.bottom]; })()"},
                         {"eval": "document.getElementById('navmenu').getAttribute('aria-expanded')"},
                         {"eval": "(document.getElementById('navmenu').click(), 1)"},
                         {"until": "!document.getElementById('nav-extra').hidden"},
@@ -19248,7 +19252,11 @@ class PageInChrome(test_web.WebTest):
         self.assertTrue(got[3]["eval"][0])                       # closed by default
         self.assertIn("Schedule", got[3]["eval"][1])           # the items are in the menu
         top, bar = got[4]["eval"], got[5]["eval"]
-        self.assertLess(top[0] - (bar[0] + bar[1]), 24)          # the list is right under the switcher
+        self.assertGreater(bar[2], 0)                            # the real limit panel is visible
+        self.assertTrue(bar[3])                                  # it is below the switcher
+        residual = top[0] - (bar[0] + bar[1]) - bar[2]
+        self.assertGreaterEqual(residual, 0)
+        self.assertLess(residual, 24)                            # no extra space between the switcher, panel and list
         self.assertEqual(got[6]["eval"], "false")
         self.assertEqual(got[9]["eval"], "true")
         self.assertEqual(got[10]["eval"], top)                   # an open menu does not move the list: it floats over it
@@ -25996,20 +26004,54 @@ class CleanTheme(PageInChrome):
         self.assertTrue(got[-1]["until"], got)
 
     def test_a_strip_under_the_all_now_tabs_keeps_a_gap_and_the_list_stays_put_without_one(self):
-        gaps = ("(() => { const r = (id) => { const e = document.getElementById(id); return e.hidden ? null : e.getBoundingClientRect(); };"
-                " const bar = r('active-bar').bottom, away = r('away'), paused = r('queue-paused');"
+        gaps = ("(() => { const r = (id) => { const e = document.getElementById(id), b = e.getBoundingClientRect();"
+                " return e.hidden || getComputedStyle(e).visibility === 'hidden' || !b.height ? null : b; };"
+                " const bar = r('active-bar').bottom, away = r('away'), paused = r('queue-paused'), panel = r('limbar');"
+                " const end = (paused || away)?.bottom ?? bar, list = r('list').top, height = panel?.height || 0;"
                 " return [away && Math.round(away.top - bar), paused && Math.round(paused.top - (away ? away.bottom : bar)),"
-                " Math.round(r('list').top - bar)]; })()")
+                " Math.round(list - end - height), Math.round(height),"
+                " panel && Math.round(panel.top - end), panel && Math.round(list - panel.bottom)]; })()")
         got = self.page(self.go("#/s/maps"), {"wait": "More"}, {"eval": gaps})
-        self.assertEqual(got[-1]["eval"], [None, None, 0])
+        initial = got[-1]["eval"]
+        self.assertEqual(initial[:3], [None, None, 0])
+        self.assertGreater(initial[3], 0)                        # expanded panel is present
+        self.assertEqual(initial[4:], [0, 0])                    # no gap on either side of the panel
         self.ev("task.queue_paused", None, why="review", channel="cli", owner=True)
         got = self.page({"until": "!document.getElementById('queue-paused').hidden"}, {"eval": gaps})
         self.assertTrue(got[0]["until"], got)
-        self.assertEqual(got[-1]["eval"][:2], [None, 8])
+        self.assertEqual(got[-1]["eval"], [None, 8, 8, initial[3], 8, 0])
         self.ev("owner.away", None, channel="cli", owner=True)
         got = self.page({"until": "!document.getElementById('away').hidden"}, {"eval": gaps})
         self.assertTrue(got[0]["until"], got)
-        self.assertEqual(got[-1]["eval"][:2], [8, 8])   # one gap between the two strips, not two
+        self.assertEqual(got[-1]["eval"], [8, 8, 8, initial[3], 8, 0])   # one gap between strips, not two
+        # A real collapse reduces only the panel, not either of the status strip gaps.
+        got = self.page({"eval": "document.querySelector('#limbar .limhead').click(), 1"},
+                        {"until": "document.querySelector('#limbar .limhead').getAttribute('aria-expanded') === 'false'"},
+                        {"eval": gaps})
+        folded = got[-1]["eval"]
+        self.assertTrue(got[1]["until"], got)
+        self.assertEqual(folded[:3], [8, 8, 8])
+        self.assertGreater(folded[3], 0)
+        self.assertLess(folded[3], initial[3])
+        self.assertEqual(folded[4:], [8, 0])
+        # On the phone the status strips remain between the tabs and the panel.
+        shots = os.environ.get("HUB_TEST_SHOTS") or self.state
+        url = f"http://127.0.0.1:{self.port}/#/sessions"
+        got = self.page({"go": url},
+                        {"until": "!document.getElementById('away').hidden && !document.getElementById('queue-paused').hidden"},
+                        {"shot": os.path.join(shots, "sidebar-strips-folded-phone.png"), "width": 390, "height": 844},
+                        {"eval": gaps},
+                        {"eval": "document.querySelector('#limbar .limhead').click(), 1"},
+                        {"until": "document.querySelector('#limbar .limhead').getAttribute('aria-expanded') === 'true'"},
+                        {"shot": os.path.join(shots, "sidebar-strips-expanded-phone.png"), "width": 390, "height": 844},
+                        {"eval": gaps})
+        self.assertTrue(got[1]["until"] and got[5]["until"], got)
+        small, large = got[3]["eval"], got[7]["eval"]
+        for measured in (small, large):
+            self.assertEqual(measured[:3], [8, 8, 8])
+            self.assertEqual(measured[4:], [8, 0])
+        self.assertGreater(small[3], 0)
+        self.assertGreater(large[3], small[3])
 
     def test_the_choice_made_with_the_clean_plugin_moves_to_the_core(self):
         old = json.dumps({"id": "kalimullin:clean:clean-dark.json", "theme": {"name": "Clean Dark", "dark": True,
