@@ -659,7 +659,10 @@ def cli(state, claude):
             why = i18n.t("web.setup.gone")
         if it["state"] in ("failed", "fail") and why:
             detail = (detail + " " + str(why)).strip()
-        print(f"{marks.get(it['state'], it['state']):<5} {i18n.t(TITLES[it['id']])}" +
+        title = {"test_chrome": "Chrome Headless Shell", "browser_mcp": "Chrome DevTools MCP"}.get(it["id"])
+        if title is None:
+            title = i18n.t(TITLES[it["id"]])
+        print(f"{marks.get(it['state'], it['state']):<5} {title}" +
               (f"  {detail}" if detail else ""))
     print(voice_line(state))   # optional: never holds the hub
     print(i18n.t("cli.setup.ready" if st["ready"] else "cli.setup.not_ready_app"))
@@ -672,7 +675,10 @@ def voice_cli(state, args):
     progress), another model while voice is on — a switch: the model in use works until the new one passes its check;
     off removes them; no argument — the state and the rows. -> exit code."""
     from core import catalog, i18n
+    from modules.setup import consent
     from modules.voice import install
+    yes = "--yes" in args
+    args = [a for a in args if a != "--yes"]
     if not (args in ([], ["on"], ["off"]) or (len(args) == 2 and args[0] == "on")):
         print("hub setup voice [on [<model>]|off]", file=sys.stderr)
         return 2
@@ -711,6 +717,8 @@ def voice_cli(state, args):
         if (s.job("voice") or {}).get("state") == "running":   # the page's step: its model, not ours — say so
             print(i18n.t("web.voicehelp.busy"), file=sys.stderr)
             return 1
+        if not consent.terminal(state, "voice", yes=yes):
+            return 0
         print(i18n.t("cli.setup.voice_starting"), flush=True)
         install.clear_off(state)
         since = time.time()

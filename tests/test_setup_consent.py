@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -93,3 +94,16 @@ class Consent(unittest.TestCase):
             self.assertIsNone(optional.install_mcp(state, run=again))
         self.assertTrue(Path(path).is_file())
         self.assertIn(str(state / "runtime/browser-mcp" / pin["version"]), uninstall.ownership(state, config))
+
+    def test_voice_cli_needs_separate_consent_when_stdin_is_not_a_tty(self):
+        with mock.patch("modules.setup.consent.restricted", return_value=True), \
+                mock.patch("modules.setup.consent.sys.stdin.isatty", return_value=False), \
+                mock.patch("modules.voice.install.status", return_value={"on": False}), \
+                mock.patch("modules.setup.setup.voice_line", return_value="fixture"), \
+                mock.patch.object(setup.Setup, "job", return_value={"state": "done", "started": time.time()}), \
+                mock.patch("modules.setup.setup.subprocess.run") as run:
+            self.assertEqual(setup.voice_cli(str(self.state), ["on"]), 0)
+            run.assert_not_called()
+            self.assertEqual(setup.voice_cli(str(self.state), ["on", "--yes"]), 0)
+            run.assert_called_once()
+        self.assertTrue(consent.allowed(self.state, "voice"))
