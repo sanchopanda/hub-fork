@@ -69,6 +69,17 @@ code. It was drawn for Hub in Figma by Icons8, and Icons8 gives it under the rep
 `modules/web/static/favicon/`, `modules/web/static/clean/a/hub.png`, `media/brand/hub-logo.png`, the app icons of
 `modules/web/static/icons/` and the Mac launcher's `logo.icns`.
 
+## Open distribution runtimes
+
+- **OpenSSL 4.0.3** (Apache-2.0), linked into cryptography 50.0.2. The open Linux x64, Linux ARM64 and macOS ARM64
+  environments carry the license at `licenses/cryptography/sources/openssl/LICENSE.txt`. The macOS Intel wheel's build
+  supplies the same text at `licenses/cryptography/openssl/LICENSE.txt`. The source is the
+  [OpenSSL 4.0.3 release archive](https://github.com/openssl/openssl/releases/download/openssl-4.0.3/openssl-4.0.3.tar.gz).
+- **MicroCom.Runtime 0.11.0** (MIT), bundled in Git Credential Manager on macOS. Copyright 2021, as stated in the
+  [MIT license at revision 7e773759](https://github.com/kekekeks/MicroCom/blob/7e773759cfc1012a5d080d4129c4718a662884b0/LICENSE).
+  That revision declares version 0.11.0 and predates the NuGet publication by just under five minutes. This is the
+  historical basis for the attribution. Matching symbols or SourceLink have yet to verify the DLL's precise source commit.
+
 ## Bundled JavaScript libraries
 
 - **marked** 15.0.7: Copyright (c) 2011-2025, Christopher Jeffrey; Copyright (c) 2018+, MarkedJS. MIT, text below.

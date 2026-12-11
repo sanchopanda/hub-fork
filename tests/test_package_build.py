@@ -757,6 +757,41 @@ class Factory(unittest.TestCase):
         with self.assertRaises(self.build.Refused):
             self.build.source_licenses([bad], "mac-x64", self.cache, dest)
 
+    def test_the_open_build_carries_the_openssl_notice_of_each_cryptography_wheel(self):
+        versions = self.build.fetch.load()
+        crypto = versions["cryptography"]
+        pin, = crypto["license_sources"]
+        parts = ("linux-x64", "linux-arm64", "mac-arm64")
+        self.assertEqual(set(pin["platforms"]), set(parts))
+        self.assertEqual(pin["members"], {"openssl-4.0.3/LICENSE.txt": "openssl/LICENSE.txt"})
+        intel = crypto["build"]["mac-x64"]["openssl"]["source"]
+        self.assertEqual({k: pin[k] for k in intel}, intel)
+        text = b"pinned OpenSSL notice"
+        tgz(os.path.join(self.src, "openssl.tar.gz"), {"openssl-4.0.3/LICENSE.txt": (text, 0o644)})
+        crypto["license_sources"] = [{**pin, **self.pin("openssl.tar.gz")}]
+        wheel = os.path.join(self.src, "cryptography.whl")
+        with open(wheel, "wb") as f:
+            f.write(b"wheel fixture")
+        ssl = os.path.join(self.src, "openssl")
+        os.mkdir(ssl)
+        with open(os.path.join(ssl, "LICENSE.txt"), "wb") as f:
+            f.write(text)
+        for platform, flavor in [(p, "open") for p in parts] + [("linux-x64", "team"), ("mac-x64", "open")]:
+            with self.subTest(platform=platform, flavor=flavor):
+                top = os.path.join(self.root, f"{platform}-{flavor}")
+                os.mkdir(top)
+                built = {"cryptography": wheel} if platform == "mac-x64" else None
+                self.build.licenses(top, versions, platform, ["cryptography"], [], None, built=built,
+                                    flavor=flavor, cache=self.cache)
+                dest = os.path.join(top, "licenses", "cryptography")
+                source_notice = os.path.join(dest, "sources", "openssl", "LICENSE.txt")
+                wheel_notice = os.path.join(dest, "openssl", "LICENSE.txt")
+                if flavor == "open":
+                    with open(wheel_notice if built else source_notice, "rb") as f:
+                        self.assertEqual(f.read(), text)
+                self.assertEqual(os.path.isfile(source_notice), flavor == "open" and not built)
+                self.assertEqual(os.path.isfile(wheel_notice), bool(built))
+
     def test_a_part_with_a_program_of_another_platform_stops_the_build(self):
         v = self.versions("linux-x64")
         tgz(os.path.join(self.src, "gh.tar.gz"), {"gh_1_x/bin/gh": (ARM_MACHO, 0o755), "gh_1_x/LICENSE": (b"MIT", 0o644)})
