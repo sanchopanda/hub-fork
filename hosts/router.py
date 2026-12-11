@@ -54,16 +54,16 @@ class EngineRouter:
     def key_for(self, model, liaison=False):
         """The key of the host a session with this model goes to; the bus liaison always goes to the default host. A
         provider with no host here is EngineMissing."""
-        if liaison:
-            return self.default
-        provider = engines.provider_of(model)
-        if not provider:
-            return self.default
-        key = self.alias.get(provider, provider)
+        key = engines.route_key(model, self.routing(), liaison)
         if key not in self.hosts:
-            raise EngineMissing(f"the model {model!r} runs on {provider}, which this hub has no host for "
+            raise EngineMissing(f"the model {model!r} runs on {engines.provider_of(model)}, which this hub has no host for "
                                 f"(have: {', '.join(sorted(self.hosts))})")
         return key
+
+    def routing(self):
+        """The router's declarative inputs, also recorded by the core for grant decisions and replay."""
+        return {"default": self.default, "alias": dict(self.alias), "hosts": sorted(self.hosts),
+                "model": self.hub_model()}
 
     def host_of(self, name):
         return self.where.get(name)
@@ -76,13 +76,11 @@ class EngineRouter:
 
     # --- the host's calls --------------------------------------------------------------------------------------------
     def spawn(self, name, session_id, **kw):
-        if not kw.get("model") and not kw.get("liaison") and self.hub_model():
-            try:   # no model of its own: the hub's, when its engine is here — else the default host with its default model
-                self.key_for(self.hub_model())
-                kw["model"] = self.hub_model()
-            except EngineMissing:
-                pass
-        to = self.key_for(kw.get("model"), bool(kw.get("liaison")))
+        model, to = engines.route_choice(kw.get("model"), self.routing(), bool(kw.get("liaison")))
+        if model:
+            kw["model"] = model
+        if to not in self.hosts:
+            self.key_for(model, bool(kw.get("liaison")))  # the named refusal
         was, old = self.where.get(name), self._h(name)
         proc = old.procs.get(name)
         if was and was != to and proc is not None and not proc.leaving:
@@ -130,7 +128,8 @@ class EngineRouter:
         """Whether the session's next process continues its conversation here: as spawn routes (an engine with no host —
         not ours, None)."""
         try:
-            key = self.key_for(sess.get("model") or self.hub_model(), bool(sess.get("liaison")))
+            model, key = engines.route_choice(sess.get("model"), self.routing(), bool(sess.get("liaison")))
+            self.key_for(model, bool(sess.get("liaison")))
         except EngineMissing:
             return None
         resumable = getattr(self.hosts[key], "resumable", None)

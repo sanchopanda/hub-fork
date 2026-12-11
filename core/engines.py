@@ -63,9 +63,31 @@ def caps(provider):
         raise KeyError(f"unknown provider {provider!r}: one of {', '.join(PROVIDERS)}") from None
 
 
+def route_key(model, routing, liaison=False):
+    """The host key for an explicit model (the bus liaison stays on the default host)."""
+    provider = provider_of(model)
+    if liaison or not provider:
+        return routing["default"]
+    return routing["alias"].get(provider, provider)
+
+
+def route_choice(model, routing, liaison=False):
+    """The model and host key of the next launch, including the available hub default."""
+    if not model and not liaison and routing.get("model"):
+        inherited = routing["model"]
+        if route_key(inherited, routing) in routing["hosts"]:
+            model = inherited
+    return model, route_key(model, routing, liaison)
+
+
 def mcp_style(st, sess):
-    """The addressed MCP contract of the next launch. For an inherited model, use the host's reported provider
-    when available, otherwise the hub's default host; that host also checks its own launch set."""
+    """The addressed MCP contract of the next launch, from the router's recorded inputs. Older journals lack
+    these inputs; use their model and reported host, while the launch itself still checks its set."""
+    routing = st.get("engine_routing")
+    if routing:
+        _, key = route_choice(sess.get("model"), routing, bool(sess.get("liaison")))
+        provider = DEFAULT_PROVIDER if key == "stream" else key
+        return caps(provider).mcp_style
     provider = provider_of(sess.get("model"))
     if (st.get("codex") or {}).get("whole") and provider in ("", "claude"):
         provider = "codex"

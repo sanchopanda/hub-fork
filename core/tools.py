@@ -127,6 +127,15 @@ def allowed_for(info, name):
     return not info or not info.get("only") or name in info["only"]
 
 
+def brings_mcp(catalog, tool, name):
+    """The selected entry and its direct dependencies, with the same addressed filter as launch_flags."""
+    entry = catalog.get(tool) or {}
+    if not allowed_for(entry, name):
+        return False
+    selected = [entry] + [catalog.get(t) or {} for t in entry.get("with") or []]
+    return any(allowed_for(t, name) and (t.get("kind") == "mcp" or t.get("has_mcp")) for t in selected)
+
+
 def answered(data):
     """A turn result with an answer: there is text, it is not "—" (the silent result of a `hub wait` check), not a
     failure."""
@@ -423,7 +432,7 @@ def apply(st, ev, data, ctx=None):
     if kind in ("tools.requested", "tools.granted") and not allowed_for(info, name):
         raise Rejected(info.get("only_note") or T("core.tools.only", "{tool} is granted only to: {names}").format(
             tool=tool, names=", ".join(info["only"])))
-    if kind in ("tools.requested", "tools.granted", "tools.approved") and info and info.get("kind") == "mcp" \
+    if kind in ("tools.requested", "tools.granted", "tools.approved") and brings_mcp(st["catalog"], tool, name) \
             and engines.mcp_style(st, sess) == "unsupported":
         raise Rejected("addressed MCP is not supported by this session's provider")
     req = _open_request(st, sess, tool)

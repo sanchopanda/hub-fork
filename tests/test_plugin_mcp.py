@@ -45,6 +45,12 @@ class PluginMcp(unittest.TestCase):
             self.assertEqual(json.load(f)["mcpServers"],
                              {"plugin:wiki:docs": {"type": "http", "url": "https://example.test/mcp"}})
 
+    def test_catalog_marks_only_plugins_with_effective_mcp(self):
+        self.assertTrue(self.tools["wiki@set"].get("has_mcp"))
+        self.assertFalse(self.tools["plain@set"].get("has_mcp"))
+        self.cfg["mcp_deny"] = ["plugin:wiki:docs"]
+        self.assertFalse(catalog.build(self.cfg)["wiki@set"].get("has_mcp"))
+
     def test_mcp_deny_drops_a_plugin_server_only(self):
         # the owner switched off one plugin server (no token: 401 in every session); the plugin's other servers stay
         plug = os.path.join(self.dir, "set", "plugins", "wiki")

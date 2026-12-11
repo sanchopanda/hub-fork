@@ -1404,9 +1404,11 @@ class Hub:
         self.host.compact_for = compact_for
         self.tools = catalog.build(self.config)
         public = redact.public_catalog(self.tools)   # a change of the key alone — no event: the session picks it up
-        if public != self.state["catalog"]:          # at the next spawn
+        routing = self.host.routing() if callable(getattr(type(self.host), "routing", None)) else None
+        if public != self.state["catalog"] or routing != self.state.get("engine_routing"):   # at the next spawn
             # restarting sessions after a plugin update — only if the owner enabled it (plugin_update_restart)
             self.record("catalog.loaded", data={"tools": public,
+                                                **({"routing": routing} if routing or self.state.get("engine_routing") else {}),
                                                 **({"restart_updated": True} if self.config.get("plugin_update_restart") else {})})
         self.modules.reload(self.config, self.state["catalog"])   # the module graph — with the catalog (requires.plugins)
         self.settle_admit()   # admit.mode — without a restart, like the other settings

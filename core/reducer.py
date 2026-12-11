@@ -1553,6 +1553,11 @@ def _apply(st, ev, actions):
     if kind == "catalog.loaded":
         # a previous hub's event may carry the env and headers of MCP servers; they do not go into the state
         old, st["catalog"] = st["catalog"], redact.public_catalog(data.get("tools"))
+        if "routing" in data:
+            if data["routing"]:
+                st["engine_routing"] = data["routing"]
+            else:
+                st.pop("engine_routing", None)
         tools.close_held(st, ev, st["sessions"].values())
         if data.get("restart_updated"):
             _plugins_updated(st, old)

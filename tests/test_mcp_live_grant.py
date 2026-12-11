@@ -119,6 +119,30 @@ class Fold(unittest.TestCase):
             self.assertEqual(self.done("mcp_set"), [])
             self.ev("turn.result", "a", text="ok")
 
+    def test_default_provider_is_used_even_without_session_info(self):
+        self.ev("catalog.loaded", tools=self.st["catalog"], routing={
+            "default": "stream", "hosts": ["stream", "agy"],
+            "alias": {"claude": "stream"}, "model": "agy/gemini-test"})
+        self.busy()
+        self.assertIn("MCP", self.ev("tools.granted", "a", tool="maps", **HUB) or "")
+        self.assertNotIn("maps", self.st["sessions"]["a"]["tools"])
+
+    def test_unsupported_provider_refuses_plugin_mcp_and_dependencies_but_not_skills(self):
+        self.st["catalog"].update({
+            "plugin-mcp": {"kind": "plugin", "path": "/neutral", "has_mcp": True},
+            "bundle": {"kind": "plugin", "path": "/neutral", "with": ["maps"]},
+            "restricted": {"kind": "mcp", "only": ["b"]},
+            "skill-only": {"kind": "plugin", "path": "/neutral", "with": ["restricted"]},
+        })
+        self.ev("session.model_set", "a", model="agy/gemini-test", **OWNER)
+        self.ev("session.started", "a")
+        self.busy()
+        for tool in ("plugin-mcp", "bundle"):
+            self.assertIn("MCP", self.ev("tools.granted", "a", tool=tool, **HUB) or "")
+            self.assertNotIn(tool, self.st["sessions"]["a"]["tools"])
+        self.assertIsNone(self.ev("tools.granted", "a", tool="skill-only", **HUB))
+        self.assertIn("skill-only", self.st["sessions"]["a"]["tools"])
+
     def test_the_answer_is_a_fact_that_changes_nothing(self):
         self.busy()
         self.ev("tools.granted", "a", tool="maps", **HUB)

@@ -1,8 +1,12 @@
 """The engine router sends a session to the host of the provider its model names; one process per session."""
 import tests  # noqa: F401 — don't see the machine's settings
+import os
+import tempfile
 import types
 import unittest
+from unittest import mock
 
+from core import engines
 from hosts.router import EngineMissing, EngineRouter
 
 
@@ -157,6 +161,39 @@ class HubModel(unittest.TestCase):
         r, h = self.router("codex/gpt-6.2-sol")
         h["codex"].resumable = lambda name, sess: "codex-says"
         self.assertEqual(r.resumable("a", {}), "codex-says")
+
+    def test_mcp_contract_and_router_agree_on_default_and_explicit_models(self):
+        r, h = router()
+        h["claude"].hub_config = lambda: {"model": "agy/gemini-test"}
+        st = {"engine_routing": r.routing()}
+        for i, (model, liaison) in enumerate(((None, False), ("opus", False), ("codex/gpt-test", False),
+                                              ("opencode/vendor/model", False), (None, True))):
+            name = str(i)
+            r.spawn(name, name, model=model, liaison=liaison)
+            self.assertEqual(engines.mcp_style(st, {"model": model, "liaison": liaison}),
+                             engines.caps(r.host_of(name)).mcp_style)
+
+    def test_mcp_contract_follows_fallback_when_default_engine_is_missing(self):
+        r, h = self.router("agy/gemini-test")
+        r.spawn("a", "i", model=None)
+        self.assertEqual(engines.mcp_style({"engine_routing": r.routing()}, {}),
+                         engines.caps(r.host_of("a")).mcp_style)
+
+    def test_catalog_reload_records_the_default_for_journal_replay(self):
+        from core import catalog, journal, reducer
+        from core.daemon import Hub
+        from hosts.streamjson import StreamHost
+        with tempfile.TemporaryDirectory() as state:
+            h = StreamHost(state)
+            r = EngineRouter({"stream": h, "agy": StreamHost(state)}, "stream", alias={"claude": "stream"})
+            hub = Hub(state, r, registry_dir=os.path.join(state, "registry"), dark=lambda: False)
+            cfg = catalog.load_config(state)
+            for model, style in (("agy/gemini-test", "unsupported"), ("opus", "config-file")):
+                with mock.patch.object(hub, "read_config", return_value={**cfg, "model": model}):
+                    hub.load_catalog()
+                self.assertEqual(hub.state["engine_routing"], r.routing())
+                replayed = reducer.replay(journal.read(hub.journal.path))
+                self.assertEqual(engines.mcp_style(replayed, {}), style)
 
 
 class Plumbing(unittest.TestCase):

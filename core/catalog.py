@@ -401,6 +401,12 @@ def build(cfg):
                        **({"with": list(m["with"])} if m.get("with") else {})}
     tools.update(module_tools(cfg))
     _drop_clashing_as(tools)
+    # Record only the presence of effective plugin MCP, never its private configuration. The fold can then
+    # reject an unsupported grant without reading plugin files or expanding credentials during journal replay.
+    denied = [n for n in cfg.get("mcp_deny") or [] if isinstance(n, str)]
+    for tid, tool in tools.items():
+        if tool.get("kind") == "plugin" and any(n not in denied for n in plugin_servers(tool["path"], tid)):
+            tool["has_mcp"] = True
     # base ones (every session has them): the core does not ask the owner's "yes" for them, the session has them anyway (2026-10-07)
     for tid in cfg.get("base") or []:
         if tid in tools:
