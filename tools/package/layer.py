@@ -371,6 +371,7 @@ def build(repo, ref, out, python, flavor="team", version=None, channel=None, for
              "embeds": release.get("embeds") or []}   # EMBED.json goes with the open cut
         if flavor == "open":
             cut_open(tree, forbid=forbid)
+            leave_out(tree, appcode.OPEN_LAYER_CUT)
             programs = {swapped(p) for p in programs}   # a program the swap moved is one at its place too
         leave_out(tree, appcode.LEFT_OUT)
         tops = os.path.join(tree, "embed")   # the embeds (core/embed.py: a folder with embed.json)

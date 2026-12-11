@@ -99,7 +99,7 @@ def folders(name, default_state=None, default_config=None):
 
 def name_of_folder(state, default_state=None):
     """The instance name its state folder spells, or None: only a folder next to the OS default one and named like it
-    (~/.hub-personal next to ~/.hub-core -> personal); any other (a copy of a hub, a test's temporary folder, a
+    (~/.hub-demo next to ~/.hub-core -> demo); any other (a copy of a hub, a test's temporary folder, a
     hand-made path) is not taken for an instance by its name."""
     if default_state is None:
         import platforms

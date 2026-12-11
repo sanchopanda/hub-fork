@@ -205,6 +205,22 @@ class Factory(Base):
         self.assertIn("modules/voice/speech.py", files)               # the voice's core part stays
         self.assertEqual(appcode.open_guard(seed), [])
 
+    def test_development_fork_tools_do_not_ship_in_the_open_layer(self):
+        self.repo({"tools/fork_copy.py": "PRIVATE_EXTENSION = 'example-extension'\n",
+                   "tools/fork_up.sh": "#!/bin/sh\n", "tools/normal.py": "X = 1\n"}, tag=None)
+        g(self.work, "tag", "-f", "v1.2.3")
+        self.chain.off()
+        _, seed, _ = self.built("open", forbid=["example-extension"])
+        files = appcode.load(seed)["files"]
+        self.assertFalse([name for name in files if name.startswith("tools/fork_") or "/fork_copy." in name])
+        self.assertIn("tools/normal.py", files)
+        self.assertTrue(os.path.isfile(os.path.join(self.work, "tools", "fork_copy.py")))
+        self.assertEqual(appcode.open_guard(seed, ["example-extension"]), [])
+        write(os.path.join(seed, "tools", "fork_copy.py"), "X = 1\n")
+        self.assertEqual(appcode.open_guard(seed), ["tools/fork_copy.py: cut from the open flavor"])
+        _, team, _ = self.built("team")
+        self.assertIn("tools/fork_copy.py", appcode.load(team)["files"])
+
     def test_the_guard_refuses_an_open_layer_with_a_forbidden_string_or_a_cut_file(self):
         self.repo({"core/addr.py": "URL = 'https://dist.example.test/v1'\n"}, tag=None)
         g(self.work, "tag", "-f", "v1.2.3")

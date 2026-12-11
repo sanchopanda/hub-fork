@@ -60,6 +60,8 @@ OPEN_CUT = ("embed/*", "EMBED.json",   # EMBED.json: what a composed tree is mad
 # team layer whose embed lays its own launcher drops the one in place (tools/package/layer.py place)
 OPEN_SWAP = (("deploy/mac/open/Hub by Icons8.app", "deploy/mac/Hub by Icons8.app"),)
 OPEN_CUT_TESTS = ()   # the tests of an embed are in it (embed/<name>/tests): OPEN_CUT takes them
+# Development-only fork utilities are not product runtime files. Keep them available to source-tree tests.
+OPEN_LAYER_CUT = ("tools/fork_*", "tools/__pycache__/fork_*.pyc")
 # what tools/publish.sh never publishes (its `rm -rf` line): the open tree is cut from what is published, not from the
 # working tree
 UNPUBLISHED = ("docs/*", "evals/locale/ru/*")
@@ -643,7 +645,7 @@ def open_guard(root, forbid=(), tests=False, spare=None):
     target's text, as it is published. spare(rel, data) -> the bytes to read instead, or None: the credits the publish
     check spares too (tools/publish_allow.py credit_file). -> [what is wrong]."""
     bad = []
-    cut = OPEN_CUT + (OPEN_CUT_TESTS if tests else ()) + tuple(src + "/*" for src, _ in OPEN_SWAP)
+    cut = OPEN_CUT + (OPEN_CUT_TESTS if tests else OPEN_LAYER_CUT) + tuple(src + "/*" for src, _ in OPEN_SWAP)
     needles = [s.encode().lower() for s in forbid if s]   # ASCII letters fold, as bytes.lower() of the data does
 
     def hit(data):

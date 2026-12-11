@@ -7,8 +7,8 @@ REPO=$(cd "$(dirname "$0")/../.." && pwd)
 STATE="$HOME/.hub-core"
 CFG_DIR="$HOME/.config/hub-core"
 LABEL=com.hub-core
-# a second hub on the same Mac (owner decision 2026-10-03: a personal hub, not the work one): HUB_INSTANCE=personal — its own state folder,
-# its own settings and bot, its own service and ports, the hub-personal command; the work hub is left alone. The folders,
+# a second hub on the same Mac: HUB_INSTANCE=demo — its own state folder,
+# its own settings and bot, its own service and ports, the hub-demo command; the main hub is left alone. The folders,
 # the ports (handed out once, past every hub of the machine) and the names come from core/instance.py, below
 INSTANCE=${HUB_INSTANCE:-}
 # The downloaded app (installer S5): HUB_APP=<the app> — its shell (deploy/mac/appshell.py) cloned this code into
@@ -66,7 +66,7 @@ if [ -z "$APP" ] && { [ -n "$INSTANCE" ] || { [ -f "$CFG_DIR/hub.json" ] && ! gr
 fi
 mkdir -p "$STATE/hub-home" "$STATE/logs" "$STATE/bin" "$CFG_DIR"
 ln -sf "$PY" "$STATE/bin/python3"   # hub commands (#!/usr/bin/env python3) in sessions — by the same Python, first in PATH
-if [ -n "$INSTANCE" ]; then   # its own terminal command: hub-personal — the same hub, but with this hub's folder and settings
+if [ -n "$INSTANCE" ]; then   # its own terminal command: hub-demo — the same hub, but with this hub's folder and settings
   "$PY" "$REPO/deploy/commands.py" --instance "$INSTANCE" "$REPO" "$PY" "$STATE" "$CFG_DIR" || true
 else
   # hub and hub-telegram — in the terminal; from the app — with its git, node and gh first, as the hub runs them

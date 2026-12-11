@@ -12,9 +12,9 @@
 > a hub session on Antigravity; an isolated development copy (sandbox) and a tool that runs the fork as the hub of an
 > existing state folder.
 >
-> **Install this fork.** The one-line installers below install the original Hub. To run this fork, clone it and use the
-> installer of your system from the clone: `git clone https://github.com/sanchopanda/hub-fork.git && cd hub-fork && sh deploy/mac/install.sh`
-> (macOS), `sh deploy/install.sh` (Linux), `deploy/windows/install.ps1` (Windows).
+> **Install this fork.** The distribution site publishes the macOS and Linux packages of this fork separately from the
+> original Hub. Development tools for copying an existing hub are not included. The documentation below describes the
+> original project; its installer addresses do not install this fork. Use the distribution site's own install command.
 <!-- /fork-notice -->
 
 <h1 align="center"><img src="media/brand/hub-logo.png" alt="Hub logo" width="44" align="absmiddle">&nbsp;Hub</h1>
