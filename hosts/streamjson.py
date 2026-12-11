@@ -1610,7 +1610,7 @@ class StreamHost(Trees):
         if want == proc.mcp_pushed:
             return "unchanged"
         return self._mcp_ask(name, {"subtype": "mcp_set_servers", "servers": want},
-                             {"set": want, "pid": proc.popen.pid})
+                             {"set": want, "process": proc, "name": name})
 
     @staticmethod
     def launched_servers(cmd):
@@ -1704,7 +1704,7 @@ class StreamHost(Trees):
         A refusal (an older Claude Code) is a fact too: the restart after the turn brings the tool."""
         from core import mcplogin
         proc = self.procs.get(name)
-        if proc is None or proc.popen.pid != asked["pid"]:
+        if proc is None or proc is not asked["process"] or name != asked["name"]:
             return None   # a late answer of a process already restarted: the new one started with the whole set
         want, got = asked["set"], (resp.get("response") or {}) if ok else {}
         if ok:

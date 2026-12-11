@@ -8088,7 +8088,7 @@ def _pump(st, ev, actions):
     for name, sess in list(st["sessions"].items()):
         if sess.get("mcp_live") and sess["state"] == "idle" and any(m["state"] == "typing" for m in active.get(name, [])):
             pass   # granted while a line is typed (tools._grant): it joins the turn that line starts
-        elif sess.pop("mcp_live", None) and sess["state"] in ("busy", "dialog") and _engine(st, sess) == "claude":
+        elif sess.pop("mcp_live", None) and sess["state"] in ("busy", "dialog") and engines.mcp_style(st, sess) == "config-file":
             # an MCP granted mid-turn joins the running Claude Code now (owner decision 2026-11-11: in the same turn); the
             # restart after the turn (dirty) stays the fallback and the source of truth. Codex keeps the restart
             actions.append({"do": "mcp_set", "session": name, "tools": list(sess.get("tools") or []),

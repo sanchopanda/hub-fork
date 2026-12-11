@@ -8,7 +8,7 @@ releases it and brings it up again via --resume with the new set (see reducer._t
 import re
 import time
 
-from core import coretext, forms, langdata
+from core import coretext, engines, forms, langdata
 from core.coretext import T
 from core.machines import SLEEP
 
@@ -423,6 +423,9 @@ def apply(st, ev, data, ctx=None):
     if kind in ("tools.requested", "tools.granted") and not allowed_for(info, name):
         raise Rejected(info.get("only_note") or T("core.tools.only", "{tool} is granted only to: {names}").format(
             tool=tool, names=", ".join(info["only"])))
+    if kind in ("tools.requested", "tools.granted", "tools.approved") and info and info.get("kind") == "mcp" \
+            and engines.mcp_style(st, sess) == "unsupported":
+        raise Rejected("addressed MCP is not supported by this session's provider")
     req = _open_request(st, sess, tool)
     # the owner's decision on his card for a session that is not up (asleep, parked, not started yet) — record it at
     # once, do not bring up a process for it (17.10: "yes" and a refusal got "no live session", the "yes" was lost).

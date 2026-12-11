@@ -430,6 +430,7 @@ class CodexHost(StreamHost):
         cwd = existing_cwd(cwd)
         agent_file = self.agent_file(profile, name, about, ui_lang) if profile else None
         where, account = self.folder(name, account, home, hub_account)   # the Codex account pool: its CODEX_HOME
+        codex_set.check_native_mcp(where, cwd)
         env = self._env(name, agent_file, {"cwd": cwd, "kind": kind, "model": model, "account": None, "agent": profile,
                                             "resume": bool(resume)}, home=where)
         text = self.instructions(name, session_id, agent_file, executor_of=executor_of, agents=agents, cwd=cwd,
@@ -480,10 +481,10 @@ class CodexHost(StreamHost):
                   **({"config": config} if config else {})}
         params = codex_liaison.thread(codex_rules.thread(params, **session), **session)
         proc.start_params = params
-        if thread:
-            proc.call("thread/resume", {**params, "threadId": thread})
-        else:
-            proc.call("thread/start", params)
+        proc.start_thread = thread
+        # Native config is merged, not replaced by the thread's MCP map. Ask the very process that would create
+        # the thread, with the intended directory, before giving it any thread (including a resume).
+        proc.call("config/read", {"cwd": cwd, "includeLayers": False})
         return "spawned"
 
     # --- output -----------------------------------------------------------------------------------------------------
@@ -500,7 +501,7 @@ class CodexHost(StreamHost):
                     continue
                 if isinstance(msg, dict):
                     with self.lock:
-                        self.inbox.put((name, msg, self.clock()))
+                        self.inbox.put((name, {**msg, "_popen": popen}, self.clock()))
             with self.lock:   # after its last line: the process is gone, no step of it will be asked about
                 self.inbox.put((name, {"type": GONE, "popen": popen}, self.clock()))
         return read
@@ -511,6 +512,8 @@ class CodexHost(StreamHost):
         proc = self.procs.get(name)
         if proc is None:
             return []
+        if "_popen" in msg and msg["_popen"] is not proc.popen:
+            return []   # a response from a released process cannot start or change its replacement
         if msg.get("type") == RESUME_AGAIN:   # the timer of an "active writer" refusal (below): the same process only
             if proc.popen is msg.get("popen") and proc.thread is None:
                 proc.call("thread/resume", msg["params"])
@@ -625,6 +628,15 @@ class CodexHost(StreamHost):
     def _response(self, name, proc, msg):
         """The answer to our request: the thread is ready — the session is up; a turn refused — a retry another way."""
         method, params = proc.calls.pop(msg.get("id"), (None, None))
+        if method == "config/read":
+            if not codex_set.mcp_config_clear(msg):
+                proc.popen.terminate()
+                return [("host.error", name, {"do": "spawn", "error": "native MCP config is not empty or could not be verified"})]
+            if proc.start_thread:
+                proc.call("thread/resume", {**proc.start_params, "threadId": proc.start_thread})
+            else:
+                proc.call("thread/start", proc.start_params)
+            return []
         # the answer to a slice's request (limits, sign-in…) goes to the slices first, in SEAMS order
         for response in seams("response"):
             extra = response(proc, name, method, params, msg)
@@ -843,6 +855,9 @@ class CodexHost(StreamHost):
         return codex_life.recap(self, name, self.procs.get(name))
 
     # MCP — hosts/codex_mcp.py
+    def mcp_set(self, name, **_):
+        return "unsupported"   # grants are applied by the next app-server, not a Claude control request
+
     def mcp_status(self, name, **_):
         return codex_mcp.status(self, name, self.procs.get(name))
 

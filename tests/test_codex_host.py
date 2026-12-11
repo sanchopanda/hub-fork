@@ -108,6 +108,41 @@ class CodexHostTest(unittest.TestCase):
         self.assertEqual(info.get("host"), "codex")
         self.assertEqual(info.get("model"), self.MODEL_SEEN)
 
+    def test_native_mcp_config_refuses_before_the_thread_is_started(self):
+        self.codex_session("a")
+        replies = os.path.join(self.state, "replies.json")
+        calls = os.path.join(self.state, "calls.jsonl")
+        with open(replies, "w", encoding="utf-8") as f:
+            json.dump({"config/read": {"config": {"mcp_servers": {"maps": {"command": "neutral"}}}}}, f)
+        self.cx().env.update(FAKE_CODEX_REPLIES=replies, FAKE_CODEX_CALLS=calls)
+        self.cli("session.reload_requested", "a", channel="web", owner=True)
+        self.until(lambda: bool(self.events("host.error", "a", do="spawn")))
+        with open(calls, encoding="utf-8") as f:
+            methods = [json.loads(line)["method"] for line in f]
+        self.assertIn("config/read", methods)
+        self.assertNotIn("thread/start", methods)
+        self.assertNotIn("thread/resume", methods)
+
+    def test_grant_and_revoke_restart_only_the_addressed_session(self):
+        self.codex_session("a")
+        self.codex_session("b")
+        self.hub.tools["maps"] = {"kind": "mcp", "risk": [], "server": {"command": "neutral"}}
+        self.hub.record("catalog.loaded", None, {"tools": self.hub.tools})
+        def servers(name):
+            proc = self.cx().procs[name]
+            return proc.start_params["config"]["mcp_servers"]
+        neighbour = self.cx().procs["b"]
+        self.assertEqual((servers("a"), servers("b")), ({}, {}))
+        self.hub.record("tools.granted", "a", {"tool": "maps", "owner": True, "channel": "web"})
+        self.assertIn("maps", self.sess("a")["tools"])
+        self.until(lambda: self.sess("a")["state"] == "idle" and "maps" in servers("a"))
+        self.assertEqual(servers("b"), {})
+        self.assertIs(self.cx().procs["b"], neighbour)
+        self.hub.record("tools.revoked", "a", {"tool": "maps", "owner": True, "channel": "web"})
+        self.until(lambda: self.sess("a")["state"] == "idle" and not servers("a"))
+        self.assertEqual(servers("b"), {})
+        self.assertIs(self.cx().procs["b"], neighbour)
+
     def test_tool_step_is_in_the_feed(self):
         self.codex_session("a")
         with open(os.path.join(self.state, "marker-file.txt"), "w") as f:

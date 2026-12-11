@@ -960,7 +960,7 @@ def launch_flags(tools, cfg, catalog, kind, cwd, project, state_dir, name, effor
     # SendMessage/ListAgents send through Claude Code sockets bypassing the core: not in the journal, no queue and no
     # receipts (32 of them in a day)
     flags += ["--disallowedTools", *NO_TOOLS, *deny] + effort_flags(cfg, effort) + model_flags(cfg, model)
-    dirs, servers = _set_of(tools, cfg, catalog, kind)
+    dirs, servers = _set_of(tools, cfg, catalog, kind, name)
     flags += dirs
     if not cfg.get("connectors"):
         flags.append("--strict-mcp-config")  # only what the core passed
@@ -968,33 +968,38 @@ def launch_flags(tools, cfg, catalog, kind, cwd, project, state_dir, name, effor
         if project_mcp:
             # project MCP (owner decision 2026-09-29: load everything a project brings) - except what its owner switched off
             flags += ["--mcp-config", project_mcp_file(project_mcp, cwd, state_dir, name)]
+    d = os.path.join(state_dir, "sessions", name)
+    path = os.path.join(d, "mcp.json")
     if servers:
-        d = os.path.join(state_dir, "sessions", name)
         os.makedirs(d, exist_ok=True)
-        path = os.path.join(d, "mcp.json")
         write_private(path, {"mcpServers": servers})   # server env may hold keys and tokens
         flags += ["--mcp-config", path]
+    else:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(path)
     return flags
 
 
-def session_servers(tools, cfg, catalog, kind, **_):
+def session_servers(tools, cfg, catalog, kind, name=None, **_):
     """The MCP servers of a session's set, as launch_flags puts them in the session's own --mcp-config (the project's
     .mcp.json aside), with nothing written: a tool granted mid-turn is connected to the running process with them
     (hosts/streamjson.mcp_set)."""
-    return _set_of(tools, cfg, catalog, kind)[1]
+    return _set_of(tools, cfg, catalog, kind, name)[1]
 
 
-def _set_of(tools, cfg, catalog, kind):
+def _set_of(tools, cfg, catalog, kind, name=None):
     """(--plugin-dir flags, MCP servers) of a session's set: base, the hub's own, granted, and what each brings."""
+    from core.tools import allowed_for
     ids = list(cfg.get("base") or []) + (list(cfg.get("hub_tools") or []) if kind == "hub" else []) + list(tools)
     ids = [RENAMED.get(tid, tid) if tid not in catalog else tid for tid in ids]
+    ids = [tid for tid in ids if allowed_for(catalog.get(tid), name)]
     ids += [w for tid in ids for w in (catalog.get(tid) or {}).get("with") or []]  # a tool comes with its skill
     flags, servers = [], {}
     # catalog MCP after plugins: an `as` that is a plugin's server name is a clash, found only here
     plugins_own = set()   # server names a plugin brought: the twin rule below drops only those, never a catalog one
     for tid in sorted(dict.fromkeys(ids), key=lambda i: (catalog.get(i) or {}).get("kind") == "mcp"):
         t = catalog.get(tid)
-        if not t:
+        if not t or not allowed_for(t, name):
             continue
         if t["kind"] == "plugin":
             flags += ["--plugin-dir", t["path"]]

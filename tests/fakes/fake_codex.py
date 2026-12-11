@@ -234,6 +234,8 @@ class Fake:
                 self.note(note["method"], **(note.get("params") or {}))
         elif method == "initialized":
             pass
+        elif method == "config/read":
+            self.out({"id": rid, "result": {"config": {"mcp_servers": {}}}})
         elif method == "thread/start":
             self.thread = str(uuid.uuid4())
             self.history, self.total = [], [0, 0]   # a new conversation: nothing of the previous thread

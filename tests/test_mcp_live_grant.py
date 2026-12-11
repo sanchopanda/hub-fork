@@ -109,6 +109,16 @@ class Fold(unittest.TestCase):
         self.assertEqual(self.done("mcp_set"), [])
         self.assertTrue(self.st["sessions"]["a"].get("dirty"))
 
+    def test_native_engines_refuse_an_addressed_grant(self):
+        for model in ("agy/gemini-test", "opencode/vendor/model"):
+            self.ev("session.model_set", "a", model=model, **OWNER)
+            self.ev("session.started", "a")
+            self.busy()
+            self.assertIn("MCP", self.ev("tools.granted", "a", tool="maps", **HUB) or "")
+            self.assertNotIn("maps", self.st["sessions"]["a"]["tools"])
+            self.assertEqual(self.done("mcp_set"), [])
+            self.ev("turn.result", "a", text="ok")
+
     def test_the_answer_is_a_fact_that_changes_nothing(self):
         self.busy()
         self.ev("tools.granted", "a", tool="maps", **HUB)
@@ -211,6 +221,15 @@ class Process(unittest.TestCase):
         self.assertEqual(self.host.poll(), [])   # not a fact of the new process either
         self.assertEqual(fresh.mcp_pushed, {})
 
+    def test_a_late_answer_is_bound_to_the_process_not_its_pid(self):
+        self.host.mcp_set("a", tools=["docs"], live=["docs"])
+        old = self.popen.lines[-1]["request_id"]
+        fresh = self.host.procs["a"] = StreamProcess(FakePopen())
+        self.host.inbox.put(("a", {"type": "control_response", "response": {
+            "request_id": old, "subtype": "success", "response": {"added": ["docs"]}}}))
+        self.assertEqual(self.host.poll(), [])
+        self.assertEqual(fresh.mcp_pushed, {})
+
     def test_an_older_claude_refuses_and_nothing_breaks(self):
         self.host.mcp_set("a", tools=["docs"], live=["docs"])
         (fact,) = self.answer({"subtype": "error", "error": "Unsupported control request subtype: mcp_set_servers"})
@@ -245,6 +264,22 @@ class Process(unittest.TestCase):
 
 
 class Servers(unittest.TestCase):
+    def test_revoke_last_server_clears_the_session_file(self):
+        cat = catalog.build({"mcp": {"maps": {"server": {"command": "maps-mcp"}}}})
+        with tempfile.TemporaryDirectory() as d:
+            def launch(name, tools):
+                return catalog.launch_flags(tools, {}, cat, "work", None, "all", d, name)
+            flags = launch("a", ["maps"])
+            path = flags[flags.index("--mcp-config") + 1]
+            self.assertNotIn("--mcp-config", launch("b", []))
+            self.assertNotIn("--mcp-config", launch("a", []))
+            self.assertFalse(os.path.exists(path))
+
+    def test_catalog_rechecks_the_address_at_start(self):
+        cat = catalog.build({"mcp": {"maps": {"server": {"command": "maps-mcp"}, "only": ["a"]}}})
+        self.assertEqual(set(catalog.session_servers(["maps"], {}, cat, "work", name="a")), {"maps"})
+        self.assertEqual(catalog.session_servers(["maps"], {}, cat, "work", name="b"), {})
+
     def test_the_set_is_what_launch_flags_writes(self):
         cat = catalog.build({"mcp": {"maps": {"server": {"command": "maps-mcp"}},
                                      "docs": {"server": {"command": "docs-mcp"}, "as": "wiki"}}})

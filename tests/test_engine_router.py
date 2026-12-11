@@ -77,6 +77,17 @@ class Routing(unittest.TestCase):
         self.assertIn(("type", "c", "hello"), h["agy"].calls)
         self.assertNotIn(("type", "c", "hello"), h["claude"].calls)
 
+    def test_mcp_set_follows_the_session_after_provider_change(self):
+        r, h = router()
+        for key, host in h.items():
+            def bind(label):
+                return lambda name, **kw: (label, name, kw)
+            host.mcp_set = bind(key)
+        r.spawn("a", "i", model="opus")
+        self.assertEqual(r.mcp_set("a", tools=["maps"], live=["maps"])[0], "claude")
+        r.spawn("a", "i", model="codex/gpt-test")
+        self.assertEqual(r.mcp_set("a", tools=[], live=[])[0], "codex")
+
     def test_liaison_goes_to_the_default_host(self):
         r, h = router()
         r.spawn("l", "i", model="codex/gpt-6.2-sol", liaison=True)

@@ -186,6 +186,7 @@ class HostTest(unittest.TestCase):
             end = time.time() + 10
             start = []
             while time.time() < end and not start:
+                host.poll()  # config/read must be checked by the host before thread/start
                 time.sleep(0.05)
                 start = [c for c in calls(self.calls) if c["method"] == "thread/start"] if os.path.exists(self.calls) else []
             (params,) = [c["params"] for c in start]

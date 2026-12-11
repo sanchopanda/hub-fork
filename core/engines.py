@@ -34,10 +34,10 @@ CAPS = {
                           efforts=("low", "medium", "high", "xhigh", "max", "ultra"), shared_server=False,
                           prewarm="resume"),
     "agy": Capabilities(limits_source="usage-command", resume="conversation", model_change="restart-resume",
-                        steer=False, deny_style="pre-tool-hook", mcp_style="agy-config", hooks="pre-tool",
+                        steer=False, deny_style="pre-tool-hook", mcp_style="unsupported", hooks="pre-tool",
                         efforts=("low", "medium", "high"), shared_server=False, prewarm="resume"),
     "opencode": Capabilities(limits_source="token-spend", resume="session-id", model_change="per-message", steer=False,
-                             deny_style="permissions", mcp_style="server-config", hooks="none", efforts=(),
+                             deny_style="permissions", mcp_style="unsupported", hooks="none", efforts=(),
                              shared_server=True, prewarm="server"),
 }
 
@@ -61,6 +61,18 @@ def caps(provider):
         return CAPS[provider]
     except KeyError:
         raise KeyError(f"unknown provider {provider!r}: one of {', '.join(PROVIDERS)}") from None
+
+
+def mcp_style(st, sess):
+    """The addressed MCP contract of the next launch. For an inherited model, use the host's reported provider
+    when available, otherwise the hub's default host; that host also checks its own launch set."""
+    provider = provider_of(sess.get("model"))
+    if (st.get("codex") or {}).get("whole") and provider in ("", "claude"):
+        provider = "codex"
+    if not provider:
+        host = (sess.get("info") or {}).get("host")
+        provider = host if host in CAPS else DEFAULT_PROVIDER
+    return caps(provider).mcp_style
 
 
 def split_agy(model_id):

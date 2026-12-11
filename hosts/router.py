@@ -145,6 +145,6 @@ class EngineRouter:
             h.kill_server()
 
 
-for _do in ("type", "respond", "recap", "compact", "interrupt", "release", "kill", "end_tree", "mcp_status",
+for _do in ("type", "respond", "recap", "compact", "interrupt", "release", "kill", "end_tree", "mcp_status", "mcp_set",
             "mcp_reconnect", "mcp_login", "mcp_callback", "mcp_login_poll"):
     setattr(EngineRouter, _do, (lambda do: lambda self, name, *a, **kw: getattr(self._h(name), do)(name, *a, **kw))(_do))

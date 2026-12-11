@@ -37,6 +37,7 @@ import os
 import re
 import shutil
 import sys
+import tomllib
 
 # settings of the hub's Codex sessions: CLAUDE.md of the folder (and of the hub's hub-home) are instructions, like AGENTS.md;
 # without the ChatGPT account's connectors (apps), plugins (the account's remote ones brought their skills into a
@@ -142,12 +143,14 @@ def collect(flags, skill_roots, mcp, env=None, cwd=None, trust_at=None):
         elif f == "--mcp-config":
             try:
                 with open(flags[i + 1], encoding="utf-8") as fh:
-                    servers = (json.load(fh) or {}).get("mcpServers") or {}
+                    servers = json.load(fh).get("mcpServers")
+                if not isinstance(servers, dict):
+                    raise ValueError("expected MCP server map")
             except (OSError, ValueError, AttributeError):
-                continue
+                raise RuntimeError("addressed MCP configuration could not be read") from None
             for sname, s in servers.items():
-                if not isinstance(s, dict):
-                    continue
+                if not isinstance(s, dict) or s.get("type") not in (None, "", "stdio", "http"):
+                    raise RuntimeError("unsupported MCP server configuration")
                 if s.get("command"):
                     own = s.get("env") if isinstance(s.get("env"), dict) else {}
                     mcp[sname] = {"command": x(s["command"]), "args": x(list(s.get("args") or [])),
@@ -155,6 +158,8 @@ def collect(flags, skill_roots, mcp, env=None, cwd=None, trust_at=None):
                                   **({"env_vars": sorted(n for n in env if n not in own)} if env else {})}
                 elif s.get("url"):
                     mcp[sname] = {"url": x(s["url"]), **({"http_headers": x(s["headers"])} if s.get("headers") else {})}
+                else:
+                    raise RuntimeError("unsupported MCP server configuration")
     home = env.get("HOME") or env.get("USERPROFILE")
     repo = repo_skill_roots(cwd, home) if cwd and "project" in sources else []
     skill_roots[:] = list(dict.fromkeys(skill_roots + repo))   # the catalog gives hub-base too
@@ -207,7 +212,44 @@ def thread_config(mcp, env=None, hooks=None, skills=()):
     homes = [h for h in ((env or {}).get("HOME"), (env or {}).get("USERPROFILE")) if h]
     off = list({os.path.normcase(os.path.abspath(e["path"])): e for h in homes for e in user_skills_off(h)}.values())
     off += [{"name": n, "enabled": False} for n in BUNDLED_OFF] + list(skills)
-    return {**({"mcp_servers": mcp} if mcp else {}), "skills": {"config": off}, **({"hooks": hooks} if hooks else {})}
+    return {"mcp_servers": mcp, "skills": {"config": off}, **({"hooks": hooks} if hooks else {})}
+
+
+def mcp_config_clear(reply):
+    """Before starting a thread, the effective native config must contain no MCP servers. An empty override
+    merges with lower layers; even a same-name entry may change the catalog server's settings. The native
+    plugins and account apps are pinned off separately (PINNED). Do not log the config or its errors."""
+    result = reply.get("result")
+    config = result.get("config") if isinstance(result, dict) else None
+    return isinstance(config, dict) and config.get("mcp_servers") == {}
+
+
+def check_native_mcp(home, cwd):
+    """Refuse known native MCP config before app-server is launched. The runtime config/read check then covers
+    the actual merged layers. This is a tool assignment boundary, not OS process isolation."""
+    paths = [os.path.join(home, "config.toml"), os.path.join(os.sep, "etc", "codex", "config.toml")]
+    if os.environ.get("PROGRAMDATA"):
+        paths.append(os.path.join(os.environ["PROGRAMDATA"], "codex", "config.toml"))
+    d = os.path.realpath(cwd)
+    root = _repo_root(d) or d
+    while True:
+        paths.append(os.path.join(d, ".codex", "config.toml"))
+        if d == root or os.path.dirname(d) == d:
+            break
+        d = os.path.dirname(d)
+    for path in paths:
+        try:
+            with open(path, "rb") as f:
+                config = tomllib.load(f)
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError):
+            raise RuntimeError("native MCP config could not be verified") from None
+        # Profile overrides can also supply native MCP.
+        profiles = config.get("profiles", {})
+        if config.get("mcp_servers") or (isinstance(profiles, dict) and any(
+                p.get("mcp_servers") for p in profiles.values() if isinstance(p, dict))):
+            raise RuntimeError("native MCP config is not empty")
 
 
 # --- the repo's skills -------------------------------------------------------------------------------------------------

@@ -62,6 +62,38 @@ class Base(unittest.TestCase):
 
 
 class PluginMcp(Base):
+    def test_empty_mcp_set_is_explicit_at_thread_resume(self):
+        self.assertEqual(codex_set.thread_config({}, self.env())["mcp_servers"], {})
+
+    def test_native_mcp_preflight_requires_an_empty_config(self):
+        self.assertTrue(codex_set.mcp_config_clear({"result": {"config": {"mcp_servers": {}}}}))
+        self.assertFalse(codex_set.mcp_config_clear({"result": {"config": {"mcp_servers": {"maps": {}}}}}))
+        self.assertFalse(codex_set.mcp_config_clear({"error": {"message": "unavailable"}}))
+        self.assertFalse(codex_set.mcp_config_clear({"result": {}}))
+
+    def test_native_mcp_config_is_checked_before_process_start(self):
+        profile = os.path.join(self.tmp, "cx")
+        repo = self.repo()
+        sub = os.path.join(repo, "sub")
+        os.makedirs(sub)
+        write(os.path.join(profile, "config.toml"), "[features]\nplugins=false\n")
+        codex_set.check_native_mcp(profile, sub)
+        write(os.path.join(repo, ".codex", "config.toml"), "[mcp_servers.maps]\ncommand='neutral'\n")
+        with self.assertRaisesRegex(RuntimeError, "native MCP"):
+            codex_set.check_native_mcp(profile, sub)
+
+    def test_unsupported_connector_is_refused_without_its_address(self):
+        path = os.path.join(self.tmp, "mcp.json")
+        write(path, {"mcpServers": {"maps": {"type": "claudeai-proxy", "url": "https://maps.example.test/mcp"}}})
+        with self.assertRaisesRegex(RuntimeError, "unsupported MCP") as ctx:
+            self.collect(["--mcp-config", path])
+        self.assertNotIn("https://", str(ctx.exception))
+
+    def test_unreadable_addressed_set_is_not_silently_empty(self):
+        path = os.path.join(self.tmp, "missing.json")
+        with self.assertRaisesRegex(RuntimeError, "MCP"):
+            self.collect(["--mcp-config", path])
+
     def test_a_plugins_mcp_servers_reach_the_thread(self):
         # the catalog writes a plugin's .mcp.json into the session's mcp.json (core/catalog.plugin_servers), and that
         # is what the thread's mcp_servers are made of: the row "MCP of a plugin" holds through the catalog
