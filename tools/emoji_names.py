@@ -19,6 +19,7 @@ import os
 import re
 import subprocess
 import sys
+import unicodedata
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -115,6 +116,8 @@ def main(argv):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--cache", help="a folder for the downloaded sources")
     args = ap.parse_args(argv)
+    if unicodedata.unidata_version != "15.0.0":
+        raise SystemExit("Generate the catalog with Python 3.12 (Unicode 15.0), the oldest supported core runtime.")
     order = emoji_list(args.cache)
     os.makedirs(OUT, exist_ok=True)
     for lang, locale in LANGS.items():
