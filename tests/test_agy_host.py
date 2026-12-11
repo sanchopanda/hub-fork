@@ -2,6 +2,7 @@
 import tests  # noqa: F401 — don't see the machine's settings
 import json
 import os
+import signal
 import sys
 import tempfile
 import time
@@ -298,16 +299,27 @@ class Agy(unittest.TestCase):
             os.kill(pid, 0)
 
     def test_interrupt_ends_the_turn_as_interrupted(self):
-        with mock.patch.dict(os.environ, {"FAKE_AGY_MODE": "slow", "FAKE_AGY_SLOW": "10"}):
+        with mock.patch.dict(os.environ, {"FAKE_AGY_MODE": "interrupt"}):
             h = self.host()
-            self.spawn(h)
+            # A background shell can leave SIGINT ignored across exec. The stand-in must still model
+            # an engine that responds to an interrupt.
+            previous = signal.signal(signal.SIGINT, signal.SIG_IGN) if os.name != "nt" else None
+            try:
+                self.spawn(h)
+            finally:
+                if previous is not None:
+                    signal.signal(signal.SIGINT, previous)
             h.type("a", "[hub:m1] long", message="m1")
-            end = time.time() + 10
-            while not any('read' in x for x in self.logged()) and time.time() < end:   # the turn is running
+            end = time.monotonic() + 10
+            while not any("read" in x for x in self.logged()) and time.monotonic() < end:
                 time.sleep(0.05)
+            self.assertTrue(any("read" in x for x in self.logged()), "the fake received the turn before the interrupt")
             self.assertEqual(h.interrupt("a"), "interrupted")
             got = self.facts(h, lambda f: any(x[0] == "turn.result" for x in f))
-        self.assertEqual(next(x for x in got if x[0] == "turn.result")[2]["text"], "Antigravity: interrupted")
+        self.assertFalse(h.alive("a"))
+        results = [x[2] for x in got + h.poll() if x[0] == "turn.result"]
+        self.assertEqual(len(results), 1)
+        self.assertEqual((results[0]["text"], results[0]["is_error"]), ("Antigravity: interrupted", True))
 
     def test_make_host_registers_agy_only_when_installed(self):
         from core import daemon

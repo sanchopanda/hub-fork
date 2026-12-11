@@ -1,11 +1,14 @@
 """A stand-in for `agy -p= --input-format stream-json --output-format stream-json` (tests/test_agy_host.py).
 
 Replays the turn recorded in tests/fixtures/agy_stream.jsonl for every user line. FAKE_AGY_LOG gets the argv and every
-line read; FAKE_AGY_MODE: ok (default), tool (a tool step before the answer), noauth, quota, crash (exit in a turn).
+line read; FAKE_AGY_MODE: ok (default), tool (a tool step before the answer), noauth, quota, crash (exit in a turn),
+interrupt (wait for an actual process interrupt).
 """
 import json
 import os
+import signal
 import sys
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -24,6 +27,9 @@ def out(obj):
     sys.stdout.flush()
 
 
+if MODE == "interrupt":
+    # Unlike a Python child of a background shell that inherited SIG_IGN, the simulated engine handles Ctrl+C.
+    signal.signal(signal.SIGINT, signal.default_int_handler)
 log({"argv": sys.argv[1:], "pid": os.getpid()})
 events = [json.loads(line) for line in open(os.path.join(HERE, "fixtures", "agy_stream.jsonl"), encoding="utf-8")]
 conv = sys.argv[sys.argv.index("--conversation") + 1] if "--conversation" in sys.argv else events[0]["conversation_id"]
@@ -38,6 +44,8 @@ for line in sys.stdin:
     msg = json.loads(line)
     log({"read": msg})
     turn += 1
+    if MODE == "interrupt":
+        threading.Event().wait()  # no result can race with the interrupt; Windows terminates the process instead
     if MODE == "crash":
         sys.stderr.write("fatal: something broke\n")
         sys.exit(3)
