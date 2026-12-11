@@ -703,6 +703,15 @@ class Factory(unittest.TestCase):
         self.assertEqual(len(probe), 1, seen)
         self.assertIn("-I", probe[0])
 
+    def test_native_smoke_does_not_write_bytecode_into_the_packaged_runtime(self):
+        # A native smoke imports stdlib and wheels in the environment that will be
+        # archived. A newly written cache records its absolute build-host path.
+        with mock.patch.object(self.build, "run") as run:
+            self.build.smoke(self.out, {"python": "runtime/python/bin/python3"}, bus=True)
+        calls = [c.args[0] for c in run.call_args_list]
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(all("-B" in c for c in calls), calls)
+
     def test_a_part_with_a_program_of_another_platform_stops_the_build(self):
         v = self.versions("linux-x64")
         tgz(os.path.join(self.src, "gh.tar.gz"), {"gh_1_x/bin/gh": (ARM_MACHO, 0o755), "gh_1_x/LICENSE": (b"MIT", 0o644)})

@@ -509,7 +509,7 @@ def crypto_smoke(python, versions, key, plat):
     """The deep smoke run (cryptosmoke.py) of a cryptography this release built, in the given Python: known answers,
     forgeries refused, the bus's self-check — on the platform's processor."""
     spec = versions[key]["build"][plat]
-    return run([python, "-I", SMOKE, REPO, wheel_version(versions, key, plat), spec["openssl"]["version"],
+    return run([python, "-I", "-B", SMOKE, REPO, wheel_version(versions, key, plat), spec["openssl"]["version"],
                 PLATFORMS[plat][1]], timeout=300)
 
 
@@ -789,13 +789,13 @@ BUS_PROBE = ("from cryptography.hazmat.primitives import hpke; "
 
 def smoke(top, paths, bus=False):
     """This machine's platform: every program of the environment starts; bus — the library of the hub bus imports."""
-    for key, args in (("python", ["-c", "import ssl, sqlite3, zoneinfo, venv"]), ("node", ["--version"]),
+    for key, args in (("python", ["-B", "-c", "import ssl, sqlite3, zoneinfo, venv"]), ("node", ["--version"]),
                       ("git", ["--version"]), ("gh", ["--version"]), ("ffmpeg", ["-hide_banner", "-version"]),
                       ("ffprobe", ["-hide_banner", "-version"])):
         if key in paths:
             run([os.path.join(top, paths[key]), *args], timeout=120)
     if bus:
-        run([os.path.join(top, paths["python"]), "-I", "-c", BUS_PROBE], timeout=120)
+        run([os.path.join(top, paths["python"]), "-I", "-B", "-c", BUS_PROBE], timeout=120)
 
 
 def build(plat, out, repo=None, tag=None, origin=None, issues=None, download=None, cache=None, versions=None,
@@ -889,7 +889,7 @@ def build(plat, out, repo=None, tag=None, origin=None, issues=None, download=Non
         if not runtime_only:
             if python is None:
                 python = os.path.join(top, paths["python"])
-            got = run([python, "-c", "import sys; print('%d.%d' % sys.version_info[:2])"])
+            got = run([python, "-B", "-c", "import sys; print('%d.%d' % sys.version_info[:2])"])
             if got != python_minor(versions):
                 raise Refused(f"the bytecode is compiled by Python {got}, and the package has {python_minor(versions)} — it needs the same")
             try:

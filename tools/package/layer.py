@@ -343,7 +343,7 @@ def build(repo, ref, out, python, flavor="team", version=None, channel=None, for
     if issues and not ISSUES.match(issues):
         raise Refused(f"--issues {issues!r}: ACCOUNT/REPO")
     name = f"{version}-{flavor}"
-    minor = subprocess.run([python, "-I", "-c", "import sys; print('%d.%d' % sys.version_info[:2])"],
+    minor = subprocess.run([python, "-I", "-B", "-c", "import sys; print('%d.%d' % sys.version_info[:2])"],
                            capture_output=True, text=True, timeout=60).stdout.strip()
     if not minor:
         raise Refused(f"{python}: does not run")
@@ -389,7 +389,9 @@ def build(repo, ref, out, python, flavor="team", version=None, channel=None, for
             programs = place(tree, programs)
         with open(os.path.join(tree, appcode.GIT_STOP[0]), "wb") as f:
             f.write(appcode.GIT_STOP[1])
-        r = subprocess.run([python, "-I", "-m", "compileall", "-q", "-j", "0", "--invalidation-mode", "checked-hash", "."],
+        # Compile the layer explicitly without creating incidental caches in the
+        # compiler's stdlib (the compiler can be the runtime we are packaging).
+        r = subprocess.run([python, "-I", "-B", "-m", "compileall", "-q", "-j", "0", "--invalidation-mode", "checked-hash", "."],
                            cwd=tree, capture_output=True, text=True, timeout=1800, stdin=subprocess.DEVNULL)
         if r.returncode:
             raise Refused(f"the bytecode: {(r.stdout + r.stderr).strip()[-600:]}")
