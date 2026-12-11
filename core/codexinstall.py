@@ -264,6 +264,9 @@ class Installer:
         wanted = self.extras(dest, missing_only=extras_only)
         if not extras_only:
             wanted.append((self.pin["assets"][self.triple], dest))
+        from modules.setup import consent, ownership
+        track = os.path.abspath(dest) == os.path.abspath(own_place(self.state_dir)) and consent.restricted()
+        before = {path: ownership.stamp(path) for _, path in wanted} if track else {}
         downloads = os.path.join(self.state_dir, "downloads")
         os.makedirs(downloads, exist_ok=True)
         archives = []
@@ -294,6 +297,8 @@ class Installer:
             raise Failed("install", i18n.t("cli.codex_setup.not_found", path=dest))
         if not newer_or_same(got, MIN_CODEX):
             raise Failed("old", i18n.t("cli.codex_setup.old", have=got, need=MIN_CODEX))
+        for path, old in before.items():
+            ownership.record(self.state_dir, path, old)
         self.log(f"installed {got} at {dest}")
         return got, dest
 
@@ -356,8 +361,9 @@ def put_over(part, dest, replace=None, rename=os.replace):
 def main(argv, state_dir):
     """hub setup codex [--force]: the exit code. A codex already there at least MIN_CODEX is left alone."""
     from hosts.codex import codex_bin
+    from modules.setup import consent
     force = "--force" in argv
-    if [a for a in argv if a != "--force"]:
+    if [a for a in argv if a not in ("--force", "--yes")]:
         print(i18n.t("cli.codex_setup.usage"), file=sys.stderr)
         return 2
     from core import instance
@@ -366,14 +372,17 @@ def main(argv, state_dir):
     # another hub of the machine (an instance) puts its own copy, not one into the PATH of the main hub (2.12): the host
     # looks there before PATH, so it is put over a foreign or a missing one too; its own copy, or a link there to the
     # machine's one, is put over in its place
-    own = bool(instance.load(state_dir)) and not (found and mine(found))
+    public = consent.restricted()
+    own = public or bool(instance.load(state_dir)) and not (found and mine(found))
     inst = Installer(state_dir, say=print, dest=own_place(state_dir) if own else None)
     have = inst.version_of(found) if found else None
     if have and newer_or_same(have, MIN_CODEX) and not force:
         if complete(found, state=state_dir):
             print(i18n.t("cli.codex_setup.have", version=have, path=found))
             return 0
-        if have == inst.pin["version"]:   # the hub's own copy of an earlier release: what goes beside it was never put
+        if have == inst.pin["version"] and (not public or found == inst.dest):
+            if not consent.terminal(state_dir, "codex", yes="--yes" in argv):
+                return 0
             inst.dest = found   # beside the codex that runs, wherever that is
             try:
                 got, path = inst.run_install(extras_only=True)
@@ -385,6 +394,8 @@ def main(argv, state_dir):
     if found and not own and not mine(found):   # PATH finds it before ~/.local/bin: a copy put there would never run
         print(i18n.t("cli.codex_setup.foreign", path=found), file=sys.stderr)
         return 1
+    if not consent.terminal(state_dir, "codex", yes="--yes" in argv):
+        return 0
     try:
         got, path = inst.run_install()
     except Failed as e:

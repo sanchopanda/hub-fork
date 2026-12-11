@@ -1002,6 +1002,7 @@ class Updater:
         for it (spec decision R3: the sessions of a release run its own version); else the hub stays on what it runs.
         "busy" (another fetch is under way) is no failure."""
         from core import ownclaude
+        from modules.setup import consent
         self.claude_tried = True
         from core import engines
         if not engines.setup_needs_claude(self.cfg):
@@ -1009,6 +1010,8 @@ class Updater:
         if os.environ.get("HUB_CLAUDE") or ownclaude.mine(self.state_dir, need):
             self._claude_fine(need)
             return True
+        if consent.restricted() and not consent.allowed(self.state_dir, "claude", update=True):
+            return True   # The application's update does not authorize an optional runtime download.
         have = self.claude()
         if not self.manual and self.dark():   # a pass that stays on its release met no dark-wake check of a new one
             self.info.update(need_claude=need, have_claude=have)   # the next awake pass downloads it

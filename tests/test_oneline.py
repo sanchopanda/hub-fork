@@ -1144,6 +1144,14 @@ class OpenInstall(Stand):
     def where(self):
         return [(w, p.split("?")[0]) for w, p, _ in self.asked]
 
+    def test_declining_the_base_with_plan_has_no_downloads_or_system_install(self):
+        self.fake("sudo", 'exit 91\n')
+        r = self.install_open("--plan")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("FFmpeg", r.stdout + r.stderr)
+        self.assertEqual(self.where(), [])
+        self.assertFalse(os.path.exists(self.root))
+
     def test_the_line_needs_no_key_and_sends_none(self):
         r = self.install_open("--no-open")
         self.assertEqual(r.returncode, 0, r.stderr)

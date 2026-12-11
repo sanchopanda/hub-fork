@@ -428,6 +428,7 @@ Usage: curl -fsSL <install line from the team chat> | bash -s -- [flags]
   --channel stable|main   ignored: a hub installed by the line has one channel
   --move | --stay         a hub from git is here: move it to this install, or keep it on the clone
   --instance <name>       a second hub on this machine
+  --plan                  show the required downloads and exit without installing (open build)
   --yes                   no questions (safe answers; a move only with --move)
   --no-open               do not open the browser
   --server [--user <name>]  a server, as root: a user for the hub (no sudo), what it needs, then the hub
@@ -555,6 +556,7 @@ need_programs() {   # -> FETCH (curl|wget), SUM (the sha256 command)
   find_programs
   [ -z "$MISSING" ] && return 0
   package_manager
+  [ "$HUB_INSTALL_FLAVOR" != open ] || say "Required system packages: $PACKAGES (package manager: ${PKG_MANAGER:-none}; sudo may be needed)."
   ui_pause   # sudo may ask for the password on the terminal
   install_missing
   local installed=$?
@@ -1161,7 +1163,7 @@ parse_flags() {   # parse_flags <where> <words>: one source -> CHANNEL MOVE STAY
   # KEYS_FROM
   local from=$1
   shift
-  CHANNEL=; MOVE=; STAY=; INSTANCE=; YES=; NO_OPEN=; SERVE=; SUSER=; REMOVE=; KEYS_FROM=
+  CHANNEL=; MOVE=; STAY=; INSTANCE=; YES=; NO_OPEN=; SERVE=; SUSER=; REMOVE=; KEYS_FROM=; PLAN=
   while [ $# -gt 0 ]; do
     case $1 in
       --channel) [ $# -ge 2 ] || { refuse "--channel needs a value: stable or main"; usage; return 64; }
@@ -1173,6 +1175,7 @@ parse_flags() {   # parse_flags <where> <words>: one source -> CHANNEL MOVE STAY
                   INSTANCE=$2; shift ;;
       --instance=*) INSTANCE=${1#--instance=} ;;
       --yes|-y) YES=1 ;;
+      --plan) PLAN=1 ;;
       --no-open) NO_OPEN=1 ;;
       --server) SERVE=1 ;;
       --user) [ $# -ge 2 ] || { refuse "--user needs a name"; usage; return 64; }
@@ -1450,8 +1453,13 @@ installed() { dpkg-query -W -f '${Status}' "$1" 2>/dev/null | grep -q 'ok instal
 server_packages() {   # git and curl for the hub, the system's unattended updates, Google Chrome for the agents (x86_64)
   local need= chrome= p d deb apt f
   apt="apt-get -o DPkg::Lock::Timeout=600 -q -y"   # cloud-init's own first upgrade may hold the lock
-  for p in git curl ca-certificates unattended-upgrades; do installed "$p" || need="$need $p"; done
-  case $(uname -m) in x86_64|amd64) installed google-chrome-stable || chrome=1 ;; esac
+  local packages='git curl ca-certificates'
+  if [ "$HUB_INSTALL_FLAVOR" != open ]; then
+    packages="$packages unattended-upgrades"
+    case $(uname -m) in x86_64|amd64) installed google-chrome-stable || chrome=1 ;; esac
+  fi
+  for p in $packages; do installed "$p" || need="$need $p"; done
+  [ "$HUB_INSTALL_FLAVOR" != open ] || say "Required system packages: ${need:-already installed}."
   if [ -n "$need$chrome" ]; then   # a cloud image's index is old: its dependencies' versions are gone (404)
     DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 -q update >/dev/null 2>&1 || :
   fi
@@ -1460,6 +1468,7 @@ server_packages() {   # git and curl for the hub, the system's unattended update
     # shellcheck disable=SC2086
     DEBIAN_FRONTEND=noninteractive $apt install $need >/dev/null || { refuse "apt-get could not install:$need"; return 1; }
   fi
+  [ "$HUB_INSTALL_FLAVOR" != open ] || return 0
   f=$(sys_path /etc/apt/apt.conf.d/20auto-upgrades)
   if [ ! -e "$f" ]; then   # Debian's cloud images: unattended-upgrades is there, turned off
     printf '%s\n' 'APT::Periodic::Update-Package-Lists "1";' 'APT::Periodic::Unattended-Upgrade "1";' > "$f" &&
@@ -1629,6 +1638,20 @@ server_remove() {   # --server --remove: only what server.json says --server put
 
 # --- the whole run
 
+open_plan() {
+  local answer
+  say "Required for $PLATFORM: Hub, Python, Node.js, FFmpeg and ffprobe. Linux uses system Git; Mac includes Git, Git LFS and Git Credential Manager."
+  say "Requirements: curl or wget, tar, gzip and SHA256, about $((HUB_INSTALL_NEED_KB / 1048576)) GB free, macOS $HUB_INSTALL_MAC_MIN+ or Linux glibc $HUB_INSTALL_GLIBC_MIN+."
+  say "Claude Code, Codex CLI, Chrome and browser tools are offered separately in Setup."
+  if [ -n "$PLAN" ]; then return 1; fi
+  [ -z "$YES" ] && [ -t 2 ] && ( : < /dev/tty ) 2>/dev/null || return 0
+  printf 'Install the required Hub environment? [y/N] ' >&2
+  IFS= read -r answer < /dev/tty || answer=
+  case $answer in y|Y|yes|YES) return 0 ;; esac
+  say "Installation skipped."
+  return 1
+}
+
 main() {
   local code state tty py
   umask 077
@@ -1638,7 +1661,7 @@ main() {
   parse_flags " in HUB_INSTALL" ${HUB_INSTALL:-}
   code=$?
   local e_channel=$CHANNEL e_move=$MOVE e_stay=$STAY e_instance=$INSTANCE e_yes=$YES e_no_open=$NO_OPEN
-  local e_serve=$SERVE e_suser=$SUSER e_remove=$REMOVE e_keys_from=$KEYS_FROM
+  local e_serve=$SERVE e_suser=$SUSER e_remove=$REMOVE e_keys_from=$KEYS_FROM e_plan=$PLAN
   [ "$code" -eq 0 ] && { parse_flags "" "$@"; code=$?; }
   set +f
   [ "$code" -eq 2 ] && return 0
@@ -1647,10 +1670,18 @@ main() {
   INSTANCE=${INSTANCE:-$e_instance}
   if [ -z "$MOVE$STAY" ]; then MOVE=$e_move; STAY=$e_stay; fi
   YES=$YES$e_yes; NO_OPEN=$NO_OPEN$e_no_open
+  PLAN=$PLAN$e_plan
   SERVE=$SERVE$e_serve; SUSER=${SUSER:-$e_suser}; REMOVE=$REMOVE$e_remove
   KEYS_FROM="$e_keys_from${e_keys_from:+${KEYS_FROM:+ }}$KEYS_FROM"   # every --keys-from: HUB_INSTALL's and the line's
   if [ -z "$SERVE" ] && [ -n "$SUSER$REMOVE$KEYS_FROM" ]; then
     refuse "--user, --keys-from and --remove go with --server"; return 64
+  fi
+  if [ "$HUB_INSTALL_FLAVOR" = open ] && [ -z "$REMOVE" ]; then
+    pick_platform || return 1
+    open_plan || return 0
+    if [ -n "$SERVE" ]; then YES=1; fi  # the user command does not ask for the same base a second time
+  elif [ -n "$PLAN" ]; then
+    refuse "--plan is for the open build before installation"; return 64
   fi
   if [ -n "$SERVE" ]; then
     if [ -n "$INSTANCE" ]; then refuse "--server sets up one hub on a server: no --instance"; return 64; fi
@@ -1701,6 +1732,7 @@ main() {
   key_files || { refuse "cannot write the key files in $WORK"; return 1; }
   take_lock || return 1
   read_release || return 1
+  [ "$HUB_INSTALL_FLAVOR" != open ] || say "Selected environment archive: $SHELL_SIZE bytes; the Hub code layer is fetched separately."
   if [ -n "$UI_ON" ]; then ui_done "$PLATFORM $UI_DOT $((${free:-0} / 1048576)) GB free"; fi
   mkdir -p "$ROOT/shells" || { refuse "cannot create $ROOT/shells"; return 1; }
   write_helper

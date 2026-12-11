@@ -34,7 +34,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 HERE = os.path.dirname(os.path.abspath(__file__))
 JOB = os.path.join(HERE, "job.py")
 REQUIRED = ("claude", "login")
-APP_STEPS = ("claude", "claude_upgrade", "codex", "login", "chrome", "doctor", "voice")   # an app hub: no GitHub, no team's modules (§4a.3)
+APP_STEPS = ("claude", "claude_upgrade", "codex", "login", "chrome", "test_chrome", "browser_mcp", "doctor", "voice")
 CODEX_REQUIRED = ("codex", "codex_login")   # Codex (experimental): a hub entirely on Codex
 VERSION_TTL = 60
 LOGIN_TTL_OK = 300   # s: a sign-in that is there is asked about again this rarely (a program start each time)
@@ -305,16 +305,18 @@ class Setup:
         on this release before its download, HUB_CLAUDE): the claude it runs meanwhile, at least the version — ok with
         `pending` (auto.py downloads the own copy on an app hub, the update on the others), older or none — todo."""
         from core import ownclaude, version
+        from modules.setup import consent
         j, rel = self.job("claude"), ownclaude.release(self.repo)
+        restricted = consent.restricted()
         own = rel and not os.environ.get("HUB_CLAUDE")
         if own and ownclaude.mine(self.state_dir, rel):
             return {"id": "claude", "state": "ok", "version": rel, "need": rel, "job": j, "own": True}
-        ver, need = self.claude_version(), rel or version.MIN_CLAUDE
+        ver, need = self.claude_version(), version.MIN_CLAUDE if restricted else rel or version.MIN_CLAUDE
         ok = bool(ver and version.parse_version(ver) >= version.parse_version(need))
         state = "ok" if ok else "running" if (j or {}).get("state") == "running" else \
             "failed" if (j or {}).get("state") == "failed" else "todo"
         return {"id": "claude", "state": state, "version": ver, "need": need, "job": j,
-                **({"own": False, "pending": True} if own else {}),
+                **({"own": False, "pending": True} if own and not restricted else {}),
                 # a program whose --version stumbled: never put over on a hub without its own copy (auto.py)
                 **({"found": self.claude_found()} if not ok and not ver else {})}
 
@@ -358,12 +360,12 @@ class Setup:
 
     def item_chrome(self, cfg):
         from modules.browser import browsers
-        from modules.setup import chrome
+        from modules.setup import chrome, consent
         from modules.testchrome import chrome as testchrome
         j = self.job("chrome")
         try:
             path = browsers.find_chrome(cfg)
-            if path and os.path.exists(path) and testchrome.MAC:
+            if path and os.path.exists(path) and testchrome.MAC and not consent.restricted():
                 # the machine's own Google Chrome serves the agents' browser, but never `hub shot` and diagrams on macOS
                 # (a dock icon: testchrome.find): the row is done only with a Chrome those take — else the hub downloads its own
                 path = testchrome.find(cfg)
@@ -382,6 +384,20 @@ class Setup:
         if state == "failed" and (j or {}).get("why") == "start":   # it came, it does not start: libraries a server lacks
             out.update(self.system_chrome(chrome))
         return out
+
+    def browser_addons(self, cfg):
+        from modules.setup import chrome, optional
+        from modules.testchrome import chrome as testchrome
+        pin = chrome.pinned(component="chrome-headless-shell")
+        found = testchrome.find(cfg)
+        return [self.browser_addon("test_chrome", bool(found), bool(pin), found, pin),
+                self.browser_addon("browser_mcp", not optional.mcp_missing(cfg), os.name != "nt")]
+
+    def browser_addon(self, step, found, available, path=None, pin=None):
+        j = self.job(step)
+        state = (j or {}).get("state")
+        return {"id": step, "state": "ok" if found else state if state in ("running", "failed") else "todo",
+                "available": available, "job": j, "path": path, "mb": round(pin["size"] / 1e6) if pin else None}
 
     @staticmethod
     def system_chrome(chrome):
@@ -436,6 +452,7 @@ class Setup:
         sessions of the hub answered lately (item_login). An app hub (app spec §4a) always gives the whole list — its
         band is the only view of the setup — with app: true, the layer's download (update) and the steps auto.py waits
         to repeat (waits); auto stays empty there: auto.py starts the steps, not the page."""
+        from modules.setup import consent
         cfg = self.cfg()
         full = full or self.app
         selected = cfg.get("setup_provider")
@@ -457,6 +474,8 @@ class Setup:
             items = [c, self.item_login(cfg, c["state"] == "ok", working, full)]
         if full:
             items += [self.item_chrome(cfg)]
+            if consent.restricted():
+                items += self.browser_addons(cfg)
             team = self.item_team(cfg)
             if team:
                 items.append(team)
@@ -469,6 +488,8 @@ class Setup:
         # never tried here; a working hub whose `claude --version` stumbled once is never reinstalled behind its back
         auto = ["claude"] if not native and not codex and not self.app and c["state"] == "todo" and not c["job"] and not working \
             and not c["version"] and not self.claude_found() else []
+        if consent.restricted():
+            auto = []
         # local: the request came from this machine; screen: it has a screen. A server opened through an SSH tunnel
         # is local without a screen: the browser is on the person's computer, the sign-in goes by Anthropic's code
         # only a local request needs it, and a service asks systemd and loginctl for it: once a minute, not every poll
@@ -527,10 +548,10 @@ class Setup:
                                  cwd=self.state_dir, close_fds=True, umask=perms.user_umask(), **platforms.current.apart())
         threading.Thread(target=p.wait, daemon=True, name=f"setup-{argv[-1]}").start()   # reaped: no zombie in the page
 
-    def run(self, step, lang=None, arg=None):
+    def run(self, step, lang=None, arg=None, *, confirmed=False, updates=False):
         """Start a step (a second press while it runs — the same one). arg — the voice step's model (job.ARG), given
         to its process: the step's lock makes the one that runs the one whose model it shows. -> (code, body)."""
-        from modules.setup import job
+        from modules.setup import consent, job
         step = "github" if step == "team" else step
         if self.cfg().get("setup_provider") == "pending" and step in ("claude", "claude_upgrade", "codex", "login"):
             return 400, {"error": "provider_choice"}
@@ -538,6 +559,14 @@ class Setup:
             return 400, {"error": "step"}
         if arg is not None and (step != "voice" or not job.ARG.fullmatch(str(arg))):
             return 400, {"error": "arg"}
+        component = consent.COMPONENT.get(step)
+        if component and consent.restricted():
+            if confirmed is not True:
+                return 409, {"error": "component_consent", "component": component}
+            try:
+                consent.grant(self.state_dir, component, updates=updates)
+            except OSError:
+                return 409, {"error": "component_consent_busy", "component": component}
         cur = self.job(step)
         if cur and cur.get("state") == "running":
             return 200, {"ok": True, "step": step, "already": True, **({"model": cur["model"]} if cur.get("model") else {})}

@@ -69,7 +69,13 @@ def ensure(state_dir, say=None):
     """The path of the cloudflared this hub runs: the pinned build (fetched now when missing; core.fetch.Failed when it
     could not be) or, for a machine without a pinned build, the one on PATH (Missing when none)."""
     from core import fetch, i18n
+    from modules.setup import consent, ownership
     pinned = FILES.get(system())
+    public = consent.restricted()
+    if public and not os.path.isfile(path(state_dir)):
+        found = shutil.which("cloudflared")
+        if found:
+            return found
     if not pinned:
         found = shutil.which("cloudflared")
         if found:
@@ -78,6 +84,9 @@ def ensure(state_dir, say=None):
     target = path(state_dir)
     if os.path.isfile(target):
         return target
+    before = ownership.stamp(target) if public else None
+    if public and before is not None:
+        raise OSError("the cloudflared destination is already in use")
     name, sha, size = pinned
     os.makedirs(home(state_dir), exist_ok=True)
     got = os.path.join(home(state_dir), name)
@@ -92,6 +101,8 @@ def ensure(state_dir, say=None):
     else:
         os.replace(got, target)
     os.chmod(target, 0o700)
+    if public:
+        ownership.record(state_dir, target, before)
     return target
 
 

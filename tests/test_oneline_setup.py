@@ -1354,6 +1354,61 @@ class OpenBuild(Base):
     word of its contract; the update reads the same address without a key."""
     flavor = "open"
 
+    def test_a_new_open_install_owns_its_private_runtime_and_can_reuse_it(self):
+        self.release("9.9.1")
+        write(os.path.join(self.env, ".agents-hub-shell.json"), '{"runtime":1}')
+        self.assertEqual(self.install(), 0, self.out)
+        state = os.path.realpath(self.state)
+        private = os.path.join(state, "runtime-store")
+        target = os.path.realpath(os.path.join(state, "app"))
+        self.assertEqual(os.path.dirname(target), os.path.join(private, "shells"))
+        with open(os.path.join(state, "layers", "install-ownership.json")) as receipt:
+            got = json.load(receipt)
+        st = os.lstat(private)
+        self.assertIn({"path": private, "kind": "tree", "dev": st.st_dev, "ino": st.st_ino}, got["owned"])
+        self.assertEqual(self.install(), 0, self.out)
+        self.assertEqual(os.path.realpath(os.path.join(state, "app")), target)
+        self.assertTrue(os.path.isdir(self.env))
+
+    @unittest.skipIf(os.name == "nt", "private runtime stores use a POSIX lock")
+    def test_uninstall_cannot_remove_the_private_store_while_setup_starts_the_service(self):
+        self.release("9.9.1")
+        service = self.setup.Install.service_step
+        program = """\
+import os
+import sys
+from unittest.mock import patch
+from core import uninstall
+state, config, home = sys.argv[1:]
+steps = uninstall.plan(state, config, home=home)
+assert any(row.get("runtime_store") for row in steps)
+with patch.object(uninstall, "halt", side_effect=AssertionError("must not halt")):
+    assert uninstall.execute(steps, say=lambda _: None) == 1
+assert os.path.isfile(os.path.join(state, "app", "start.py"))
+"""
+        phases = []
+        page = self.page
+
+        def start(job):
+            result = subprocess.run([sys.executable, "-B", "-c", program, self.state, self.config, self.home],
+                                    cwd=ROOT, capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            started = service(job)
+            phases.append("start")
+            return started
+
+        def ready():
+            from core import envs
+            if not phases:
+                return page()
+            with envs.runtime_store_lock():
+                phases.append("ready")
+            return True
+
+        with mock.patch.object(self.setup.Install, "service_step", start), mock.patch.object(self, "page", ready):
+            self.assertEqual(self.install(), 0, self.out)
+        self.assertEqual(phases[-2:], ["start", "ready"])
+
     def test_a_new_hub_keeps_the_address_without_a_key_and_asks_with_none(self):
         self.release("9.9.1")
         self.assertEqual(self.install(), 0, self.out)

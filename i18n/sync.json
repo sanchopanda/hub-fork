@@ -65307,6 +65307,8 @@
   "web.setup.mb": "e0ff45f600e4",
   "web.setup.native_auth_unknown": "17c783d4d955",
   "web.setup.native_confirm": "25082b90211d",
+  "web.setup.optional_download": "41533734a5a7",
+  "web.setup.optional_download_mb": "f06a3a23aa5d",
   "web.setup.provider_back": "96cb8ebda051",
   "web.setup.provider_choose": "6606ab9df0ec",
   "web.setup.provider_confirm": "e93960f102a5",

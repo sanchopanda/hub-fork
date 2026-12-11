@@ -640,12 +640,16 @@ class Web:
         """POST /api/setup/run {step} | /api/setup/input {step, text} | /api/setup/cancel {step}."""
         step = str(body.get("step") or "")
         if what == "run":
-            code, out = self.setup().run(step, self.lang_now())
+            if body.get("confirmed") is True:
+                code, out = self.setup().run(step, self.lang_now(), confirmed=True, updates=body.get("updates") is True)
+            else:
+                code, out = self.setup().run(step, self.lang_now())
         elif what == "input":
             code, out = self.setup().give(step, body.get("text"))
         else:
             code, out = self.setup().cancel(step)
-        return code, out if code < 300 else self.t("web.srv.setup_bad") if code == 400 else self.t("web.srv.setup_idle")
+        return code, out if code < 300 or isinstance(out, dict) and out.get("error") == "component_consent" else \
+            self.t("web.srv.setup_bad") if code == 400 else self.t("web.srv.setup_idle")
 
     def voice_local(self, body=None):
         """GET/POST /api/voice/local: the built-in voice (modules/voice/install.py) for «Settings -> Modules -> Voice».
@@ -665,7 +669,7 @@ class Web:
                 if running.get("state") == "running":
                     return 409, {"error": self.t("web.voicehelp.busy"), "model": running.get("model")}
                 install.clear_off(self.state_dir)
-                code, _ = self.setup().run("voice", self.lang_now(), arg=model)
+                code, _ = self.setup().run("voice", self.lang_now(), arg=model, confirmed=True)
                 if code >= 300:
                     return code, self.t("web.srv.setup_bad")
                 started = model or True
@@ -694,7 +698,7 @@ class Web:
         the owner's word: the core comes up on it, its steps start the sign-in. Codex CLI the hub installs itself (none,
         or its own older copy) is installed first: the step codex asks the restart once it is in place (job.CODEX_RESTART;
         a failed install — the band's error and «Retry», no restart). A hub from git chooses in «Settings» as before (400)."""
-        from modules.setup import job
+        from modules.setup import consent, job
         from core import enginecatalog, engines
         host = body.get("host")
         path = catalog.config_path(self.state_dir)
@@ -737,6 +741,8 @@ class Web:
                     self.setup().cache.clear()
                 if host == "codex" and install:
                     job.restart_after_codex(self.state_dir)
+                    if consent.restricted():
+                        return 202, {"ok": True, "host": host, "installing": False}
                     self.setup().run("codex")
                     return 202, {"ok": True, "host": host, "installing": True}
                 self.put("hub.restart_requested", None, {"parts": [], "now": True,
@@ -759,6 +765,8 @@ class Web:
             self.setup().cache.clear()
         if host == "codex" and job.hub_installs_codex(self.setup().item_codex()):
             job.restart_after_codex(self.state_dir)
+            if consent.restricted():
+                return 202, {"ok": True, "host": host, "installing": False}
             self.setup().run("codex")   # one already running (auto.py saw the setting first) is that one
             return 202, {"ok": True, "host": host, "installing": True}
         if host == "claude" and job.codex_restart_waits(self.state_dir):   # hubd never left Claude: nothing to restart

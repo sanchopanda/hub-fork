@@ -82,6 +82,9 @@ class Auto:
 
     def round(self):
         """One look and what to start. -> True while something is still under way or waits to start again."""
+        from modules.setup import consent
+        if consent.restricted():
+            return False
         self.just = set()
         st = self.setup.status(full=True, working=self.working)
         if "provider_choice" in st:

@@ -48,11 +48,17 @@ new=$(find "$CODE/" -name '*.pyc' -newer /tmp/mark | head -3)
 run "ffmpeg -nostdin -loglevel error -f lavfi -i sine=frequency=440:duration=1 -ar 16000 -ac 1 /tmp/t.wav" &&
   [ "$(run "ffprobe -v error -show_entries stream=sample_rate -of csv=p=0 /tmp/t.wav")" = 16000 ] &&
   ok "ffmpeg and ffprobe of the build: sound → WAV 16 kHz (as for voice)" || bad "ffmpeg/ffprobe of the build"
-run "gh --version" > /tmp/gh.txt 2>&1 && ok "$(head -1 /tmp/gh.txt)" || bad "gh"
 run "node -e 'console.log(process.version)'" > /tmp/node.txt && ok "node $(cat /tmp/node.txt)" || bad "node"
-run "node $A/runtime/mcp/node_modules/chrome-devtools-mcp/build/src/bin/chrome-devtools-mcp.js --help" > /tmp/mcp.txt 2>&1 &&
-  ok "chrome-devtools-mcp: $(grep -c . /tmp/mcp.txt) lines of help" || { bad "chrome-devtools-mcp"; tail -5 /tmp/mcp.txt; }
+case "$A" in
+  *-open-linux-*)
+    [ ! -e "$A/runtime/gh" ] && ok "no GitHub CLI in the open build" || bad "GitHub CLI in the open build"
+    [ ! -e "$A/runtime/mcp" ] && ok "no browser MCP in the open build" || bad "browser MCP in the open build" ;;
+  *)
+    run "gh --version" > /tmp/gh.txt 2>&1 && ok "$(head -1 /tmp/gh.txt)" || bad "gh"
+    run "node $A/runtime/mcp/node_modules/chrome-devtools-mcp/build/src/bin/chrome-devtools-mcp.js --help" > /tmp/mcp.txt 2>&1 &&
+      ok "chrome-devtools-mcp: $(grep -c . /tmp/mcp.txt) lines of help" || { bad "chrome-devtools-mcp"; tail -5 /tmp/mcp.txt; } ;;
+esac
 run "python3 -c 'import ssl, sqlite3, zoneinfo, venv; print(ssl.OPENSSL_VERSION)'" > /tmp/py.txt && ok "python: $(cat /tmp/py.txt)" || bad "python"
-[ ! -e "$A/runtime/chrome" ] && ok "no Chrome in the build (downloaded at the first start)" || bad "Chrome in the build"
+[ ! -e "$A/runtime/chrome" ] && ok "no Chrome in the build" || bad "Chrome in the build"
 su u -c ". /tmp/env.sh; python3 $CODE/bin/hub stop" >/dev/null 2>&1 || true
 [ "$FAILED" = 0 ] || { echo "--- the hub's log"; tail -30 /tmp/hub.log; exit 1; }

@@ -80,11 +80,11 @@ const otherLang = (doc) => !!doc?.job?.lang && doc.job.lang !== lang;
 // one may ask it back: after LANG_WAIT it is shown as it is)
 const hiddenCheck = (doc) => otherLang(doc) && (!langAsked || Date.now() - langAsked < LANG_WAIT);
 
-async function run(step) {
+async function run(step, confirmed = false) {
   pressedUntil = Date.now() + 15000;
   mine[step] = { busy: true };
   paint();
-  const r = await post("/api/setup/run", { step });
+  const r = await post("/api/setup/run", { step, ...(confirmed ? { confirmed: true } : {}) });
   mine[step] = r.error ? { error: r.error } : {};
   load();
 }
@@ -394,7 +394,7 @@ async function runOpening(step) {
   const w = window.open("", "_blank");
   if (w) w.opener = null;   // the sign-in's site gets no hold of this page
   const was = item("login")?.job?.started;   // an earlier sign-in's file keeps its expired link: only the new one's
-  await run(step);
+  await run(step, true);
   const end = Date.now() + 60000;
   const look = () => {
     const j = item("login")?.job || {};
@@ -425,7 +425,7 @@ function act(a) {
       return paintBand();
     }
     if (a.refreshChoice) return load();
-    if (a.run) return a.open ? runOpening(a.run) : run(a.run);
+    if (a.run) return a.open ? runOpening(a.run) : run(a.run, true);
     if (a.about) return dispatchEvent(new CustomEvent("hub-open-settings", { detail: "about", cancelable: true }));
     if (a.post) {
       const kind = setupBar.dataset.kind;
@@ -606,10 +606,24 @@ function chromeRow(it) {
     if (it.state === "failed") body.push(failure(j));
     if (it.system) body.push(p(t("web.setup.chrome_libs")), systemCmd(it.system));
     const acts = el("div", "su-acts");
-    acts.append(button(t(it.state === "failed" ? "web.setup.again" : "web.setup.chrome_install"), () => run("chrome")));
+    acts.append(button(t(it.state === "failed" ? "web.setup.again" : "web.setup.chrome_install"), () => run("chrome", true)));
     body.push(acts);
   }
   return row("chrome", t("web.setup.chrome"), it.state === "todo" ? "opt" : it.state, body);
+}
+
+function browserAddonRow(it) {
+  const j = it.job || {};
+  const body = it.state === "running" ? [p(j.text || t("web.setup.chrome_running")), progress(j)] : [];
+  if (it.state === "failed") body.push(failure(j));
+  if (it.available && it.state !== "running") {
+    const acts = el("div", "su-acts");
+    const key = it.mb ? "web.setup.optional_download_mb" : "web.setup.optional_download";
+    acts.append(button(t(key, { mb: it.mb }), () => run(it.id, true)));
+    body.push(acts);
+  }
+  const name = it.id === "test_chrome" ? "Chrome Headless Shell" : "Chrome DevTools MCP";
+  return row(it.id, name, it.state === "todo" ? "opt" : it.state, body);
 }
 
 function teamRow(it) {
@@ -693,16 +707,18 @@ function paintAbout() {
 // rebuilt, and the browser's scroll anchoring moves the page down by its height, on every rebuild
 function fillAbout() {
   const chrome = item("chrome"), team = item("team"), doctor = item("doctor");
-  const model = JSON.stringify([chrome, team, doctor, mine]);
+  const browserAddons = ["test_chrome", "browser_mcp"].map(item).filter((it) => it?.available && it.state !== "ok");
+  const model = JSON.stringify([chrome, browserAddons, team, doctor, mine]);
   if (model === aboutPainted) return;
   aboutPainted = model;
   const out = [];
   if (chrome && chrome.state !== "ok") out.push(chromeRow(chrome));
+  out.push(...browserAddons.map(browserAddonRow));
   if (team && team.visible && team.state !== "ok") out.push(teamRow(team));
   // «Check again» on the card keeps it through the run (it would vanish and the page jump), and a refusal is said
   doctorShown = !!doctor && (["warn", "fail"].includes(doctor.state) || (doctor.state === "running" && doctorShown));
   if (doctorShown) out.push(doctorRow(doctor));
-  const err = ["chrome", "doctor", "github", "access"].map((k) => mine[k]).find((m) => m?.error);
+  const err = ["chrome", "test_chrome", "browser_mcp", "doctor", "github", "access"].map((k) => mine[k]).find((m) => m?.error);
   if (out.length && err) out.push(p(err.error, "su-err"));
   aboutNode.replaceChildren(...out);
 }

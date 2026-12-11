@@ -568,6 +568,26 @@ class Factory(unittest.TestCase):
                                 issues="acme/hub-issues", cache=self.cache, versions=versions or self.versions(plat),
                                 python=sys.executable, **kw)
 
+    def test_open_environment_and_code_seed_exclude_optional_payloads(self):
+        v = self.versions("linux-x64")
+        v["chrome-devtools-mcp"] = {"version": "1.0.0", "license": "Apache-2.0"}
+        with mock.patch.object(self.build, "mcp", side_effect=AssertionError("optional npm install")):
+            self.run_build("linux-x64", versions=v, flavor="open", skip=(), forbid=("private-marker",))
+        base = "agents-hub-v1.2.3-open-linux-x64"
+        with tarfile.open(os.path.join(self.out, base + ".tar.gz")) as env:
+            names = [n.removeprefix(base + "/") for n in env.getnames()[1:]]
+        with tarfile.open(os.path.join(self.out, "code-1.2.3-open.tar.gz")) as layer:
+            layer_names = [n.split("/", 1)[1] for n in layer.getnames() if "/" in n]
+        payload = {"mcp", "chrome", "chrome-headless-shell", "chrome-devtools-mcp", "puppeteer",
+                   "claude", "claude-code", "codex", "opencode", "agy", "kimi", "gh"}
+        for name in names + layer_names:
+            parts = name.split("/")
+            if parts[0] == "runtime" or parts[:2] == ["code-seed", "runtime"] or "node_modules" in parts:
+                self.assertFalse(payload.intersection(parts), name)
+        self.assertIn("runtime/ffmpeg/bin/ffmpeg", names)
+        self.assertIn("runtime/ffmpeg/bin/ffprobe", names)
+        self.assertIn("code-seed/core/x.py", names)
+
     def test_a_linux_build_lays_out_the_environment_the_seed_and_the_mark(self):
         sheet = self.run_build("linux-x64")
         top = os.path.join(self.out, "agents-hub-v1.2.3-linux-x64")

@@ -107,7 +107,7 @@ def key(system=None, machine=None):
     return None
 
 
-def pinned(path=VERSIONS, plat=None):
+def pinned(path=VERSIONS, plat=None, component="chrome"):
     """{version, url, sha256, size} of this platform's build, or None (no pin for it: Chrome is not downloadable here
     yet). An entry without a size is not usable: the downloader needs it."""
     try:
@@ -115,7 +115,7 @@ def pinned(path=VERSIONS, plat=None):
             data = json.load(f)
     except (OSError, ValueError):
         return None
-    c = data.get("chrome") if isinstance(data, dict) else None
+    c = data.get(component) if isinstance(data, dict) else None
     files = c.get("files") if isinstance(c, dict) else None
     got = (files or {}).get(plat or key()) if isinstance(files, dict) else None
     if not isinstance(got, dict):
@@ -198,6 +198,7 @@ def install(state, pin, say=None, progress=None, log=None, run=subprocess.run):
     Where Linux forbids the sandbox to a program without an AppArmor profile (Ubuntu 23.10+), a Chrome in the user's own
     folder could never start and no profile may name that folder (anyone who can write it could put any program
     there): nothing is downloaded, the person is told what to do (a package has a root helper, install_shared)."""
+    from modules.setup import consent, ownership
     say = say or (lambda text: None)
     if sandbox_blocked():
         raise Refused(sandbox_help(), "sandbox")
@@ -206,6 +207,7 @@ def install(state, pin, say=None, progress=None, log=None, run=subprocess.run):
     os.makedirs(downloads, exist_ok=True)
     zip_path = os.path.join(downloads, f"chrome-{pin['version']}.zip")
     final = os.path.join(base, "chrome", pin["version"])
+    before = ownership.stamp(final)
     rel = program(final) if os.path.isdir(final) and sound(final) else None
     if rel:   # unpacked before, but it did not start then (libraries): look at it again, no second download
         return _start(state, pin, final, rel, run)
@@ -232,6 +234,8 @@ def install(state, pin, say=None, progress=None, log=None, run=subprocess.run):
             os.remove(zip_path)
         except OSError:
             pass
+    if consent.restricted():
+        ownership.record(state, final, before)
     return _start(state, pin, final, rel, run)
 
 
@@ -254,9 +258,16 @@ def _start(state, pin, final, rel, run):
     if bad is not None:
         raise fetch.Failed("start", i18n.t("cli.setup.chrome_no_start", output=bad))
     from core import catalog
-    catalog.write_private(os.path.join(base, runtime.CHROME_FILE),
+    from modules.setup import consent, ownership
+    path = os.path.join(base, runtime.CHROME_FILE)
+    before = ownership.stamp(path)
+    catalog.write_private(path,
                           {"version": pin["version"], "path": os.path.relpath(exe, base)})
+    if consent.restricted():
+        ownership.record(state, path, before)
     for old in os.listdir(os.path.join(base, "chrome")):   # an earlier build: gone once the new one starts
+        if old == "headless":
+            continue
         if old != pin["version"]:
             shutil.rmtree(os.path.join(base, "chrome", old), ignore_errors=True)
     return exe

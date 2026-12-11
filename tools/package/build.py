@@ -823,6 +823,29 @@ def pack(top, archive):
     return {"name": os.path.basename(archive), "sha256": fetch.sha256(archive), "size": os.path.getsize(archive)}
 
 
+def check_open_runtime(top):
+    """The base archive contains only mandatory native components and a code-only seed."""
+    runtime = os.path.join(top, "runtime")
+    extra = set(os.listdir(runtime)) - {"python", "node", "git", "ffmpeg"}
+    if extra:
+        raise Refused(f"unexpected components in the required runtime: {', '.join(sorted(extra))}")
+    seed = os.path.join(top, "code-seed")
+    if os.path.lexists(os.path.join(seed, "runtime")):
+        raise Refused("the code seed must not contain a runtime")
+    optional = {"chrome", "chrome-headless-shell", "chrome-devtools-mcp", "puppeteer", "puppeteer-core",
+                "claude", "claude-code", "codex", "opencode", "agy", "kimi"}
+    for root in (runtime, seed):
+        for folder, dirs, files in os.walk(root):
+            rel = os.path.relpath(folder, root).split(os.sep)
+            if root == seed and rel[0] == "tools" and "node_modules" not in rel:
+                continue  # recipes and pinned package metadata are source
+            if "node_modules" in rel or root == runtime or rel == ["bin"]:
+                found = optional.intersection(dirs + files)
+                if found:
+                    name = sorted(found)[0]
+                    raise Refused(f"optional payload in the base archive: {os.path.relpath(os.path.join(folder, name), top)}")
+
+
 # the bus's library loads in the environment's own Python, isolated from this machine's (core/bus.py: HPKE, keys)
 BUS_PROBE = ("from cryptography.hazmat.primitives import hpke; "
              "from cryptography.hazmat.primitives.asymmetric import ed25519, x25519; "
@@ -871,6 +894,8 @@ def build(plat, out, repo=None, tag=None, origin=None, issues=None, download=Non
             raise Refused(f"--flavor {flavor!r}: one of {', '.join(layer.appcode.FLAVORS)}")
     name = (f"agents-hub-{tag}{'-open' if flavor == 'open' else ''}-{plat}" if tag else f"agents-hub-runtime-{plat}")
     windows = kind(plat) == "windows"
+    if flavor == "open" and not windows:
+        skip.update(("gh", "mcp"))
     native = host() == plat
     wanted = [p for p in fetch.parts(versions, plat) if p["key"] not in skip]
     files = {p["key"]: get(p, cache) for p in wanted}            # every download verified before any work
@@ -881,7 +906,8 @@ def build(plat, out, repo=None, tag=None, origin=None, issues=None, download=Non
             raise Refused(why)
     if python is None and not runtime_only:
         python = tool(versions, "python", cache) if not native else None
-    if node is None and "mcp" not in skip and "chrome-devtools-mcp" in versions:
+    include_mcp = "mcp" not in skip and "chrome-devtools-mcp" in versions
+    if node is None and include_mcp:
         node = tool(versions, "node", cache) if not native else None
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     work = tempfile.mkdtemp(prefix="hub-build-", dir=os.path.dirname(os.path.abspath(out)))
@@ -915,7 +941,7 @@ def build(plat, out, repo=None, tag=None, origin=None, issues=None, download=Non
             installed[key] = install_wheel(wheel, site, wheel_version(versions, key, plat))
             used.append(key)
         paths = {k: v for k, v in PATHS[kind(plat)].items() if os.path.exists(os.path.join(top, v))}
-        if "mcp" not in skip and "chrome-devtools-mcp" in versions:
+        if include_mcp:
             paths["mcp"] = mcp(os.path.join(rt, "mcp"), node or os.path.join(top, paths["node"]), cache, windows)
             used.append("mcp")
         if windows and links(top):
@@ -978,6 +1004,8 @@ def build(plat, out, repo=None, tag=None, origin=None, issues=None, download=Non
             json.dump(paths, f, indent=1)
         licenses(top, versions, plat, used, skipped, code, {k: os.path.join(site, d) for k, (_, _, d) in installed.items()},
                  built, cache=cache, flavor=flavor)
+        if flavor == "open" and not windows:
+            check_open_runtime(top)
         sheet = {"platform": plat, "tag": tag, "code": code, "runtime": versions["runtime"], "parts": {}, "arch": arch}
         for key in used:
             disk, count = installed[key][:2] if key in installed else tree(os.path.join(rt, key))

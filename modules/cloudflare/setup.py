@@ -14,6 +14,7 @@ asked again. Only what the hub created, by the ids it wrote, is ever deleted.
 import argparse
 import base64
 import os
+import shutil
 import re
 import secrets
 import sys
@@ -198,6 +199,7 @@ def parser():
     p.add_argument("--domain")
     p.add_argument("--email", action="append")
     p.add_argument("--service-token", action="store_true")
+    p.add_argument("--download-cloudflared", action="store_true")
     return p
 
 
@@ -272,6 +274,10 @@ def run_setup(state_dir, argv, ui, api_for=cfapi.Api, ensure=cloudflared.ensure,
     bad = [e for e in emails if not remote.EMAIL.fullmatch(e)]
     if bad:
         raise Stop(i18n.t("cloudflare.cli.bad", names=", ".join(bad)))
+    from modules.setup import consent
+    if consent.restricted() and not os.path.isfile(cloudflared.path(state_dir)) and not shutil.which("cloudflared"):
+        if not consent.terminal(state_dir, "cloudflared", yes=a.download_cloudflared):
+            return 0
     try:
         binary = ensure(state_dir, ui.say)
     except (fetch.Failed, cloudflared.Missing, OSError) as e:

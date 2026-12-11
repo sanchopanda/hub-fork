@@ -21,9 +21,10 @@ if REPO not in sys.path:
     sys.path.insert(0, REPO)
 
 import platforms  # noqa: E402
-from core import catalog, i18n, redact  # noqa: E402
+from core import catalog, fetch, i18n, redact  # noqa: E402
 
-STEPS = ("claude", "claude_upgrade", "codex", "login", "chrome", "github", "access", "doctor", "voice")
+STEPS = ("claude", "claude_upgrade", "codex", "login", "chrome", "test_chrome", "browser_mcp", "github", "access",
+         "doctor", "voice")
 LOGIN_LIFE = 600     # s: a Claude sign-in waits this long for the person (the link and its local port live with it)
 GITHUB_LIFE = 900    # s: GitHub's device code lives 15 minutes
 INVITE_LIFE = 900    # s: after the sign-in, access is looked for this long (the invitation accepted on github.com)
@@ -257,9 +258,18 @@ def step_claude(job, installer=None):
 def step_codex(job, installer=None):
     """Codex CLI from OpenAI's official releases (core/codexinstall: the pinned version, sha256 before it runs)."""
     from core import codexinstall
-    inst = installer or codexinstall.Installer(job.state, say=job.say, progress=job.progress)
+    from modules.setup import consent
+    from hosts.codex import codex_bin
+    public = consent.restricted()
+    inst = installer or codexinstall.Installer(job.state, say=job.say, progress=job.progress,
+                                               dest=codexinstall.own_place(job.state) if public else None)
     try:
-        got, path = inst.ensure_whole()
+        path = codex_bin(job.state) if public else None
+        have = inst.version_of(path) if path and os.path.isfile(path) else None
+        if have and codexinstall.newer_or_same(have, codexinstall.MIN_CODEX) and codexinstall.complete(path, state=job.state):
+            got = have
+        else:
+            got, path = inst.ensure_whole()
     except codexinstall.Failed as e:   # the mark stays: «Retry» on the band that installs it restarts the hub then
         return job.finish("failed", why=e.why, text=str(e)[-800:])
     try:
@@ -587,8 +597,24 @@ def step_doctor(job, run=subprocess.run):
                **({} if rows else {"text": tail(r.stderr or r.stdout or "")}))
 
 
+def step_browser_addon(job):
+    from modules.setup import chrome, optional
+    try:
+        if job.step == "test_chrome":
+            pin = chrome.pinned(component="chrome-headless-shell")
+            if not pin:
+                return job.finish("failed", why="platform")
+            path = optional.install_test_chrome(job.state, pin)
+        else:
+            path = optional.install_mcp(job.state)
+    except (OSError, ValueError, subprocess.SubprocessError, chrome.Refused, fetch.Failed) as e:
+        return job.finish("failed", why=getattr(e, "why", "install"), text=str(e)[-400:])
+    return job.finish("done", path=path)
+
+
 RUN = {"claude": step_claude, "claude_upgrade": step_claude_upgrade, "codex": step_codex, "login": step_login,
        "chrome": step_chrome,
+       "test_chrome": step_browser_addon, "browser_mcp": step_browser_addon,
        "github": step_github, "access": step_access, "doctor": step_doctor, "voice": step_voice}
 
 
@@ -599,6 +625,10 @@ def main(argv):
         print("job.py <state> " + "|".join(STEPS) + " [<model>]", file=sys.stderr)
         return 2
     state, step = argv[:2]
+    from modules.setup import consent
+    component = consent.COMPONENT.get(step)
+    if component and consent.restricted() and not consent.allowed(state, component):
+        return 2
     platforms.current.makedirs_private(folder(state))
     with open(os.path.join(folder(state), f"{step}.lock"), "a+") as lock:
         try:

@@ -6765,6 +6765,8 @@
  "web.settings.watch_enabled": "Session watch",
  "web.settings.where_else": "Module settings are in their cards on the Modules tab; the feed view and the theme are on the Look tab",
  "web.setup.again": "Try again",
+ "web.setup.optional_download": "Download",
+ "web.setup.optional_download_mb": "Download ({mb} MB)",
  "web.setup.app_claude_broken": "Claude Code is here but does not answer “claude --version” — the hub does not install a second copy over it: reinstall it",
  "web.setup.app_choose": "Sign in to Claude or Codex — the hub's sessions will run on it",
  "web.setup.app_claude_instead": "Claude instead",

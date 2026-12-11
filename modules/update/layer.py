@@ -885,6 +885,19 @@ class LayerUpdater(base.Updater):
         the current environment by the scripts' own program, its installer's own steps (install.py prepare), then laid
         out for the full restart by the current environment's watchdog (shellswap.py prepare)."""
         env = self._folder()
+        from core import envs
+        from modules.setup import consent
+        if envs.private_of(self.state_dir, env) or os.name != "nt" and consent.restricted():
+            held = envs.runtime_store_lock()
+            if held is None:
+                return "busy"
+            with held:
+                if shellnext.folder_env(self.state_dir) != env:
+                    return "busy"
+                return self._prepare_env(env, url, src, offer, entry)
+        return self._prepare_env(env, url, src, offer, entry)
+
+    def _prepare_env(self, env, url, src, offer, entry):
         shells = os.path.dirname(env)
         python, swap = self._swapper()
         unpack = os.path.join(self.repo, "deploy", "oneline", "unpack.py")
@@ -935,6 +948,12 @@ class LayerUpdater(base.Updater):
                 return self._shell_refused(base_rec, said, code)
             with contextlib.suppress(OSError):
                 os.unlink(archive)
+        from modules.setup import consent, optional
+        if consent.restricted():
+            try:
+                optional.keep_bundled_mcp(self.state_dir, env, target)
+            except (OSError, ValueError) as e:
+                return self._shell_refused(base_rec, str(e), 1)
         code, said = self._call([python, "-I", "-B", swap, "prepare", self.state_dir, target, str(offer["runtime"])], 1200)
         rec = shellnext.read(self.state_dir)
         if code or rec.get("status") != "ready":

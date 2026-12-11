@@ -110,6 +110,21 @@ def command(state=None, ver=None):
     if line:
         return [line] if os.path.isfile(line) else platforms.current.split_command(line)
     own = mine(state, ver)
+    if not own:
+        # An older running layer may load this file before it can import the new setup module.
+        try:
+            from modules.setup import consent
+        except ImportError:
+            consent = None
+        state = state or state_dir()
+        if state and consent and consent.restricted():
+            root = folder(state)
+            try:
+                versions = [v for v in os.listdir(root) if re.fullmatch(r"\d+\.\d+\.\d+", v) and mine(state, v)]
+                if versions:
+                    own = mine(state, max(versions, key=lambda v: _active(os.path.join(root, v))))
+            except OSError:
+                pass
     if own:
         switches()
         return [own]
@@ -255,6 +270,7 @@ def fetch(state, ver, force=False, installer=None, run=None, free=None, **kw):
     kw — its own arguments; run — subprocess.run's signature; free — bytes free (tests)."""
     import subprocess
     from core import claudeinstall, fetch as dl, i18n
+    from modules.setup import consent, ownership
     run = run or subprocess.run
     inst = installer or claudeinstall.Installer(state, **kw)
     root = folder(state)
@@ -315,8 +331,11 @@ def fetch(state, ver, force=False, installer=None, run=None, free=None, **kw):
         if got != ver:
             shutil.rmtree(part, ignore_errors=True)
             raise inst.fail("version", i18n.t("cli.claude_setup.mismatch", have=got or "?", version=ver))
-        if not os.path.isdir(os.path.join(root, ver)):
-            _replace(part, os.path.join(root, ver), pause=min(inst.pause, 1.0))
+        final = os.path.join(root, ver)
+        claimed = final if not os.path.lexists(final) else have
+        before = ownership.stamp(claimed)
+        if not os.path.isdir(final):
+            _replace(part, final, pause=min(inst.pause, 1.0))
         else:   # --force over a copy that is not the signed one: the file at once, never a moment without one
             try:
                 _replace(new, have, pause=min(inst.pause, 1.0))
@@ -324,6 +343,8 @@ def fetch(state, ver, force=False, installer=None, run=None, free=None, **kw):
                 raise inst.fail("busy", i18n.t("cli.claude_setup.in_use", path=have)) from e
             shutil.rmtree(part, ignore_errors=True)
         touch(state, ver)
+        if consent.restricted():
+            ownership.record(state, claimed, before)
         inst.log(f"Claude Code {ver} at {have}")
         gc(state, release())
     return have
@@ -333,7 +354,8 @@ def main(argv, state_dir):
     """hub setup claude [--force]: the release's Claude Code into the hub's folder. -> the exit code."""
     import sys
     from core import claudeinstall, i18n
-    if any(a != "--force" for a in argv):
+    from modules.setup import consent
+    if any(a not in ("--force", "--yes", "--updates") for a in argv):
         print(i18n.t("cli.claude_setup.usage"), file=sys.stderr)
         return 2
     ver = release()
@@ -342,7 +364,11 @@ def main(argv, state_dir):
         print(i18n.t("cli.claude_setup.no_release", path=found))
         return 0 if os.path.isfile(found) or shutil.which(found) else 1
     if "--force" not in argv and mine(state_dir, ver):
+        if "--updates" in argv and not consent.terminal(state_dir, "claude", yes="--yes" in argv, updates=True):
+            return 0
         print(i18n.t("cli.claude_setup.already", version=ver, path=path(state_dir, ver)))
+        return 0
+    if not consent.terminal(state_dir, "claude", yes="--yes" in argv, updates="--updates" in argv):
         return 0
     inst = claudeinstall.Installer(state_dir, say=print, progress=claudeinstall.progress_printer())
     try:

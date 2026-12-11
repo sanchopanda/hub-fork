@@ -54,6 +54,7 @@ import os
 import re
 import shlex
 import shutil
+import tempfile
 import subprocess
 import sys
 import tarfile
@@ -706,6 +707,36 @@ class Install:
                       capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL, timeout=900)
         return r.returncode == 0
 
+    def private_env(self):
+        """Put a verified bootstrap environment in this instance's own store."""
+        from core import uninstall
+        from modules.setup import ownership
+        root = os.path.join(os.path.realpath(self.state), "runtime-store")
+        before = ownership.stamp(root)
+        config = os.path.dirname(self.config_path())
+        shells = os.path.join(root, "shells")
+        if os.path.realpath(shells) != shells or before is False or (before and before["kind"] != "tree"):
+            raise Step("env", f"unsafe runtime store: {root}")
+        if before and root not in uninstall.ownership(self.state, config):
+            raise Step("env", f"the runtime store has no installation receipt: {root}")
+        target = os.path.join(shells, os.path.basename(self.env))
+        if os.path.realpath(target) != os.path.realpath(self.env):
+            os.makedirs(shells, exist_ok=True)
+            if os.path.lexists(target):
+                verified = _read(os.path.join(self.env, ENV_MARK))
+                installed = _read(os.path.join(target, ENV_MARK))
+                if os.path.islink(target) or not verified or any(verified.get(k) != installed.get(k) for k in (
+                        "platform", "flavor", "runtime", "archive", "sha256")) or not self.env_whole(target):
+                    raise Step("env", f"the private environment {target} does not match the verified bootstrap")
+            else:
+                with tempfile.TemporaryDirectory(prefix=".install-", dir=shells) as tmp:
+                    stage = os.path.join(tmp, "env")
+                    shutil.copytree(self.env, stage, symlinks=True)
+                    os.rename(stage, target)
+            self.env, self.launch = target, _shell_module(target, "launch")
+        if before is None and not ownership.record(self.state, root, before, config=config):
+            raise Step("env", f"cannot record ownership of the new runtime store: {root}")
+
     def choose_env(self):
         """A run again whose environment is not the one the hub runs on. That one broken: this run moves the pointer
         (the line put a whole one next to it). That one whole and older, with a watchdog that moves pointers, and the hub
@@ -734,6 +765,9 @@ class Install:
             envs.keep_next(self.state, self.env_next)   # kept from the pruning until the update takes it
             return
         self.was_env = cur
+        if self.flavor == "open":
+            from modules.setup import optional
+            optional.keep_bundled_mcp(self.state, cur, os.path.realpath(self.env))
 
     def point_env(self):
         """<state>/app → the environment (a link; a junction on Windows). A real folder there is not the install's.
@@ -758,9 +792,19 @@ class Install:
 
     def back_to(self, env):
         """The pointer back on the environment this run left, the service started again on it."""
-        appcode.point(os.path.join(self.state, "app"), os.path.dirname(env), os.path.basename(env))
-        self.restart_needed = True
-        self.service_step()
+        from core import envs
+        link = os.path.join(self.state, "app")
+        private = envs.private_of(self.state, env) or envs.private_of(self.state, link)
+        locked = self.flavor == "open" and not self.windows()
+        held = envs.runtime_store_lock() if locked else contextlib.nullcontext()
+        if held is None:
+            raise Step("pointer", "the runtime store is busy")
+        with held:
+            if not os.path.isdir(env) or private and os.path.realpath(link) != os.path.realpath(self.env):
+                raise Step("pointer", "the previous environment is no longer present")
+            appcode.point(link, os.path.dirname(env), os.path.basename(env))
+            self.restart_needed = True
+            self.service_step()
 
     def folders(self):
         """<state>/bin with python3 (and git on a Mac), hub-home with the rules of the hub session, logs, sandbox, the
@@ -1418,6 +1462,10 @@ class Install:
         return None
 
     def install(self, fresh, moving, entry):
+        from core import envs
+        from modules.setup import ownership
+        config_dir = os.path.dirname(self.config_path())
+        config_before = ownership.stamp(config_dir)
         if moving:
             self.step = "move"
             self.say(moving["texts"].get("waiting") or "")
@@ -1441,23 +1489,44 @@ class Install:
                  ("folders", self.folders),
                  ("settings", lambda: self.settings(fresh)),
                  ("commands", self.commands))
-        for name, step in steps:
-            self.step = name
-            try:
-                step()
-            except Step:
-                raise
-            except Exception as e:  # noqa: BLE001 — named for the person and the report
-                raise Step(name, f"{type(e).__name__}: {e}") from e
-        self._ui(lambda look: (look.done(t("cli.oneline.ui_setup_done")), look.begin(5, t("cli.oneline.ui_start_now"))))
-        self.step = "service"
-        started = self.service_step()
+        locked = self.flavor == "open" and not self.windows()
+        private = locked and (
+            fresh and not moving or envs.private_of(self.state, os.path.join(self.state, "app")))
+        held = envs.runtime_store_lock() if locked else contextlib.nullcontext()
+        if held is None:
+            raise Step("env", "the runtime store is busy")
+        with held:
+            if private:
+                self.step = "env"
+                self.private_env()
+            for name, step in steps:
+                self.step = name
+                try:
+                    step()
+                except Step:
+                    raise
+                except Exception as e:  # noqa: BLE001 — named for the person and the report
+                    raise Step(name, f"{type(e).__name__}: {e}") from e
+            if self.flavor == "open" and fresh and not moving and config_before is None:
+                ownership.record(self.state, config_dir, config_before, config=config_dir)
+            self._ui(lambda look: (look.done(t("cli.oneline.ui_setup_done")), look.begin(5, t("cli.oneline.ui_start_now"))))
+            self.step = "service"
+            started = self.service_step()
+            state_stamp = ownership.stamp(self.state)
         if not self.look:   # (the live line of the step says it)
             self.say(t("cli.oneline.starting"))
         up = self.wait_page()
         if not up and not started:   # the service was right, the hub is not up: a restart of it
-            self.restart_needed = True
-            self.service_step()
+            held = envs.runtime_store_lock() if locked else contextlib.nullcontext()
+            if held is None:
+                raise Step("service", "the runtime store is busy")
+            with held:
+                link = os.path.join(self.state, "app")
+                if locked and (ownership.stamp(self.state) != state_stamp or not appcode.is_pointer(link)
+                                or os.path.realpath(link) != os.path.realpath(self.env) or not os.path.isdir(self.env)):
+                    raise Step("service", "the installed environment changed while waiting for it to start")
+                self.restart_needed = True
+                self.service_step()
             up = self.wait_page()
         if not up and self.was_env:   # the environment it left was whole: the hub goes back on it
             self.say(t("cli.oneline.env_back", env=self.env, was=self.was_env))

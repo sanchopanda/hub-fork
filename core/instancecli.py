@@ -275,7 +275,8 @@ def new(argv, repo=None, run=subprocess.run, wait=WAIT, say=print, platform=None
     if os.path.isfile(lock) and not os.path.exists(os.path.join(config, "test-lock.json")):
         shutil.copy2(lock, os.path.join(config, "test-lock.json"))
     web = got["ports"]["web"]
-    if engine == "codex":   # before its service: the hub's sessions start on it
+    if engine == "codex" and not (kind == "oneline" and source["mark"].get("flavor") == "open"):
+        # The public setup page offers an independent Codex download after local discovery.
         try:
             say(codex_line(*codex_for(state, say=say)))
         except Refused as e:

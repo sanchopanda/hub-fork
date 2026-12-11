@@ -485,6 +485,26 @@ def point_to(state, env):
     """<state>/app → env (one step on macOS and Linux; on Windows the junction is made again). A pointer that does not
     lead there after it is put back where it led (a hub must never be left with a pointer to nowhere)."""
     link = pointer_of(state)
+    root = os.path.join(os.path.realpath(state), "runtime-store") + os.sep
+    if os.name != "nt" and any(os.path.realpath(p).startswith(root) for p in (link, env)):
+        import fcntl
+        # Same location and nonblocking flock as core.envs.runtime_store_lock (the frozen shell has no core).
+        data = os.environ.get("XDG_DATA_HOME") if sys.platform != "darwin" else None
+        directory = os.path.join(data or os.path.expanduser("~/.local/share"), "agents-hub")
+        os.makedirs(directory, mode=0o700, exist_ok=True)
+        with open(os.path.join(directory, "runtime-store.lock"), "a+") as held:
+            try:
+                fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as e:
+                raise Refused("the runtime store is busy") from e
+            if not os.path.isdir(env):
+                raise Refused("the environment was removed")
+            _point_to(link, env)
+        return
+    _point_to(link, env)
+
+
+def _point_to(link, env):
     was = os.path.realpath(link) if os.path.lexists(link) else None
     try:
         launch.appcode().point(link, os.path.dirname(env), os.path.basename(env))

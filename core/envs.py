@@ -26,6 +26,18 @@ GONE = re.compile(r"\.(.+)\.gone(?:-\d+)?\Z")
 PART_DAYS = 1
 
 
+def private_of(state, path):
+    root = os.path.join(_norm(state), "runtime-store")
+    return bool(os.name != "nt" and path and _norm(path).startswith(root + os.sep))
+
+
+def runtime_store_lock():
+    from core import lock
+    root = platforms.current.oneline_data()
+    platforms.current.makedirs_private(root)
+    return lock.acquire(os.path.join(root, "runtime-store.lock"))
+
+
 def shells_of(state):
     """The shells folder of the environment this hub runs on, or None (not a hub of the one-line install)."""
     from core import shellnext
@@ -149,6 +161,16 @@ def prune(state, shells=None, now=time.time, run=subprocess.run, say=None):
     shells = shells or shells_of(state)
     if not shells or not os.path.isdir(shells):
         return []
+    if private_of(state, shells):
+        held = runtime_store_lock()
+        if held is None:
+            return []
+        with held:
+            return _prune(state, shells, now, run, say)
+    return _prune(state, shells, now, run, say)
+
+
+def _prune(state, shells, now, run, say):
     keep = kept(hubs(state), now)
     candidates = {}
     for n in sorted(os.listdir(shells)):

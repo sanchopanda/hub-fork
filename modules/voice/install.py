@@ -269,6 +269,7 @@ def install(state, lang, say=None, progress=None, log=None, run=subprocess.run, 
     the hub's settings: without ffmpeg there (or in PATH) nothing is downloaded. The record keeps naming the model in use
     until the new one passes its check; the files no record names go after (prune)."""
     from core import catalog, fetch, i18n
+    from modules.setup import consent, ownership
     say = say or (lambda text: None)
     e, m = engine_pin(plat), model_pin(lang, model)
     if not m:
@@ -290,19 +291,24 @@ def install(state, lang, say=None, progress=None, log=None, run=subprocess.run, 
                       ("model", m["model"], os.path.join(rt, "voice-models", m["model"]["file"]))]
     pending = [(k, pin, dest) for k, pin, dest in files
                if not (_present(dest, pin) and fetch.sha256(dest) == pin["sha256"])]
+    track = consent.restricted()
+    final = os.path.join(rt, "voice", e["version"])
+    before = ownership.stamp(final) if track and engine else None
     total = sum(pin["size"] for _, pin, _ in pending)
     need = total + (3 * (e["lib"]["size"] + e["wrapper"]["size"]) if engine else 0)   # the archive and what it unpacks to
     if need and shutil.disk_usage(rt).free < need * 1.1:
         raise Refused(i18n.t("cli.setup.voice_no_space", gb=f"{need * 1.1 / 1e9:.1f}"), "space")
     done = 0
     say(i18n.t("cli.setup.voice_downloading", name=m["model"]["name"], mb=f"{total / 1e6:.0f}"))
-    for _, pin, dest in pending:
+    for kind, pin, dest in pending:
         os.makedirs(os.path.dirname(dest), exist_ok=True)
+        prior = ownership.stamp(dest) if track and kind in ("model", "vad") else None
         fetch.download(pin["url"], dest, pin["sha256"], pin["size"], os.path.basename(dest),
                        i18n.t("cli.setup.voice_again"),
                        progress=(lambda d, t, off=done: progress and progress(off + d, total)), log=log, say=say)
         done += pin["size"]
-    final = os.path.join(rt, "voice", e["version"])
+        if track and kind in ("model", "vad"):
+            ownership.record(state, dest, prior)
     if engine:
         tmp = final + ".new"
         shutil.rmtree(tmp, ignore_errors=True)
@@ -313,6 +319,8 @@ def install(state, lang, say=None, progress=None, log=None, run=subprocess.run, 
                 raise Refused(f"no {library_name(e['platform'])} in the archive", "unpack")
             shutil.rmtree(final, ignore_errors=True)
             os.replace(tmp, final)
+            if track:
+                ownership.record(state, final, before)
         except BaseException:
             shutil.rmtree(tmp, ignore_errors=True)
             raise
@@ -331,6 +339,7 @@ def install(state, lang, say=None, progress=None, log=None, run=subprocess.run, 
     if m["model"].get("language"):
         rec["language"] = m["model"]["language"]
     record = os.path.join(rt, local.RECORD)
+    old_record = ownership.stamp(record) if track else None
     trial = record + ".check"
     catalog.write_private(trial, rec)
     say(i18n.t("cli.setup.voice_checking"))
@@ -341,6 +350,8 @@ def install(state, lang, say=None, progress=None, log=None, run=subprocess.run, 
         if cancelled and cancelled():   # «Cancel» after the last block: the record stays as it was
             raise Refused("cancelled", "cancelled")
         os.replace(trial, record)
+        if track:
+            ownership.record(state, record, old_record)
     finally:
         if os.path.exists(trial):
             os.remove(trial)
