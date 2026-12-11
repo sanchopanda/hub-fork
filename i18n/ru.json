@@ -5038,6 +5038,7 @@
  "web.limbar.collapse": "Свернуть лимиты",
  "web.limbar.expand": "Показать лимиты",
  "web.limbar.none": "данных пока нет",
+ "web.limbar.session_count": "Активных сессий: {count}. С открытым процессом (работают, ждут, свободны) или запускаются; без припаркованных, спящих, завершённых и удалённых сессий.",
  "web.limbar.balance": "{provider}: {left}",
  "web.limbar.balance_none": "{provider}: нет данных",
  "web.limbar.passed": "окно сброшено",

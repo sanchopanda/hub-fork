@@ -80,6 +80,32 @@ class TimelineTest(unittest.TestCase):
         self.assertNotIn("zz", snap["timelines"])
 
 
+class CurrentProvider(unittest.TestCase):
+    def test_current_provider_follows_the_process_not_its_next_model(self):
+        r = views.Reader()
+        own = {"channel": "cli", "owner": True}
+        raw = [
+            {"type": "codex.host", "data": {"on": True, "whole": True, "channel": "core"}},
+            {"type": "session.requested", "entity": "central", "data": {"session_id": "s", "cwd": "/w", "kind": "hub", **own}},
+            {"type": "session.started", "entity": "central", "data": {"session_id": "s"}},
+            # The router can use the model from hub.json when the session has none of its own.
+            {"type": "session.info", "entity": "central", "data": {"host": "opencode", "model": "deepseek/model"}},
+            {"type": "turn.started", "entity": "central", "data": {"marker": None}},
+            {"type": "session.model_set", "entity": "central", "data": {"model": "agy/gemini-4-neon", **own}},
+            {"type": "turn.stopped", "entity": "central"},
+            {"type": "session.started", "entity": "central", "data": {"session_id": "s"}},
+            {"type": "session.info", "entity": "central", "data": {"host": "agy", "model": "gemini-4-neon"}},
+        ]
+        got = []
+        for ev in events(raw):
+            r.feed(ev)
+            rows = r.snapshot()["sessions"]
+            if rows:
+                got.append((rows[0]["current_provider"], rows[0]["process_live"]))
+        self.assertEqual(got, [(p, True) for p in
+                              ("codex", "codex", "opencode", "opencode", "opencode", "agy", "agy", "agy")])
+
+
 class RemovedSessionTimeline(unittest.TestCase):
     def feed_until_removed(self, r):
         for ev in events([

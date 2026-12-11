@@ -78,6 +78,30 @@ def _shown(s):
             **({"parked": True} if s["state"] == "parked" else {})}
 
 
+def current_provider(st, s):
+    """The provider of the open process, not the next model of a busy session.
+
+    The native hosts report their provider in session.info; Claude's stream host reports its model without host.
+    A router may use the hub's default model instead of a session's own. Before init, use the core's model choice.
+    """
+    if s["state"] not in machines.LIVE:
+        return None
+    info = s.get("info") or {}
+    chosen = reducer._provider_key(st, s)
+    reported = info.get("host")
+    if s["state"] in ("busy", "dialog"):
+        if reported in engines.PROVIDERS:
+            return reported
+        if s.get("turn_by"):
+            return s["turn_by"]
+    if s["state"] != "starting":
+        if reported in engines.PROVIDERS and (info.get("model") or not s.get("model") or reported == chosen):
+            return reported
+        if not reported and info.get("model"):
+            return engines.DEFAULT_PROVIDER
+    return chosen
+
+
 def session_status(s):
     """A session's status in one field — for display (page, plugins, clients), from a ready snapshot row (s: cards already
     in pending, parking is state idle, a sleeping session's background is not given); in order, the first match decides. A failed one is failed,
@@ -546,6 +570,8 @@ class Reader:
                                                         "pid")},
                              # who the session's own model runs on (core/engines.py; "" — the hub's default decides)
                              "provider": engines.provider_of(s.get("model")),
+                             # the running provider may differ from the next chosen model until the turn ends
+                             "current_provider": current_provider(st, s), "process_live": s["state"] in machines.LIVE,
                              # the owner chose its model himself (core/switch.py): a change at its parent asks about it
                              "model_pin": bool(s.get("model_pin")),
                              # what the page and the clients read from the session's info; the rest (the built-in command

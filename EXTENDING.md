@@ -83,6 +83,11 @@ the owner is concerned, and a message will bring it up) or `retired` (an executo
 stopped: messages do not wake it); previously the last two were `asleep` with a `parked` or `retired` field. The page
 snapshot and the module slice keep the old shape.
 
+The page's session row also has `process_live` (the core's `machines.LIVE` states, including starting) and
+`current_provider` (the engine of that process, or null without a process). The older `provider` is the session's
+chosen model's provider and may name a different engine during a switch. During startup the choice is shown
+until the host reports its own engine.
+
 **Writing**: only facts, into the core's spool: `core.spool.put(<state>/spool, type, entity, data, src="ext:<name>")`.
 The core writes the fact to the journal and decides what to do with it. The core sets the channel and the sender: a fact
 from an extension (or a module) always has `channel: "plugin"`, `owner: false`, `sender: "ext:<name>"` (for a module,

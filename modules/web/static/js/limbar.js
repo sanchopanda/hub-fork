@@ -94,9 +94,29 @@ export function balanceLines() {
 }
 
 // the strip at the top of the sidebar: a head with an arrow, then one plate per engine, whether or not it has said anything yet.
-// Folded, it is one short line — the engine that is most used and its percent. The fold is the browser's (a look, not a setting).
+// Folded, it is one short line — the central hub's current engine. The fold is the browser's (a look, not a setting).
 const FOLD = "hub.limbar.folded";
 const folded = () => { try { return localStorage.getItem(FOLD) === "1"; } catch { return false; } };
+// Older snapshots have the same process states, with parked/retired flags, but no explicit process/provider fields.
+const live = (s) => s.process_live ?? (!s.parked && !s.retired && ["starting", "idle", "busy", "dialog"].includes(s.state));
+const current = (s) => !live(s) ? null : s.current_provider !== undefined ? s.current_provider
+  : s.info?.host || s.provider || (s.info?.model ? "claude" : null);
+
+function summary(hub, board, now) {
+  const p = hub && current(hub);
+  if (!NAMES[p]) return { text: t("web.limbar.label"), title: "" };
+  const pl = plate(p, board[p], now);
+  if (p === "opencode") {
+    const model = hub.info?.host === p && hub.info?.model || (hub.provider === p ? hub.model : "") || "";
+    const vendor = model.replace(/^opencode\//, "").split("/")[0];
+    const b = S.snap?.opencode_balance?.[vendor];
+    const note = b ? (!b.ok ? t("web.limbar.balance_none", { provider: b.label })
+      : t("web.limbar.balance", { provider: b.label, left: money(b.left, b.currency) })) : t("web.limbar.none");
+    return { text: `${pl.name} · ${note}`, title: pl.title };
+  }
+  return { text: pl.note ? `${pl.name} · ${pl.note}` : `${pl.name} ${pl.pct ?? "—"}${pl.pct === null ? "" : "%"}`, title: pl.title };
+}
+
 export function renderLimbar(host) {
   if (!host) return;
   const board = S.snap?.provider_limits;
@@ -107,12 +127,18 @@ export function renderLimbar(host) {
   const have = S.snap?.engines_installed || {};   // only the engines whose program is on this machine (an older core: all four)
   const plates = ORDER.filter((p) => have[p] !== false).map((p) => ({ p, pl: plate(p, board[p], now) }));
   const shut = folded();
-  const top = plates.filter((x) => x.pl.pct != null).reduce((a, b) => (!a || b.pl.pct > a.pl.pct ? b : a), null);
+  const sessions = S.snap?.sessions || [];
+  const counts = new Map();
+  for (const s of sessions) if (live(s)) {
+    const p = current(s);
+    if (p) counts.set(p, (counts.get(p) || 0) + 1);
+  }
+  const sum = summary(sessions.find((s) => s.kind === "hub"), board, now);
   const head = el("button", "limhead");
   head.type = "button";
   head.setAttribute("aria-expanded", String(!shut));
-  head.title = t(shut ? "web.limbar.expand" : "web.limbar.collapse");
-  head.append(el("span", "limarrow", shut ? "▸" : "▾"), el("span", "limsum", shut ? (top ? `${top.pl.name} ${top.pl.pct}%` : t("web.limbar.label")) : t("web.limbar.label")));
+  head.title = [t(shut ? "web.limbar.expand" : "web.limbar.collapse"), shut ? sum.title : ""].filter(Boolean).join("\n");
+  head.append(el("span", "limarrow", shut ? "▸" : "▾"), el("span", "limsum", shut ? sum.text : t("web.limbar.label")));
   head.addEventListener("click", () => {
     try { localStorage.setItem(FOLD, shut ? "0" : "1"); } catch { /* a browser without storage keeps it until the reload */ }
     renderLimbar(host);
@@ -120,8 +146,11 @@ export function renderLimbar(host) {
   host.classList.toggle("folded", shut);
   host.replaceChildren(head, ...(shut ? [] : plates.map(({ p, pl }) => {
     const b = el("div", "limplate");
+    const n = counts.get(p) || 0, count = el("span", "limcount", String(n));
+    count.title = t("web.limbar.session_count", { count: n });
+    count.setAttribute("aria-label", count.title);
+    b.append(el("span", "limn", pl.name), count);
     if (pl.note) {
-      b.append(el("span", "limn", pl.name));
       if (p !== "opencode" || !board[p]?.spend) b.append(el("span", "limnote", pl.note));
     } else {
       const bar = el("span", "limtrack"), fill = el("span", "limfill");
@@ -132,7 +161,7 @@ export function renderLimbar(host) {
       bar.setAttribute("aria-valuemin", "0");
       bar.setAttribute("aria-valuemax", "100");
       if (pl.pct !== null) bar.setAttribute("aria-valuenow", String(pl.pct));
-      b.append(el("span", "limn", pl.name), bar, el("span", "limp", pl.pct === null ? "—" : `${pl.pct}%`));
+      b.append(bar, el("span", "limp", pl.pct === null ? "—" : `${pl.pct}%`));
       if (pl.info) b.append(el("span", "limin", pl.info));
     }
     if (p === "opencode") for (const l of balanceLines()) b.append(el("span", "limbal", l.text));   // OpenCode has no limit: its accounts are what runs out

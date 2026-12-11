@@ -11868,7 +11868,7 @@ class PageInChrome(test_web.WebTest):
         name, pct, fill, note, title, height, text, info, info_h = rows["claude"]
         self.assertEqual((name, pct, fill, note), ("Claude", "62%", "62%", None))
         self.assertEqual(info, "5 h · resets in 2 h 10 min")                                       # which window and when it resets, without hovering
-        self.assertTrue(text.startswith("Claude62%"))
+        self.assertTrue(text.startswith("Claude062%"))
         self.assertEqual(rows["agy"][7], "Gemini · week · resets in 4 d 0 h")                      # the window closest to the limit, named
         self.assertIn("5 hours: 62%, in 2 h 10 min", title)
         self.assertIn("week: 31%", title)
@@ -11876,7 +11876,7 @@ class PageInChrome(test_web.WebTest):
         self.assertIn("Gemini · 5 hours: 1%", rows["agy"][4])
         self.assertEqual(rows["codex"][0:4], ["Codex", None, None, "no data yet"])                # no bar
         self.assertEqual(rows["opencode"][0:4], ["OpenCode", None, None, None])                  # no visible tokens or bar
-        self.assertEqual(rows["opencode"][6], "OpenCode")
+        self.assertEqual(rows["opencode"][6], "OpenCode1")
         self.assertEqual(rows["opencode"][4], "13 k tokens today, 13 k this week")
         for p, row in rows.items():
             self.assertLess(row[5], 40 if row[7] else 24, p)                                       # the row and its small line: two lines at most
@@ -11936,7 +11936,7 @@ class PageInChrome(test_web.WebTest):
         self.assertEqual(json.loads(got[-1]["eval"]), ["DeepSeek: no data"])
 
     def test_the_limit_plates_fold_to_one_line_and_the_browser_remembers_it(self):
-        # the plates at the top of the sidebar have a head with an arrow: folded, one short line — the most used engine and its percent;
+        # the plates at the top of the sidebar have a head with an arrow: folded, the central hub's engine and its percent;
         # the choice is the browser's (localStorage: a look, not a setting), it stays after a reload
         now = time.time()
         self.ev("limits.read", None, provider="claude", windows=[{"key": "five_hour", "label": "5h", "used": 0.62, "resets": now + 8000},
@@ -11944,6 +11944,8 @@ class PageInChrome(test_web.WebTest):
                 error=None, channel="core", owner=False)
         self.ev("limits.read", None, provider="agy", windows=[{"key": "gemini_seven_day", "label": "Gemini week", "used": 0.84, "resets": now + 4 * 86400}],
                 error=None, channel="core", owner=False)
+        self.ev("session.requested", "central", session_id="s-hub", cwd="/w", kind="hub", model="sonnet")
+        self.ev("session.started", "central", session_id="s-hub")
         head = ("JSON.stringify([document.querySelector('#limbar .limhead')?.textContent || null, document.querySelector('#limbar .limhead')?.getAttribute('aria-expanded'), "
                 "document.querySelectorAll('#limbar .limplate').length, document.querySelector('#limbar').getBoundingClientRect().height])")
         got = self.page({"go": f"http://127.0.0.1:{self.port}/"}, {"until": "document.querySelector('#limbar .limhead')", "ms": 8000}, {"eval": head},
@@ -11953,10 +11955,104 @@ class PageInChrome(test_web.WebTest):
         open_, folded, again, reopened = (json.loads(got[i]["eval"]) for i in (2, 5, 8, 11))
         self.assertEqual((open_[1], open_[2]), ("true", 4))                                 # open: every engine's plate
         self.assertEqual((folded[1], folded[2]), ("false", 0))                              # folded: no plates
-        self.assertIn("Antigravity 84%", folded[0])                                         # the most used engine and its percent
+        self.assertIn("Claude 62%", folded[0])                                              # the hub, not the most used engine
         self.assertLess(folded[3], open_[3] / 2)
         self.assertEqual((again[1], again[2]), ("false", 0))                                # after a reload it is still folded
         self.assertEqual((reopened[1], reopened[2]), ("true", 4))
+        if shots := os.environ.get("HUB_TEST_SHOTS"):
+            self.page({"shot": os.path.join(shots, "limits-claude-expanded.png"), "width": 1300, "height": 844},
+                      {"eval": "document.querySelector('#limbar .limhead').click(); 1"},
+                      {"shot": os.path.join(shots, "limits-claude-folded.png"), "width": 1300, "height": 844})
+
+    def test_limit_plates_follow_the_hub_and_count_live_sessions(self):
+        from core import opencodeaccounts
+        own = {"channel": "cli", "owner": True}
+        now = time.time()
+        for p, used in (("claude", .62), ("agy", .84)):
+            self.ev("limits.read", None, provider=p, windows=[{"key": "five_hour", "used": used, "resets": now + 8000}],
+                    error=None, channel="core", owner=False)
+        self.ev("codex.host", None, on=True, channel="core")
+        self.ev("session.requested", "central", session_id="central", cwd="/w", kind="hub", **own)
+        self.ev("session.started", "central", session_id="central")
+        self.ev("session.model_set", "central", model="codex/gpt-6.2-sol", **own)
+        self.ev("session.started", "central", session_id="central")
+        self.ev("session.info", "central", host="codex", model="gpt-6.2-sol")
+        for n, model in (("waiting", "sonnet"), ("parked", "sonnet"), ("retired", "agy/gemini-4-neon"),
+                         ("removed", "agy/gemini-4-neon"), ("open", "opencode/deepseek/model")):
+            extra = {"executor": True, "raised_by": "central"} if n in ("retired", "removed") else {}
+            self.ev("session.requested", n, session_id=n, cwd="/w", model=model, **extra, **own)
+            self.ev("session.started", n, session_id=n)
+            self.ev("session.model_set", n, model=model, **own)
+            self.ev("session.started", n, session_id=n)
+            if n == "open":
+                self.ev("session.info", n, host="opencode", model="deepseek/model")
+        self.ev("dialog.opened", "waiting")
+        self.ev("turn.started", "open", marker=None)
+        self.ev("session.parked", "parked", channel="core")
+        self.ev("session.stop_requested", "retired", **own)
+        self.ev("session.stop_requested", "removed", **own)
+        self.ev("session.remove_requested", "removed", **own)
+        balances = {"deepseek": {"ok": True, "label": "DeepSeek", "left": 4.9, "currency": "USD"},
+                    "openrouter": {"ok": True, "label": "OpenRouter", "left": 12.3, "currency": "USD"}}
+        patch = mock.patch.object(opencodeaccounts, "peek", lambda state_dir, now=None: balances)
+        patch.start()
+        self.addCleanup(patch.stop)
+        counts = ("JSON.stringify(Object.fromEntries([...document.querySelectorAll('#limbar .limplate')].map(e => "
+                  "[e.dataset.provider, e.querySelector('.limcount')?.textContent])))")
+        summary = "document.querySelector('#limbar .limsum').textContent"
+        toggle = {"eval": "document.querySelector('#limbar .limhead').click(); 1"}
+        shots = os.environ.get("HUB_TEST_SHOTS") or self.state
+        shot = lambda name, width: {"shot": os.path.join(shots, name + ".png"), "width": width, "height": 844}
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/"},
+                        {"until": "document.querySelector('#limbar .limplate[data-provider=opencode] .limbal')"},
+                        {"eval": counts}, {"eval": "document.querySelector('.limcount')?.title"}, shot("limits-expanded", 1300),
+                        toggle, {"eval": summary}, shot("limits-folded", 1300))
+        self.assertEqual(json.loads(got[2]["eval"]), {"claude": "1", "codex": "1", "agy": "0", "opencode": "1"})
+        self.assertIn("open process", got[3]["eval"])
+        self.assertEqual(got[6]["eval"], "Codex · no data yet")
+        # A busy hub retains its engine until the turn ends; a switch changes the selected model immediately.
+        self.ev("turn.started", "central", marker=None)
+        self.ev("session.model_set", "central", model="agy/gemini-4-neon", **own)
+        got = self.page({"eval": "import('/static/js/state.js').then(m => window.__limState = m.S); 1"},
+                        {"until": "window.__limState?.snap?.sessions.find(s => s.kind === 'hub')?.provider === 'agy'"},
+                        {"eval": summary}, toggle, {"eval": counts}, toggle)
+        self.assertEqual(got[2]["eval"], "Codex · no data yet")
+        self.assertEqual(json.loads(got[4]["eval"])["codex"], "1")
+        self.ev("turn.stopped", "central")
+        self.ev("session.started", "central", session_id="central")
+        self.ev("session.info", "central", host="agy", model="gemini-4-neon")
+        got = self.page({"until": f"{summary} === 'Antigravity 84%'"}, toggle, {"eval": counts})
+        self.assertEqual(json.loads(got[-1]["eval"]), {"claude": "1", "codex": "0", "agy": "1", "opencode": "1"})
+        self.ev("session.model_set", "central", model="opencode/deepseek/model", **own)
+        self.ev("session.started", "central", session_id="central")
+        self.ev("session.info", "central", host="opencode", model="deepseek/model")
+        got = self.page({"until": "document.querySelector('#limbar .limplate[data-provider=opencode] .limcount')?.textContent === '2'"},
+                        {"eval": "location.hash = '#/sessions'; 1"}, {"until": "document.querySelector('#app').dataset.view === 'list'"},
+                        shot("limits-expanded-phone", 390),
+                        {"eval": "[...document.querySelectorAll('#limbar .limplate')].every(e => "
+                                 "e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().right <= innerWidth)"},
+                        toggle, {"eval": summary}, shot("limits-folded-phone", 390),
+                        {"eval": "document.querySelector('.limsum').clientWidth > 0 && "
+                                 "document.querySelector('.limsum').scrollWidth <= document.querySelector('.limsum').clientWidth"})
+        self.assertTrue(got[4]["eval"])
+        self.assertEqual(got[-3]["eval"], "OpenCode · DeepSeek: $4.90")
+        self.assertTrue(got[-1]["eval"])
+        # Older snapshots still have the state, parked/retired flags, and explicit provider or host.
+        got = self.page({"eval": "Promise.all([import('/static/js/limbar.js'), import('/static/js/state.js')]).then(([m, {S}]) => {"
+                                 "const save = S.snap; try { S.snap = {provider_limits: save.provider_limits, sessions: ["
+                                 "{kind:'hub',state:'busy',provider:'claude'}, {state:'idle',provider:'agy',parked:true},"
+                                 "{state:'asleep',provider:'codex',retired:true}, {state:'idle',info:{host:'codex'}}]};"
+                                 "const host = document.createElement('div'); m.renderLimbar(host);"
+                                 "window.__oldLimit = host.querySelector('.limsum').textContent;"
+                                 "host.querySelector('.limhead').click(); window.__oldCounts = Object.fromEntries("
+                                 "[...host.querySelectorAll('.limplate')].map(e => [e.dataset.provider,e.querySelector('.limcount')?.textContent]));"
+                                 "host.querySelector('.limhead').click(); S.snap = {provider_limits: save.provider_limits};"
+                                 "m.renderLimbar(host); window.__missingHub = host.querySelector('.limsum').textContent;"
+                                 "S.snap = {}; m.renderLimbar(host); window.__missingBoard = host.hidden;"
+                                 "} finally { S.snap = save; }}); 1"},
+                        {"until": "window.__missingBoard"}, {"eval": "JSON.stringify([window.__oldLimit,window.__oldCounts,window.__missingHub])"})
+        self.assertEqual(json.loads(got[-1]["eval"]), ["Claude 62%", {"claude": "1", "codex": "1", "agy": "0", "opencode": "0"},
+                                                     "Limits of the engines"])
 
     def installed_only(self, *names):
         """The engines whose program the machine has, for the page of this test (core/enginecatalog.installed)."""

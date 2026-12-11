@@ -4924,6 +4924,7 @@
  "web.limbar.collapse": "Fold the limits",
  "web.limbar.expand": "Show the limits",
  "web.limbar.none": "no data yet",
+ "web.limbar.session_count": "Active sessions: {count}. Includes sessions with an open process (working, waiting, idle) or starting; excludes parked, sleeping, retired and removed sessions.",
  "web.limbar.balance": "{provider}: {left}",
  "web.limbar.balance_none": "{provider}: no data",
  "web.limbar.passed": "window reset",
