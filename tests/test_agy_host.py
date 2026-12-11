@@ -325,13 +325,14 @@ class Agy(unittest.TestCase):
         from core import daemon
         from hosts.router import EngineRouter
         from hosts.streamjson import StreamHost
-        with mock.patch.dict(os.environ, {"HUB_AGY_BIN": os.path.join(self.state, "missing"), "HUB_CODEX": "0"}):
+        missing = os.path.join(self.state, "missing")
+        with mock.patch.dict(os.environ, {"HUB_AGY_BIN": missing, "HUB_OPENCODE_BIN": missing, "HUB_CODEX": "0"}):
             self.assertIsInstance(daemon.make_host(self.state), StreamHost)   # no agy: the host as it was
         exe = os.path.join(self.state, "agy")
         with open(exe, "w", encoding="utf-8") as f:
             f.write("#!/bin/sh\n")
         os.chmod(exe, 0o755)
-        with mock.patch.dict(os.environ, {"HUB_AGY_BIN": exe, "HUB_CODEX": "0"}):
+        with mock.patch.dict(os.environ, {"HUB_AGY_BIN": exe, "HUB_OPENCODE_BIN": missing, "HUB_CODEX": "0"}):
             host = daemon.make_host(self.state)
         self.addCleanup(host.shutdown, 1.0)
         self.assertIsInstance(host, EngineRouter)

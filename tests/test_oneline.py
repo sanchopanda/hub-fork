@@ -1014,14 +1014,14 @@ class OpenPowerShell(unittest.TestCase):
 
     def test_the_address_rule_is_the_one_of_core_fetch(self):
         from tests.fakes import pages
-        d = tempfile.mkdtemp(prefix="oneline-ps-cases-")
-        self.addCleanup(platforms.current.rmtree, d)
-        cases = os.path.join(d, "cases.json")
-        with open(cases, "w", encoding="utf-8") as f:
-            json.dump([[u, srv] for u, srv, _ in pages.ASSET_CASES], f)
+        # WSL can pass a Linux script to Windows PowerShell, but a Linux path
+        # inside that script is not a Windows filesystem path. Pass the table
+        # as JSON data instead of a separate file; the same cases reach Asset-Ok.
+        cases = json.dumps([[u, srv] for u, srv, _ in pages.ASSET_CASES]).replace("'", "''")
         r = self.run_ps(f"$S = @{{ Server = '' }}\n"
-                        f"foreach ($c in (Get-Content -Raw -Encoding UTF8 -LiteralPath '{cases}' | ConvertFrom-Json)) "
+                        f"foreach ($c in ('{cases}' | ConvertFrom-Json)) "
                         "{ $S.Server = $c[1]; if (Asset-Ok $c[0]) { Write-Output 1 } else { Write-Output 0 } }\n")
+        self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(r.stdout.split(), ["1" if ok else "0" for _, _, ok in pages.ASSET_CASES], r.stderr)
 
     def test_a_download_follows_the_redirect_with_no_key_and_stops_off_the_hosts(self):

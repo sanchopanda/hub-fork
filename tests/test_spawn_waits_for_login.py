@@ -17,6 +17,7 @@ from core.daemon import Hub
 from hosts.streamjson import StreamHost
 from tests.fakes import exe
 from tests.fakes import cut
+from tests import waiting
 
 FAKE = os.path.join(os.path.dirname(__file__), "fakes", "fake_claude_stream.py")
 
@@ -27,7 +28,7 @@ def claude_script(log, signed):
     return (f"import json, os, runpy, sys\n"
             f"with open({log!r}, 'a') as f:\n"
             f"    f.write(json.dumps({{'argv': sys.argv[1:3], 'cwd': os.getcwd(),"
-            f" 'key': os.environ.get('ANTHROPIC_API_KEY')}}) + '\\n')\n"
+            f" 'key': os.environ.get('ANTHROPIC_API_KEY'), 'accounting': os.environ.get('TEST_LOGIN_ACCOUNTING') == '1'}}) + '\\n')\n"
             f"if sys.argv[1:3] == ['auth', 'status']:\n"
             f"    raw = open({signed!r}).read() if os.path.exists({signed!r}) else None\n"
             f"    if raw:\n"
@@ -51,6 +52,14 @@ class SpawnWaitsForLogin(unittest.TestCase):
         self.claude = exe.script(os.path.join(self.root, "claude"), claude_script(self.log, self.signed))
         self.now = [1_000_000.0]
         self.host = StreamHost(self.state, claude=(self.claude,))
+        # The reader's accounting identity probe uses the same CLI as admission.
+        # Label it in the stand-in's log without changing either probe or its result.
+        login_of = self.host.login_of
+
+        def accounting_login(env, cwd):
+            return login_of({**env, "TEST_LOGIN_ACCOUNTING": "1"}, cwd)
+
+        self.host.login_of = accounting_login
         for k in ("CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
             self.host.env[k] = ""   # whatever the machine running the tests has: the sessions' sign-in is this test's
         self.addCleanup(self.host.kill_server)
@@ -63,11 +72,12 @@ class SpawnWaitsForLogin(unittest.TestCase):
         return [e["entity"] for e in self.events("host.done") if e["data"].get("do") == "spawn"
                 and e["data"].get("result") == "spawned"]
 
-    def asked(self):
-        """How many times Claude Code was asked about its sign-in."""
+    def asked(self, accounting=False):
+        """The sign-in admission probes, or the independent reader identity probes."""
         try:
             with open(self.log) as f:
-                return [json.loads(x) for x in f if json.loads(x)["argv"] == ["auth", "status"]]
+                return [row for row in map(json.loads, f)
+                        if row["argv"] == ["auth", "status"] and row["accounting"] == accounting]
         except FileNotFoundError:
             return []
 
@@ -122,6 +132,9 @@ class SpawnWaitsForLogin(unittest.TestCase):
         self.request()
         self.request("maps", role="agent")
         self.assertEqual(self.spawned(), ["hub-core", "maps"])
+        # Both readers independently ask for the accounting identity after the
+        # admission probe; wait for those calls before counting the admission probe.
+        self.assertTrue(waiting.until(lambda: len(self.asked(accounting=True)) == 2, 10))
         self.assertEqual(len(self.asked()), 1)
         self.assertEqual(self.events("core.login_missing"), [])
 
