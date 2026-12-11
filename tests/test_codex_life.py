@@ -487,6 +487,7 @@ class Returning(unittest.TestCase):
                            (StreamHost(self.state, claude=(sys.executable, FAKE_CLAUDE)), None)):
             hub = Hub.__new__(Hub)
             hub.host, hub.state, hub.config, hub.state_dir, hub.settings_known = host, {"sessions": {}}, {}, self.state, True
+            hub.setup_waiting = False   # an existing hub is past its one-time engine choice
             hub.record, hub.ensure_jobs = lambda *a, **k: None, lambda: None
             with mock.patch.object(system, "off", return_value=False), \
                     mock.patch.object(system, "specs", return_value=[("hub-dev", self.DATA), ("agent-dev", self.DATA)]), \

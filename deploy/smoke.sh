@@ -169,6 +169,40 @@ page() {   # within a minute, or hub-up died and its output says why
   done
 }
 
+choice() {   # a new hub starts no sessions until the owner confirms the stand-in CLI
+  py - "$PORT" "$STUBS/claude" "$LINE" <<'EOF'
+import json, os, sys, urllib.error, urllib.request
+port, stub, line = sys.argv[1:]
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+def request(path, body=None):
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}",
+                                 data=json.dumps(body).encode() if body is not None else None,
+                                 headers={"X-Hub": "1", "Content-Type": "application/json"})
+    with opener.open(req, timeout=30) as response:
+        return response.status, json.load(response)
+try:
+    _, setup = request("/api/setup?full=0")
+except urllib.error.HTTPError as error:
+    if line and error.code == 404:
+        sys.exit(0)   # a delivery line may still install a release before the setup API
+    raise
+choice = setup.get("provider_choice")
+if line and choice is None:
+    sys.exit(0)   # a release before the one-time choice keeps its original behavior
+if not choice:
+    sys.exit("new installation did not offer an engine choice")
+_, snap = request("/api/snapshot")
+if setup.get("ready") or snap.get("sessions"):
+    sys.exit("a session started before the owner chose an engine")
+actual = (choice.get("current", {}).get("claude") or {}).get("path")
+if "claude" not in choice.get("installed", []) or not actual or os.path.realpath(actual) != os.path.realpath(stub):
+    sys.exit("the smoke stand-in was not found; refusing to install or sign in to a real engine")
+code, confirmed = request("/api/setup/host", {"host": "claude", "id": None})
+if code != 202 or confirmed.get("host") != "claude":
+    sys.exit("the explicit choice was not accepted")
+EOF
+}
+
 status() {   # the core has read hub.json: `hub status` shows the hub session from the journal
   i=0
   until "$BIN/hub" status --json > "$WORK/status.json" 2>&1 && py - "$WORK/status.json" <<'EOF'
@@ -228,4 +262,5 @@ phase page page || exit
 if [ -z "$UP_PID" ] && [ -f "$STATE/hub-up.json" ]; then   # the line's hub-up in the background: checked gone at the end
   UP_PID=$(py -c 'import json,sys; print(json.load(open(sys.argv[1]))["pid"])' "$STATE/hub-up.json" 2>/dev/null)
 fi
+phase choice choice || exit
 phase status status

@@ -41,7 +41,7 @@ class Smoke(unittest.TestCase):
                 out, _ = p.communicate()
             self.fail("smoke.sh overstayed 300 s:\n" + out)
         self.assertEqual(p.returncode, 0, out)
-        for phase in ("install", "start", "page", "status", "uninstall", "clean"):
+        for phase in ("install", "start", "page", "choice", "status", "uninstall", "clean"):
             self.assertRegex(out, rf"(?m)^phase {phase} ok ", out)
         self.assertTrue(out.rstrip().endswith("SMOKE OK"), out)
         self.assertEqual(os.listdir(home), [])   # the caller's home is not where it installs
