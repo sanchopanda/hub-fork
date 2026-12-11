@@ -658,7 +658,35 @@ def source(repo, tag, work):
     return local
 
 
-def licenses(top, versions, plat, used, skipped, code, dist=None, built=None):
+def source_licenses(specs, plat, cache, dest):
+    """License files absent from a binary archive, from its exact pinned source.
+
+    Read only the named regular files; never extract a source archive into the environment.
+    """
+    used = []
+    for spec in specs:
+        if plat not in spec["platforms"]:
+            continue
+        archive = get(pin_part(spec), cache)
+        with tarfile.open(archive) as t:
+            for name, rel in spec["members"].items():
+                if not _safe(rel) or not rel or "\\" in rel:
+                    raise Refused("source license has an invalid destination")
+                try:
+                    member = t.getmember(name)
+                except KeyError:
+                    raise Refused("pinned source lacks its named license") from None
+                if not member.isreg() or not 0 < member.size <= (1 << 20):
+                    raise Refused("pinned source license is not a small regular file")
+                path = os.path.join(dest, *rel.split("/"))
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with t.extractfile(member) as f, open(path, "xb") as out:
+                    shutil.copyfileobj(f, out)
+        used.append(spec)
+    return used
+
+
+def licenses(top, versions, plat, used, skipped, code, dist=None, built=None, cache=None, flavor="team"):
     """licenses/: the license files of every part and VERSIONS.json — what went in and where its sources are.
     dist — {part: its .dist-info folder}: a wheel's license files are there (licenses/<part>/…), its version may be the
     pin's; built — {part: its wheel built from source}: the sources it was built from and the OpenSSL license beside it
@@ -702,6 +730,10 @@ def licenses(top, versions, plat, used, skipped, code, dist=None, built=None):
                     rel = os.path.relpath(os.path.join(d, n), where)
                     os.makedirs(os.path.join(lic, key, os.path.dirname(rel)), exist_ok=True)
                     shutil.copy2(os.path.join(d, n), os.path.join(lic, key, rel))
+        if flavor == "open" and item.get("license_sources"):
+            taken = source_licenses(item["license_sources"], plat, cache, os.path.join(lic, key, "sources"))
+            if taken:
+                about["license_sources"] = taken
     later = {p["key"]: {k: p[k] for k in ("url", "sha256", "size")}
              for p in fetch.parts(versions, plat, bundled=False) if versions[p["key"]].get("bundle") is False}
     with open(os.path.join(lic, "VERSIONS.json"), "w") as f:
@@ -945,7 +977,7 @@ def build(plat, out, repo=None, tag=None, origin=None, issues=None, download=Non
         with open(os.path.join(top, "paths.json"), "w") as f:   # the shell's own map of its programs (S5–S7)
             json.dump(paths, f, indent=1)
         licenses(top, versions, plat, used, skipped, code, {k: os.path.join(site, d) for k, (_, _, d) in installed.items()},
-                 built)
+                 built, cache=cache, flavor=flavor)
         sheet = {"platform": plat, "tag": tag, "code": code, "runtime": versions["runtime"], "parts": {}, "arch": arch}
         for key in used:
             disk, count = installed[key][:2] if key in installed else tree(os.path.join(rt, key))

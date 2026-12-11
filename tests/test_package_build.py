@@ -719,6 +719,24 @@ class Factory(unittest.TestCase):
             with self.assertRaises(self.build.Refused):
                 self.build.build_jobs()
 
+    def test_missing_binary_notices_are_taken_only_from_pinned_source(self):
+        tgz(os.path.join(self.src, "source.tar.gz"),
+            {"source/COPYING": (b"license text", 0o644)})
+        spec = {**self.pin("source.tar.gz"), "platforms": ["mac-x64"],
+                "members": {"source/COPYING": "COPYING"}}
+        dest = os.path.join(self.out, "licenses")
+        os.makedirs(dest)
+        self.assertEqual(self.build.source_licenses([spec], "linux-x64", self.cache, dest), [])
+        self.assertEqual(self.build.source_licenses([spec], "mac-x64", self.cache, dest), [spec])
+        with open(os.path.join(dest, "COPYING"), "rb") as f:
+            self.assertEqual(f.read(), b"license text")
+        bad = {**spec, "members": {"source/MISSING": "second"}}
+        with self.assertRaises(self.build.Refused):
+            self.build.source_licenses([bad], "mac-x64", self.cache, dest)
+        bad = {**spec, "sha256": "0" * 64}
+        with self.assertRaises(self.build.Refused):
+            self.build.source_licenses([bad], "mac-x64", self.cache, dest)
+
     def test_a_part_with_a_program_of_another_platform_stops_the_build(self):
         v = self.versions("linux-x64")
         tgz(os.path.join(self.src, "gh.tar.gz"), {"gh_1_x/bin/gh": (ARM_MACHO, 0o755), "gh_1_x/LICENSE": (b"MIT", 0o644)})
