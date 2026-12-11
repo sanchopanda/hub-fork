@@ -38,7 +38,7 @@ ZONES = (
                   "core/net.py", "core/nethttp.py", "core/liaison.py", "core/chats.py", "core/chatscli.py",
                   "core/bus.py", "core/busd.py", "core/busrelay.py", "core/cryptolib.py",
                   "core/busstate.py", "core/ghauth.py", "core/mcplogin.py", "core/profiles.py", "core/codexpool.py", "core/codexslot.py",
-                  "core/providers.py", "core/accountprobe.py", "core/netprobe.py", "core/cutout.py", "core/embed.py", "hosts/codex_mcp.py",
+                  "core/providers.py", "core/accountprobe.py", "core/netprobe.py", "core/opencodeaccounts.py", "core/cutout.py", "core/embed.py", "hosts/codex_mcp.py",
                   "core/supportbundle.py", "core/hubexport.py", "bin/hub-part", "bin/hub-gateway", "bin/hub-conduit", "bin/hub-stats",
                   "bin/hub-bus-relay")),
     # ^ data that leaves the hub, sign-ins, the hub bus
