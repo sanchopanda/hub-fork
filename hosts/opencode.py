@@ -42,6 +42,8 @@ DOWN = "oc.down"          # the server's stream ended: open turns end with an er
 IDLE = 30 * 60            # s without a live session: the server is stopped (research 4.1)
 START_WAIT = 30           # s the server may take to say which port it listens on
 LISTENING = re.compile(r"listening on https?://[^:/\s]+:(\d+)")
+MCP_UNSUPPORTED = ("OpenCode: addressed MCP is not supported — this engine cannot isolate MCP configuration "
+                   "by hub session")
 NOTE = ("You work in OpenCode under the hub. The hub's commands (`hub send`, `hub task note`, `hub waiting`…) are in the "
         "shell; how to use them — the hub-base:hub skill. You do not have Claude Code's tools (AskUserQuestion, TaskStop, "
         "run_in_background) — read the rules about them as about your own counterparts; a question to the owner is the "
@@ -244,13 +246,47 @@ class OpencodeHost(StreamHost):
         self.maintain()
         return super().stamped()
 
+    def _check_mcp(self, name, tools, kind, cwd, project, effort, model):
+        """Refuse a requested MCP set before touching the shared server, even on resume.
+
+        In OpenCode 1.18, MCP clients are directory-scoped, not session-scoped. A separate process is not enough:
+        OPENCODE_CONFIG_CONTENT merges with global config, and organization and managed config load after it.
+        There is no strict allowlist of MCP sources before initialization. Do not translate grants into native config,
+        nor claim that the ordinary OpenCode mode isolates its existing native configuration.
+        """
+        context = dict(name=name, tools=list(tools), kind=kind, cwd=cwd, project=project)
+        if self.mcp_servers(**context):
+            raise RuntimeError(MCP_UNSUPPORTED)
+        # The catalog resolver alone excludes the project's MCP; use its launch policy too. Read only MCP flags,
+        # not other tools/skills. Refuse malformed or unreadable configurations rather than assume they are empty.
+        flags = iter(self.tool_flags(**context, effort=effort, model=model))
+        for flag in flags:
+            if flag == "--mcp-config":
+                value = next(flags, "")
+            elif flag.startswith("--mcp-config="):
+                value = flag.split("=", 1)[1]
+            else:
+                continue
+            try:
+                if value.lstrip().startswith("{"):
+                    config = json.loads(value)
+                else:
+                    with open(value, encoding="utf-8") as f:
+                        config = json.load(f)
+                servers = config.get("mcpServers")
+            except (OSError, ValueError, AttributeError):
+                raise RuntimeError(MCP_UNSUPPORTED) from None
+            if not isinstance(servers, dict) or servers:
+                raise RuntimeError(MCP_UNSUPPORTED)
+
     def spawn(self, name, session_id, resume=False, cwd=None, mode=None, tools=(), project="all", kind="work",
               profile=None, about=None, agents=(), effort=None, model=None, executor_of=None, lang=None,
               minihub=False, uncommitted=None, bus=None, ui_lang=None, liaison=False, spec=None, spec_boss=False, project_rules=None, **_):
+        cwd = existing_cwd(cwd)
+        self._check_mcp(name, tools, kind, cwd, project, effort, model)
         if self.alive(name):
             return "already running"
         self.procs.pop(name, None)
-        cwd = existing_cwd(cwd)
         agent_file = self.agent_file(profile, name, about, ui_lang) if profile else None
         env = native.environment(self, name, agent_file, {"cwd": cwd, "kind": kind, "model": model, "account": None,
                                                            "agent": profile, "resume": bool(resume)})
@@ -454,6 +490,9 @@ class OpencodeHost(StreamHost):
 
     def mcp_status(self, name, **_):
         return None
+
+    def mcp_set(self, name, tools=(), live=(), **_):
+        raise RuntimeError(MCP_UNSUPPORTED)
 
     def mcp_reconnect(self, name, server, **_):
         return None

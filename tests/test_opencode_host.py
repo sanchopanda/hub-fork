@@ -98,6 +98,96 @@ class Opencode(unittest.TestCase):
         self.assertEqual(h.server.popen.pid, first)
         self.assertEqual(sorted(h.sessions()), ["a", "b"])
 
+    def mcp_catalog(self, h, cfg=None):
+        from core import catalog
+        entries = {
+            "neutral": {"kind": "mcp", "server": {"command": sys.executable, "args": ["-V"]}},
+            "skill": {"kind": "plugin", "path": self.cwd},
+            "bundle": {"kind": "plugin", "path": self.cwd, "with": ["neutral"]},
+        }
+        cfg = cfg or {}
+        h.tool_flags = lambda **kw: catalog.launch_flags(
+            cfg=cfg, catalog=entries, state_dir=self.state, **kw)
+        h.mcp_servers = lambda **kw: catalog.session_servers(cfg=cfg, catalog=entries, **kw)
+
+    def test_addressed_mcp_refused_before_server_start(self):
+        h = self.host()
+        self.mcp_catalog(h)
+        with self.assertRaisesRegex(RuntimeError, "addressed MCP"):
+            self.spawn(h, tools=["neutral"])
+        self.assertIsNone(h.server)
+        self.assertFalse(h.alive("a"))
+        self.assertEqual(self.posts(), [])
+        self.assertFalse(os.path.exists(os.path.join(self.state, "sessions", "a", "mcp.json")))
+
+    def test_mcp_refusal_does_not_change_another_live_session(self):
+        h = self.host()
+        self.mcp_catalog(h)
+        self.spawn(h, name="a")
+        server = h.server
+        with self.assertRaisesRegex(RuntimeError, "addressed MCP"):
+            self.spawn(h, name="b", tools=["neutral"])
+        self.assertIs(h.server, server)
+        self.assertEqual(h.sessions(), ["a"])
+        self.assertEqual(len(self.posts("/session")), 1)
+        with self.assertRaisesRegex(RuntimeError, "addressed MCP"):
+            self.spawn(h, name="a", resume=True, tools=["neutral"])
+        self.assertIs(h.server, server)
+        self.assertTrue(h.alive("a"))
+        # After the requested grant is revoked, the ordinary session starts.
+        self.assertEqual(self.spawn(h, name="b"), "spawned")
+        self.assertEqual(sorted(h.sessions()), ["a", "b"])
+
+    def test_implicit_mcp_in_base_or_bundle_is_refused(self):
+        for cfg, tools in [({"base": ["neutral"]}, []), ({}, ["bundle"])]:
+            with self.subTest(cfg=cfg, tools=tools):
+                h = self.host()
+                self.mcp_catalog(h, cfg)
+                with self.assertRaisesRegex(RuntimeError, "addressed MCP"):
+                    self.spawn(h, tools=tools)
+                self.assertIsNone(h.server)
+
+    def test_non_mcp_tool_set_keeps_the_ordinary_launch(self):
+        h = self.host()
+        self.mcp_catalog(h)
+        self.assertEqual(self.spawn(h, tools=["skill"]), "spawned")
+
+    def test_project_mcp_obeys_project_policy(self):
+        h = self.host()
+        self.mcp_catalog(h)
+        with open(os.path.join(self.cwd, ".mcp.json"), "w", encoding="utf-8") as f:
+            json.dump({"mcpServers": {"neutral": {"command": sys.executable, "args": ["-V"]}}}, f)
+        with self.assertRaisesRegex(RuntimeError, "addressed MCP"):
+            self.spawn(h)
+        self.assertIsNone(h.server)
+        self.assertEqual(self.spawn(h, project="none"), "spawned")
+
+    def test_empty_project_mcp_does_not_break_the_ordinary_launch(self):
+        h = self.host()
+        self.mcp_catalog(h)
+        with open(os.path.join(self.cwd, ".mcp.json"), "w", encoding="utf-8") as f:
+            json.dump({"mcpServers": {}}, f)
+        self.assertEqual(self.spawn(h), "spawned")
+
+    def test_invalid_project_mcp_is_refused_before_start(self):
+        h = self.host()
+        self.mcp_catalog(h)
+        with open(os.path.join(self.cwd, ".mcp.json"), "w", encoding="utf-8") as f:
+            f.write("not a configuration")
+        with self.assertRaisesRegex(RuntimeError, "addressed MCP"):
+            self.spawn(h)
+        self.assertIsNone(h.server)
+
+    def test_live_mcp_set_is_explicitly_refused_without_server_requests(self):
+        h = self.host()
+        self.mcp_catalog(h)
+        self.spawn(h)
+        before = self.posts()
+        with self.assertRaisesRegex(RuntimeError, "addressed MCP"):
+            h.mcp_set("a", tools=["neutral"], live=["neutral"])
+        self.assertEqual(self.posts(), before)
+        self.assertTrue(h.alive("a"))
+
     def permission_host(self):
         h = self.host()
         h.server = mock.Mock()
