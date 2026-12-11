@@ -162,7 +162,7 @@ button.chip:hover { color: var(--foreground); border-color: var(--input); }
 .icon.kit-img { width: 16px; height: 16px; }
 .avatar.kit-img { width: 1.15em; height: 1.15em; }
 .chip-glyph.kit-img, .g-img.kit-img { width: 1.15em; height: 1.15em; vertical-align: -0.2em; }
-/* "smooth" themes — images are not pixel art (Icons8 icons and the like): smooth them when scaled down */
+/* "smooth" themes — images are not pixel art: smooth them when scaled down */
 :root.theme-smooth .kit-img { image-rendering: auto; }
 /* headings only: names in the list set in the theme font (a pixel font is wide) got clipped */
 main > .head h2, .head h2, .day, .sched-title, .tw-top h2 { font-family: var(--font-display, var(--font)); }

@@ -74,7 +74,7 @@ export function avatarNode(emoji, cls = "avatar") {
   return s;
 }
 
-// Icons8 icons (the m_outlined pack, the list is in icons8.json) from the /static/icons.svg sprite; a theme's own icon takes over
+// Lucide icons from the /static/icons.svg sprite; the theme's own icon takes over
 // alt — the icon to take when the theme has no own name (a theme-only icon such as the quote mark)
 export function icon(name, alt) {
   if (alt && !kit.icons[name]) name = alt;

@@ -14,19 +14,12 @@ files are named in the "Where" column.
 | Mermaid | 11.17.2 | MIT, with the bundled packages listed below | `modules/web/vendor/mermaid.min.js` |
 | Onest | n/a (copyright 2021) | SIL OFL 1.1 | `modules/web/static/fonts/onest-*.woff2` |
 | Geist Mono | n/a (copyright 2024) | SIL OFL 1.1 | `modules/web/static/fonts/geist-mono-*.woff2` |
-| Material Icons: `dashboard`, `mic` | n/a | Apache-2.0 | symbols `i-board` and `i-mic` in `modules/web/static/icons.svg` |
+| Lucide icons (including Feather-derived icons) | 0.468.0 | ISC / MIT | `modules/web/static/icons.svg`, `modules/files/static/icons.svg`, and the Clean theme icon files listed below |
 | Clean (the page's default theme) | 0.1.0, commit 1861631 | MIT | `modules/web/static/clean/` (`clean.css`, `clean.js`, `rows.js`, `fit.js`, `usage.js`; the license is `LICENSE` there) |
 | Clean characters (AI-generated) | n/a | Apache-2.0 | `modules/web/static/clean/a/clay-*.png` |
 | Geist | n/a (copyright 2024) | SIL OFL 1.1 | `modules/web/static/clean/f/GeistVariable.woff2` |
 | Lora (Bold) | n/a (copyright 2011) | SIL OFL 1.1 | `modules/web/static/clean/lora-700-*.woff2` |
 | Emoji names (CLDR annotations) | 49.0.0 | Unicode License v3 | `modules/web/static/emoji/*.json` (the license text is `UNICODE-LICENSE.txt` there) |
-| Icons8 icons | n/a | Icons8 LLC, distributed with its permission as part of Hub by Icons8 (not Apache-2.0) | below |
-
-## Material Icons
-
-The `dashboard` (outlined) and `mic_none` glyphs are from Material Icons by Google
-(https://github.com/google/material-design-icons), licensed under the Apache License 2.0. They are used as the `i-board`
-and `i-mic` symbols.
 
 ## Fonts
 
@@ -44,7 +37,7 @@ CSS properties.
 
 Its characters, the 24 session pictures `modules/web/static/clean/a/clay-*.png`, are AI-generated images made for the
 theme by its author, who gives them under the Apache License 2.0, as the hub. The Hub's own picture `a/hub.png` is not one
-of them: it is the Hub's mark (see the end of the Icons8 icons section below).
+of them: it is the Hub's mark (see below).
 
 Its fonts: Geist (Copyright 2024 The Geist Project Authors, https://github.com/vercel/geist-font) and Lora (Copyright
 2011 The Lora Project Authors, https://github.com/cyrealtype/Lora-Cyrillic), SIL Open Font License 1.1; the license
@@ -60,20 +53,18 @@ modification and distribution when the copyright and permission notice goes with
 selection and the order of the emoji follow the `emoji-test.txt` of Emoji 16.0 (only which emoji, no text of it is
 copied), the names are CLDR's as they are.
 
-## Icons8 icons
+## Lucide icons
 
-The icons listed here are by Icons8 LLC. They are not covered by the Apache License 2.0 of the hub: Icons8 LLC
-permits distributing them as part of Hub by Icons8, unchanged in content, with this notice. Using them outside Hub by Icons8
-is subject to the Icons8 license terms.
+The fork replaces the original Icons8 icon packs with independently licensed Lucide icons. SVG geometry comes from
+the `lucide-static` 0.468.0 package (https://registry.npmjs.org/lucide-static/-/lucide-static-0.468.0.tgz),
+with npm integrity `sha512-JvpWui2umxRyEVMoETfMzb+qKqibV/sdoqJbKmW1JLdkuhXluJKoO6NqCbvCK/vAbUuH5bTEFD4T6uECsrNcnA==`,
+with stroke colors adapted to the page and symbol identifiers retained for compatibility. The licensor's ISC and
+Feather MIT notices are preserved in `modules/web/static/LUCIDE-LICENSE.txt`.
+The two registry filenames (`modules/web/icons8.json` and `modules/web/static/clean/icons8.json`) are retained for
+compatibility, but contain Lucide names rather than Icons8 IDs. The Clean theme's `sidebar.svg` is the theme author's
+own MIT artwork and is unchanged. The original Icons8 glyphs in these packs are not included in this fork release.
 
-- The `m_outlined` symbols of `modules/web/static/icons.svg`, except `i-board` and `i-mic` (Material Icons, above); the
-  list with their Icons8 ids is `modules/web/icons8.json`.
-- The symbols of `modules/files/static/icons.svg` (the same pack; their Icons8 ids are in the comment at the top of the file).
-- The Forma Regular icons of the Clean theme: `modules/web/static/clean/*.svg`, `modules/web/static/clean/i/` and
-  `modules/web/static/clean/id/`; the list with their Icons8 ids is `modules/web/static/clean/icons8.json`.
-  `sidebar.svg` is drawn by the theme's author in the same style and goes with the theme under MIT.
-
-The hub's mark is not one of them: it is the project's own work under the Apache License 2.0, like the
+The hub's mark is the project's own work under the Apache License 2.0, like the
 code. It was drawn for Hub in Figma by Icons8, and Icons8 gives it under the repository's licence — `modules/web/favicon.svg`,
 `modules/web/static/favicon/`, `modules/web/static/clean/a/hub.png`, `media/brand/hub-logo.png`, the app icons of
 `modules/web/static/icons/` and the Mac launcher's `logo.icns`.
@@ -245,3 +236,10 @@ tmux, git, Tailscale and the browsers. The release packages built with `tools/pa
 time (python-build-standalone, Node.js, git, GitHub CLI, ffmpeg, chrome-devtools-mcp; versions, licenses and sources in
 `tools/package/versions.json`); they are not stored in the repository, and their license files go into the package
 (`licenses/`). Chrome for Testing is not in the packages: it is downloaded separately from its own address.
+
+The Linux FFmpeg binaries are BtbN's LGPL version 3 shared builds
+([FFmpeg source](https://github.com/FFmpeg/FFmpeg/tree/8dca1586f468bfcbb78ae3ed618af1361d9f140a),
+[build recipe](https://github.com/BtbN/FFmpeg-Builds/tree/5031c6f1082414e53688d39e521849905071070d)).
+The macOS FFmpeg binaries are built from FFmpeg 8.1.3 under LGPL version 2.1 or later
+([source](https://ffmpeg.org/releases/ffmpeg-8.1.3.tar.xz)); the configure options are in
+`tools/package/versions.json`. Both builds run FFmpeg as a separate executable.

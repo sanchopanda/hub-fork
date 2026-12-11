@@ -1,202 +1,195 @@
 {
   "version": 2,
   "icons": {
-    "pack": "forma-regular",
-    "sizes": [
-      12,
-      16
-    ],
-    "color": "#62626B",
+    "pack": "lucide",
     "items": {
       "search": {
-        "id": "C09JPbdkQ56U",
-        "commonName": "search"
+        "source": "Lucide",
+        "name": "search"
       },
       "menu": {
-        "id": "s5X3mMQFscOy",
-        "commonName": "menu"
+        "source": "Lucide",
+        "name": "menu"
       },
       "sleep": {
-        "id": "RqZDPsFYKyWN",
-        "commonName": "sleep"
+        "source": "Lucide",
+        "name": "moon"
       },
       "send": {
-        "id": "G7Ujm3KGvIqq",
-        "commonName": "up"
+        "source": "Lucide",
+        "name": "arrow-up"
       },
       "attach": {
-        "id": "i1PiQepbTYbk",
-        "commonName": "attach"
+        "source": "Lucide",
+        "name": "paperclip"
       },
       "mic": {
-        "id": "kbYzjyZXeFT6",
-        "commonName": "microphone"
+        "source": "Lucide",
+        "name": "mic"
       },
       "settings": {
-        "id": "joMA2T1iP8wu",
-        "commonName": "settings"
+        "source": "Lucide",
+        "name": "settings"
       },
       "allow": {
-        "id": "mjbmZaqL8EJr",
-        "commonName": "checkmark"
+        "source": "Lucide",
+        "name": "check"
       },
       "deny": {
-        "id": "Qgjnp78cDeJi",
-        "commonName": "delete-sign"
+        "source": "Lucide",
+        "name": "x"
       },
       "stop": {
-        "id": "F4ozrcANZXFK",
-        "commonName": "stop"
+        "source": "Lucide",
+        "name": "square"
       },
       "clock": {
-        "id": "i0JZUzTEcNXe",
-        "commonName": "clock"
+        "source": "Lucide",
+        "name": "clock"
       },
       "info": {
-        "id": "HyKDhVbpQqOT",
-        "commonName": "info"
+        "source": "Lucide",
+        "name": "info"
       },
       "board": {
-        "id": "dgP9l9i4eeZV",
-        "commonName": "checklist"
+        "source": "Lucide",
+        "name": "clipboard-list"
       },
       "browser": {
-        "id": "JzT3hQt4K6YH",
-        "commonName": "open-in-browser"
+        "source": "Lucide",
+        "name": "external-link"
       },
       "flow": {
-        "id": "IwtHxrFuX18I",
-        "commonName": "flow-chart"
+        "source": "Lucide",
+        "name": "workflow"
       },
       "copy": {
-        "id": "9jzEy0n2rleA",
-        "commonName": "copy"
+        "source": "Lucide",
+        "name": "copy"
       },
       "reply": {
-        "id": "VKrv4hKyreHf",
-        "commonName": "undo"
+        "source": "Lucide",
+        "name": "reply"
       },
       "quote": {
-        "id": "Jqpd8DduHipC",
-        "commonName": "response",
-        "note": "the quote mark inside a sent bubble (i/quote.svg, id/quote.svg); the Reply action everywhere is undo"
+        "source": "Lucide",
+        "name": "quote"
       },
       "react": {
-        "id": "yTE6bJv3ee2S",
-        "commonName": "happy"
+        "source": "Lucide",
+        "name": "smile-plus"
       },
       "bell": {
-        "id": "ftMXZGFfen2R",
-        "commonName": "appointment-reminders"
+        "source": "Lucide",
+        "name": "bell"
       },
       "noentry": {
-        "id": "w0r5Nq4TJ6EA",
-        "commonName": "no-entry"
+        "source": "Lucide",
+        "name": "ban"
       },
       "keyboard": {
-        "id": "6MIgg8WXTZRf",
-        "commonName": "keyboard"
+        "source": "Lucide",
+        "name": "keyboard"
       },
       "chevron-down": {
-        "id": "PV7862g86VOa",
-        "commonName": "expand-arrow"
+        "source": "Lucide",
+        "name": "chevron-down"
       },
       "more": {
-        "id": "f3LMVTxlMnYE",
-        "commonName": "more",
-        "platform": "forma-regular-filled"
+        "source": "Lucide",
+        "name": "ellipsis"
       },
       "video-call": {
-        "id": "MCgU0vEzU84d",
-        "commonName": "video-call"
+        "source": "Lucide",
+        "name": "video"
       },
       "trash": {
-        "id": "JRXkOTi0ElIu",
-        "commonName": "trash"
+        "source": "Lucide",
+        "name": "trash-2"
       },
       "plus": {
-        "id": "VqxLf3Y9RVLk",
-        "commonName": "plus-math"
+        "source": "Lucide",
+        "name": "plus"
       },
       "next-page": {
-        "id": "9Sopp4DKxAyT",
-        "commonName": "forward"
+        "source": "Lucide",
+        "name": "chevron-right"
       },
       "shortcut": {
-        "id": "eXJarusvSTae",
-        "commonName": "shortcut"
+        "source": "Lucide",
+        "name": "command"
       },
       "close": {
-        "id": "Qgjnp78cDeJi",
-        "commonName": "delete-sign"
+        "source": "Lucide",
+        "name": "x"
       },
       "auto-sort": {
-        "id": "QkRhaWJoR0ym",
-        "commonName": "sorting-arrows"
+        "source": "Lucide",
+        "name": "arrow-down-up"
       },
       "reset-groups": {
-        "id": "zZuhf5Ir0HDN",
-        "commonName": "replay"
+        "source": "Lucide",
+        "name": "rotate-ccw"
       },
       "folder": {
-        "id": "AMPR2zSwInml",
-        "commonName": "folder-invoices"
+        "source": "Lucide",
+        "name": "folder"
       },
       "queue": {
-        "id": "EVNIdw9lheVM",
-        "commonName": "generic-sorting"
+        "source": "Lucide",
+        "name": "list-ordered"
       },
       "now": {
-        "id": "rP41Qs5B77oi",
-        "commonName": "enter-2"
+        "source": "Lucide",
+        "name": "circle-dot"
       },
       "key": {
-        "id": "kVKdB5BnYQ0h",
-        "commonName": "key-security"
+        "source": "Lucide",
+        "name": "key-round"
       },
       "check": {
-        "id": "mjbmZaqL8EJr",
-        "commonName": "checkmark"
+        "source": "Lucide",
+        "name": "check"
       },
       "active": {
-        "id": "fDa7Jx8Z0rdW",
-        "commonName": "checked"
+        "source": "Lucide",
+        "name": "activity"
       },
       "list": {
-        "id": "Ah1tCJqU41Lq",
-        "commonName": "list"
+        "source": "Lucide",
+        "name": "list"
       },
       "bars": {
-        "id": "yDMbZ2iSo6qO",
-        "commonName": "equal-sign"
+        "source": "Lucide",
+        "name": "chart-no-axes-column"
       },
       "usage": {
-        "id": "yrMoG15stQ5p",
-        "commonName": "bar-chart"
+        "source": "Lucide",
+        "name": "chart-pie"
       },
       "chevron": {
-        "id": "PV7862g86VOa",
-        "commonName": "expand-arrow"
+        "source": "Lucide",
+        "name": "chevron-down"
       },
       "account": {
-        "id": "Or3Eb98tGbJL",
-        "commonName": "user"
+        "source": "Lucide",
+        "name": "user-round"
       },
       "failed": {
-        "id": "Qgjnp78cDeJi",
-        "commonName": "delete-sign"
+        "source": "Lucide",
+        "name": "circle-alert"
       },
       "compass": {
-        "id": "agP5MiwyBE5K",
-        "commonName": "compass"
+        "source": "Lucide",
+        "name": "compass"
       },
       "question": {
-        "id": "bR7fM8NSPDhL",
-        "commonName": "question-mark"
+        "source": "Lucide",
+        "name": "circle-help"
       },
       "star": {
-        "id": "KuQXYVYhKuCb",
-        "commonName": "star"
+        "source": "Lucide",
+        "name": "star"
       }
     }
   }

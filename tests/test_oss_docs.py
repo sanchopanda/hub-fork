@@ -433,11 +433,37 @@ class Docs(unittest.TestCase):
             self.assertIn(needle, notices)
         for path in re.findall(r"`((?:modules|media)/[^`]+)`", notices):
             self.assertTrue(glob.glob(os.path.join(ROOT, path)), f"no {path}")
-        # the hub's own mark goes under the code's license (owner's decision): not in the list of the page's icons whose
-        # license the Icons8 section names
+        # the hub's own mark goes under the code's license, not the page's icon pack
         with open(os.path.join(ROOT, "modules", "web", "icons8.json"), encoding="utf-8") as f:
             self.assertNotIn("favicon", json.load(f)["icons"]["items"])
         self.assertRegex(notices, r"hub's mark[^#]*Apache License 2\.0[^#]*`modules/web/favicon\.svg`")
+
+    def test_distribution_icons_use_the_free_pack_and_keep_the_symbol_contract(self):
+        import xml.etree.ElementTree as ET
+        ns = '{http://www.w3.org/2000/svg}'
+        web = "send reply down chevron copy allow deny close attach stop search flow clock browser settings account board mic key menu file dir usage expand open star"
+        files = "deny copy allow download dir image video audio file pdf back close"
+        for path, names in (("modules/web/static/icons.svg", web), ("modules/files/static/icons.svg", files)):
+            symbols = ET.fromstring(read(path)).findall(ns + 'symbol')
+            self.assertEqual({s.get('id') for s in symbols}, {"i-" + k for k in names.split()})
+            self.assertTrue(all(s.get('stroke') == 'currentColor' and s.get('fill') == 'none' for s in symbols))
+        for path in ("modules/web/icons8.json", "modules/web/static/clean/icons8.json"):
+            icons = json.loads(read(path))["icons"]
+            self.assertEqual(icons["pack"], "lucide")
+            self.assertTrue(all(v["source"] == "Lucide" and "id" not in v for v in icons["items"].values()))
+        clean = os.path.join(ROOT, "modules/web/static/clean")
+        for pattern in ("*.svg", "i/*.svg", "id/*.svg"):
+            for path in glob.glob(os.path.join(clean, pattern)):
+                if os.path.basename(path) == "sidebar.svg":
+                    continue  # the theme author's distinct MIT artwork
+                node = ET.parse(path).getroot()
+                self.assertIn("lucide", node.get("class", ""), path)
+                self.assertEqual(node.get("stroke-width"), "2", path)
+        license = read("modules/web/static/LUCIDE-LICENSE.txt")
+        self.assertIn("ISC License", license)
+        self.assertIn("The MIT License (MIT)", license)
+        self.assertIn("Cole Bemis", license)
+        self.assertIn("Lucide Contributors", license)
 
     def test_extending_describes_what_the_current_plugin_api_added(self):
         # EXTENDING is the contract for clients and plugins: everything declared in the PLUGIN_API line is named there

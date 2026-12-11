@@ -1,104 +1,92 @@
 {
   "version": 2,
   "icons": {
-    "pack": "m_outlined",
-    "sizes": [
-      16,
-      20
-    ],
-    "color": "currentColor",
+    "pack": "lucide",
     "items": {
       "send": {
-        "id": "85940",
-        "commonName": "sent"
+        "source": "Lucide",
+        "name": "send"
       },
       "allow": {
-        "id": "82769",
-        "commonName": "checkmark"
+        "source": "Lucide",
+        "name": "check"
       },
       "deny": {
-        "id": "82771",
-        "commonName": "delete-sign"
+        "source": "Lucide",
+        "name": "x"
       },
       "close-session": {
-        "id": "82764",
-        "commonName": "cancel"
+        "source": "Lucide",
+        "name": "x"
       },
       "attach": {
-        "id": "86460",
-        "commonName": "attach"
+        "source": "Lucide",
+        "name": "paperclip"
       },
       "board": {
-        "id": null,
-        "commonName": "dashboard",
-        "source": "Material Icons dashboard outlined (Apache-2.0) — the Icons8 m_outlined style; the Icons8 MCP required a sign-in (30.09)"
+        "source": "Lucide",
+        "name": "layout-dashboard"
       },
       "mic": {
-        "id": null,
-        "commonName": "microphone",
-        "source": "Material Icons mic_none (Apache-2.0) — the same glyph as Icons8 m_outlined “microphone”; the Icons8 MCP required a sign-in (30.09), replace it with its SVG on the next visit"
+        "source": "Lucide",
+        "name": "mic"
       },
       "stop": {
-        "id": "4m2hGJn4Y4c5",
-        "commonName": "stop-squared"
+        "source": "Lucide",
+        "name": "square"
       },
       "search": {
-        "id": "82712",
-        "commonName": "search"
+        "source": "Lucide",
+        "name": "search"
       },
       "schedule": {
-        "id": "82767",
-        "commonName": "clock"
+        "source": "Lucide",
+        "name": "clock"
       },
       "browser": {
-        "id": "89777",
-        "commonName": "globe"
+        "source": "Lucide",
+        "name": "external-link"
       },
       "settings": {
-        "id": "82535",
-        "commonName": "settings"
+        "source": "Lucide",
+        "name": "settings"
       },
       "copy": {
-        "id": "86206",
-        "commonName": "copy"
+        "source": "Lucide",
+        "name": "copy"
       },
       "reply": {
-        "id": "99470",
-        "commonName": "reply-arrow"
+        "source": "Lucide",
+        "name": "reply"
       },
       "file": {
-        "id": "82775",
-        "commonName": "document"
+        "source": "Lucide",
+        "name": "file-text"
       },
       "dir": {
-        "id": "82790",
-        "commonName": "folder"
+        "source": "Lucide",
+        "name": "folder"
       },
       "usage": {
-        "id": "86286",
-        "commonName": "bar-chart"
+        "source": "Lucide",
+        "name": "chart-pie"
       },
       "chevron": {
-        "id": "85018",
-        "commonName": "expand-arrow"
+        "source": "Lucide",
+        "name": "chevron-down"
       },
       "expand": {
-        "id": "98028",
-        "commonName": "resize-diagonal"
+        "source": "Lucide",
+        "name": "maximize"
       },
       "open": {
-        "id": "83272",
-        "commonName": "open-in-browser"
+        "source": "Lucide",
+        "name": "external-link"
       },
       "star": {
-        "id": "85784",
-        "commonName": "star--v2"
+        "source": "Lucide",
+        "name": "star"
       }
     }
-  },
-  "tokens": {
-    "iconColor": "--foreground",
-    "accent": "--primary",
-    "radius": "--radius"
   }
 }

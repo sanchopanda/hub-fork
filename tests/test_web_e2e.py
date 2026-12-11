@@ -18942,7 +18942,7 @@ class PageInChrome(test_web.WebTest):
         self.assertIsNone(got[-1]["eval"])
 
     def test_the_star_card_in_classic_draws_the_pages_own_icons(self):
-        # Classic: the star and the cross are the sprite's icons (m_outlined, like every other sign of the page), not masks of Clean's files
+        # Classic: the star and the cross are the sprite's icons, not masks of Clean's files
         self.star_stand()
         self.star_answer()
         got = self.page({"go": f"http://127.0.0.1:{self.port}/#/"}, {"until": "!!document.getElementById('star-card')", "ms": 8000},
@@ -18955,6 +18955,37 @@ class PageInChrome(test_web.WebTest):
         self.assertTrue(icons[1].endswith("#i-close"), icons)
         self.assertEqual(icons[2], 0)   # no span drawn by a mask
         self.assertEqual(icons[3], "rgb(229, 161, 0)")   # the star's yellow
+
+    def test_distribution_icons_are_visible_on_the_real_page_at_phone_and_desktop_widths(self):
+        self.star_stand()
+        self.star_answer()
+        url = f"http://127.0.0.1:{self.port}/#/s/hub"
+        shots = os.environ.get("HUB_TEST_SHOTS") or self.state
+        probe = """(() => {
+          const visible = e => {const r=e.getBoundingClientRect(); return r.width>0 && r.height>0 &&
+            r.right>0 && r.left<innerWidth && r.bottom>0 && r.top<innerHeight && getComputedStyle(e).visibility==='visible';};
+          const uses=[...document.querySelectorAll('svg.icon use')].filter(e=>visible(e.parentElement));
+          const masks=[...document.querySelectorAll('.icon.kit-img')].filter(visible);
+          return {width:innerWidth, clean:document.documentElement.classList.contains('th-clean'),
+            uses:uses.length, drawn:uses.filter(e=>{try {const b=e.getBBox(); return b.width>0 && b.height>0;}catch{return false;}}).length,
+            masks:masks.filter(e=>{const s=getComputedStyle(e); return s.backgroundImage.includes('url(')||s.maskImage.includes('url(')||s.getPropertyValue('--clean-mask').includes('url(');}).length};
+        })()"""
+        for look in ("classic", "clean"):
+            got = self.page({"go": "about:blank", "look": None},
+                            {"local": {"hub.theme": json.dumps({"id": "core:" + look})}},
+                            {"go": url, "look": None}, {"until": "!!document.querySelector('form.composer')", "ms": 8000})
+            self.assertTrue(got[-1]["until"], (look, got))
+            for width in (1440, 390):
+                got = self.page({"shot": os.path.join(shots, f"lucide-{look}-{width}.png"), "width": width, "height": 900},
+                                {"sleep": 300}, {"eval": probe})
+                result = got[-1]["eval"]
+                self.assertEqual(result["width"], width, result)
+                self.assertEqual(result["clean"], look == "clean", result)
+                if look == "classic":
+                    self.assertGreater(result["drawn"], 1, result)
+                    self.assertEqual(result["drawn"], result["uses"], result)
+                else:
+                    self.assertGreater(result["masks"], 1, result)
 
     def test_a_middle_click_answers_the_star_card_like_a_click(self):
         # a middle click gives no `click` (only `auxclick`): on the cross it closes the card, on the button it opens the tab
