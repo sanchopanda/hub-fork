@@ -199,6 +199,7 @@ class Thread(unittest.TestCase):
             self.assertEqual(host.spawn(name, f"sid-{name}", **kw), "spawned")
             end, start = time.time() + 10, []
             while time.time() < end and not start:
+                host.poll()   # the host must verify config/read before requesting thread/start
                 time.sleep(0.05)
                 if os.path.exists(self.calls):
                     with open(self.calls, encoding="utf-8") as f:
