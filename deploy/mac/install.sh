@@ -47,7 +47,8 @@ if [ -n "$INSTANCE" ]; then
 fi
 # Claude Code: if missing — the release's version into the hub's own folder, with consent (core/ownclaude.py: the signed
 # manifest, sha256; the person's ~/.local/bin is not touched; the same path as deploy/install.sh and install.ps1)
-if [ -z "$APP" ] && ! command -v claude >/dev/null 2>&1 && [ ! -x "$HOME/.local/bin/claude" ]; then
+if [ -z "$APP" ] && { [ -n "$INSTANCE" ] || { [ -f "$CFG_DIR/hub.json" ] && ! grep -q '"setup_provider"' "$CFG_DIR/hub.json"; }; } \
+    && ! command -v claude >/dev/null 2>&1 && [ ! -x "$HOME/.local/bin/claude" ]; then
   echo "No Claude Code (claude) — without it the hub's sessions will not start."
   answer=n
   if [ -t 0 ]; then
@@ -99,6 +100,8 @@ cfg = {
                                         "365: their mail, dashboards, consoles. For tasks in their accounts; a window "
                                         "on the Mac"}},
 }
+if not any(os.path.exists(os.path.join(state, name)) for name in ("journal.jsonl", "state.json")):
+    cfg["setup_provider"] = "pending"
 if instance:  # a second hub: its ports, browser and update — core/instance.py settings, below; projects are repos
     # from HUB_PROJECTS_DIR (personal), without the working MCP and logins
     root = os.path.expanduser(os.environ.get("HUB_PROJECTS_DIR") or "")

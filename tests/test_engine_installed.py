@@ -96,6 +96,45 @@ class MakeHost(Base):
         os.makedirs(path, exist_ok=True)
         return path
 
+    def test_new_setup_default_on_all_four_engines_and_missing_native_does_not_fall_back(self):
+        from core import engines
+        from hosts.streamjson import StreamHost
+        for provider in engines.PROVIDERS:
+            program(self.bin, provider)
+        with mock.patch("hosts.codex.codex_rules.prepare_home"):
+            for provider in engines.PROVIDERS:
+                with self.subTest(provider=provider):
+                    cfg = {"setup_provider": provider, **({"host": "codex"} if provider == "codex" else {})}
+                    with mock.patch("core.catalog.config_or_last", return_value=cfg):
+                        host = daemon.make_host(self.state())
+                    want = "stream" if provider == "claude" else provider
+                    self.assertEqual(host.routing()["default"], want)
+                    self.assertEqual(host.key_for(""), want)
+                    host.shutdown(0.1)
+            with mock.patch("core.catalog.config_or_last", return_value={"setup_provider": "pending"}):
+                host = daemon.make_host(self.state())
+                self.assertIs(type(host), StreamHost)
+            os.unlink(os.path.join(self.bin, "agy"))
+            with mock.patch("core.catalog.config_or_last", return_value={"setup_provider": "agy"}):
+                host = daemon.make_host(self.state())
+                self.assertEqual(host.key_for(""), "agy")
+                host.shutdown(0.1)
+
+    def test_first_setup_holds_model_spawns_even_after_config_changes_before_restart(self):
+        from core import catalog
+        from tests.test_engine_router import FakeHost
+        cfg = {"setup_provider": "pending", "hub": {"enabled": True, "name": "hub-core"}}
+        catalog.write_settings(catalog.config_path(self.state()), cfg)
+        host = FakeHost("before-choice")
+        h = daemon.Hub(self.state(), host, dark=lambda: False)
+        h.ensure_hub()
+        self.assertFalse(h.state["sessions"])
+        h.execute({"do": "spawn", "session": "manual", "session_id": "before"})
+        self.assertFalse(host.calls)
+        h.config["setup_provider"] = "claude"
+        h.ensure_hub()
+        self.assertFalse(h.state["sessions"])
+
     def test_codex_is_a_host_when_its_program_is_installed_without_hub_codex(self):
         from hosts.codex import MuxHost
         program(self.bin, "claude")

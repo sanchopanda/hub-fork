@@ -13,6 +13,7 @@ import { post } from "./api.js";
 import { S } from "./state.js";
 import { t, lang } from "./i18n.js";
 import { copyText } from "./markdown.js";
+import { providerName, installHint } from "./enginepicker.js";
 
 const FAST = 2000, SLOW = 120000;
 const MANUAL = "https://code.claude.com/docs/en/setup";
@@ -246,19 +247,77 @@ function forGit(band) {
 
 // the version whose "Restart" was pressed on the band: it says the restart runs until the page reloads (a newer one asks anew)
 let restartAsked = null;
+let setupPick = null;
+
+// Only a server that explicitly says this is a new hub can offer the first-run choice.
+function providerBand(choice) {
+  const { installed, candidates, current = {} } = choice;
+  const selectable = (r) => r.selectable !== false && !!r.version;
+  if (setupPick) {
+    const { host, id } = setupPick;
+    const rows = candidates[host] || [];
+    const row = rows.find((r) => r.id === id && selectable(r)) ||
+      (!id && !rows.some(selectable) && current[host] ? { ...current[host], id: null } : null) ||
+      (!id && rows.filter(selectable).length === 1 ? rows.find(selectable) : null);
+    const cmd = host === "agy" ? "agy" : "opencode auth login";
+    return { kind: "provider_choice", level: "hold", text: row
+      ? t("web.setup.native_confirm", { provider: providerName(host) })
+      : installHint(host), cmd: row ? cmd : "",
+      why: row?.path || "",
+      acts: [
+        ...(row ? [{ label: t("web.setup.provider_confirm"), primary: true,
+          post: ["/api/setup/host", { host, id: row.id, confirmed: true }] }]
+          : [{ label: t("web.setup.again"), refreshChoice: true }]),
+        { label: t("web.setup.provider_back"), pick: false }
+      ] };
+  }
+  const acts = [];
+  for (const host of installed.length ? installed : ["claude", "codex", "agy", "opencode"]) {
+    const name = providerName(host), native = ["agy", "opencode"].includes(host);
+    const rows = candidates[host] || [];
+    if (current[host] && !rows.some(selectable)) {
+      acts.push({ label: `${name} · ${current[host].version || "?"} · ${current[host].path}`,
+        primary: installed.length === 1,
+        ...(native ? { pick: { host, id: null } } : { post: ["/api/setup/host", { host, id: null }] }) });
+    } else if (!installed.length) {
+      acts.push({ label: t("web.setup.provider_get", { provider: name }), primary: false,
+        ...(native ? { pick: { host, id: null } } : { post: ["/api/setup/host", { host, id: null }] }) });
+    } else {
+      for (const row of rows) {
+        acts.push({ label: `${name} · ${row.version || "?"} · ${row.path}`, disabled: !selectable(row),
+          primary: installed.length === 1 && rows.length === 1,
+          ...(native ? { pick: { host, id: row.id } } : { post: ["/api/setup/host", { host, id: row.id }] }) });
+      }
+    }
+  }
+  acts.push({ label: t("web.setup.again"), refreshChoice: true });
+  return { kind: "provider_choice", level: "hold", text: t(installed.length ? "web.setup.provider_choose" : "web.setup.provider_install"),
+    why: installed.length ? t("web.setup.native_auth_unknown") : "", acts };
+}
 
 export function appBand(status, snap) {
   const s = status, items = Object.fromEntries((s?.items || []).map((i) => [i.id, i]));
   const waits = s?.waits || {}, check = snap.update_check || {};
   const top = limitsBand(snap);
   if (top) return top;
+  if (s?.provider_choice) return providerBand(s.provider_choice);
+  const native = items.native;
+  if (native && (native.state === "todo" || !native.worked)) {
+    const provider = providerName(native.provider);
+    return { kind: "native_setup", level: "hold", text: native.state === "todo" ? installHint(native.provider)
+      : t("web.setup.native_confirm", { provider }), cmd: native.state === "todo" ? ""
+      : native.provider === "agy" ? "agy" : "opencode auth login",
+      acts: [{ label: t("web.setup.again"), refreshChoice: true }] };
+  }
   // 1. what holds the hub: Claude Code, then the sign-in
   const x = items.codex, xl = items.codex_login;
-  if (x && x.state !== "ok") return forGit(codexBand(x, waits, !!s.steps_running));
-  if (xl && !["ok", "unknown", "wait"].includes(xl.state)) return forGit(codexLoginBand(xl));
+  const afterChoice = (band) => s.selected_provider ? { ...band,
+    acts: (band.acts || []).filter((a) => a.post?.[0] !== "/api/setup/host") } : forGit(band);
+  if (x && x.state !== "ok") return afterChoice(codexBand(x, waits, !!s.steps_running));
+  if (xl && !["ok", "unknown", "wait"].includes(xl.state)) return afterChoice(codexLoginBand(xl));
   const c = items.claude, l = items.login;
-  if (c && c.state !== "ok") return forGit(claudeBand(c, waits, !!s.steps_running));
-  if (l && !["ok", "unknown", "wait"].includes(l.state)) return forGit(loginBand(l));
+  if (c && c.state !== "ok") return afterChoice(claudeBand(c, waits, !!s.steps_running));
+  if (l && !["ok", "unknown", "wait"].includes(l.state)) return afterChoice(loginBand(l));
   if (!appOn()) return null;   // a hub from git: the band is for what holds the hub; the rest is in "About the hub"
   // 2. a failure: the update's, the agents' browser, the hub check
   if (check.layer && ["broken", "bad-archive"].includes(check.result))
@@ -358,8 +417,14 @@ function act(a) {
   }
   const b = el("button", a.primary ? "btn small primary" : "btn small quiet", a.label);
   b.type = "button";
-  b.disabled = !!(a.run && mine[a.run]?.busy) || !!(a.post && mine.band?.busy);
+  b.disabled = !!a.disabled || !!(a.run && mine[a.run]?.busy) || !!(a.post && mine.band?.busy);
   b.addEventListener("click", () => {
+    if (a.pick !== undefined) {
+      setupPick = a.pick || null;
+      mine.band = {};
+      return paintBand();
+    }
+    if (a.refreshChoice) return load();
     if (a.run) return a.open ? runOpening(a.run) : run(a.run);
     if (a.about) return dispatchEvent(new CustomEvent("hub-open-settings", { detail: "about", cancelable: true }));
     if (a.post) {
@@ -392,6 +457,7 @@ function act(a) {
 function paintBand() {
   const band = st ? appBand(st, S.snap || {}) : null;
   setupBar.hidden = !band;
+  setupBar.toggleAttribute("data-first-run", !!(st?.provider_choice || (st?.selected_provider && !st.ready)));
   if (!band) { bandPainted = ""; return; }
   if (setupBar.parentElement) setupBar.parentElement.hidden = false;
   // this tab's own press: its step's button waits, a refusal of the server is said in the band

@@ -84,6 +84,9 @@ class Auto:
         """One look and what to start. -> True while something is still under way or waits to start again."""
         self.just = set()
         st = self.setup.status(full=True, working=self.working)
+        if "provider_choice" in st:
+            self.write()
+            return False   # the first engine is the owner's choice; a restart starts the chosen steps
         items = {i["id"]: i for i in st["items"]}
         turned = False
         if self.was_ready is None:
@@ -91,6 +94,10 @@ class Auto:
         elif st["ready"] and not self.was_ready:
             self.was_ready = turned = True
             self.tell("ready")
+        if "native" in items:
+            busy = self.chrome_and_doctor(items, False)
+            self.write()
+            return busy
         if "codex" in items:   # a hub on Codex (the person chose it on the band): Codex CLI, then its sign-in
             program, login, sign_in = "codex", "codex_login", self.setup.codex_sign_in
         else:

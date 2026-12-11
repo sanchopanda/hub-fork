@@ -54,6 +54,8 @@ def config(state, root=ROOT, mcp=None, ffmpeg=None):
         "browser": {"mcp": mcp or [os.path.join(root, "bin", "chrome-devtools-mcp")]},
         "voice": {"ffmpeg": ffmpeg or os.path.join(root, "bin", "ffmpeg")},
     }
+    if not any(os.path.exists(os.path.join(state, name)) for name in ("journal.jsonl", "state.json")):
+        cfg["setup_provider"] = "pending"
     return cfg
 
 

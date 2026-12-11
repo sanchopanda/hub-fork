@@ -173,6 +173,8 @@ class Hub:
         self.config = self.read_config()
         self.settings_known = self.config is not None
         self.config = self.config or catalog.defaults()
+        from core import engines
+        self.setup_waiting = engines.setup_waiting(self.config)   # fixed until restart: the router was built before choice
         self.tree_keep()
         self.delayed = []  # (when, action): spawning a crashed hub after a pause
         self.runner = runjobs.Runner(state_dir, self.record, clock=clock)   # `hub run` (core/runjobs.py)
@@ -542,6 +544,10 @@ class Hub:
             action = {**action, "url": url}
         if do == "spawn" and self.wait_dark(action):
             return   # the Mac between sleeps: the session comes up at the full wake
+        if do == "spawn" and self.setup_waiting:
+            # Even an explicit session request before the engine choice cannot launch a model on the old router.
+            self.delayed.append((self.clock() + CLAUDE_STEP, action))
+            return
         if do == "spawn":
             action = self.wait_claude(action)   # None — deferred (or superseded); otherwise without its wait mark
             if action is None:
@@ -1418,7 +1424,7 @@ class Hub:
 
     def ensure_hub(self):
         """The hub session is always there (owner decision 2026-09-29): missing or closed — spawn it. Off until the role is approved."""
-        if not self.settings_known:
+        if not self.settings_known or self.setup_waiting:
             return   # hub.json is unreadable and was never read: the hub name in it may differ from the default
         hub = self.config["hub"]
         if not hub.get("enabled"):
@@ -1432,7 +1438,7 @@ class Hub:
 
     def ensure_dev(self):
         """System agents — Hub Developer and Agent Developer (core/system.py): on every start — check they exist, and bring them back."""
-        if system.off() or not self.settings_known:
+        if system.off() or not self.settings_known or self.setup_waiting:
             return
         from core import liaison
         specs = system.specs(self.config, self.state_dir, self.state)
@@ -3422,18 +3428,14 @@ COPY_SKIPS = frozenset({"revive_asks", "forward_folders", "check_merged", "retir
                         "clean_worktrees", "prune_due", "compact_idle"})
 
 
-def native_hosts(state_dir):
+def native_hosts(state_dir, selected=""):
     """The hosts of the native engines this machine has (fork stage 2): {provider: host}. An engine whose program is not
     installed has no host: a session on its model is refused by name (hosts/router.EngineMissing)."""
     from core import enginecatalog
-    found = {}
-    if enginecatalog.binary("agy"):
-        from hosts.agy import AgyHost
-        found["agy"] = AgyHost(state_dir)
-    if enginecatalog.binary("opencode"):
-        from hosts.opencode import OpencodeHost
-        found["opencode"] = OpencodeHost(state_dir)
-    return found
+    from hosts.agy import AgyHost
+    from hosts.opencode import OpencodeHost
+    factories = {"agy": AgyHost, "opencode": OpencodeHost}
+    return {p: create(state_dir) for p, create in factories.items() if p == selected or enginecatalog.binary(p)}
 
 
 def no_engine_text():
@@ -3450,6 +3452,11 @@ def make_host(state_dir):
     hub.json "host": "codex" — the whole hub on Codex CLI, claude is not needed (above HUB_HOST); HUB_CODEX=1 — sessions
     on a codex/… model go to Codex, the others to claude."""
     cfg = catalog.config_or_last(state_dir)
+    from core import engines
+    if engines.setup_waiting(cfg):
+        # No native engine initialization, sign-in or limit probe until a person chooses.
+        from hosts.streamjson import StreamHost
+        return StreamHost(state_dir, claude=claude_command())
     if cfg.get("host") == "codex":
         from hosts.codex import CodexHost, WholeCodexHost
         own = cfg.get("codex") if isinstance(cfg.get("codex"), dict) else {}
@@ -3466,13 +3473,14 @@ def make_host(state_dir):
         from hosts.streamjson import StreamHost
         host = StreamHost(state_dir, claude=claude_command())
         host.claude_from = claude_command
-        native = native_hosts(state_dir)   # agy, opencode: the engines installed on this machine (hosts/router.py)
+        default = engines.setup_native(cfg)
+        native = native_hosts(state_dir, default)   # the explicitly chosen native engine remains the default even if missing
         if catalog.codex_host(cfg):   # HUB_CODEX=1, or Codex installed on the machine (HUB_CODEX=0 — not)
             from hosts.codex import CodexHost, MuxHost
-            return MuxHost(host, CodexHost(state_dir), **native)   # codex_bin at every use: installed later — found
+            return MuxHost(host, CodexHost(state_dir), default=default or "stream", **native)
         if native:
             from hosts.router import EngineRouter
-            return EngineRouter({"stream": host, **native}, "stream", alias={"claude": "stream"})
+            return EngineRouter({"stream": host, **native}, default or "stream", alias={"claude": "stream"})
     host.claude_from = claude_command   # the core takes the program anew while it is missing (Hub.claude_program)
     return host
 

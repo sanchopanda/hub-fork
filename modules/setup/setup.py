@@ -286,6 +286,19 @@ class Setup:
         except (OSError, ValueError):
             return {}
 
+    def provider_choice(self):
+        """A first-run choice, without asking any engine to sign in or listing its remote models."""
+        from core import enginecatalog, engines
+        def discover():
+            cfg = self.cfg()
+            rows = {p: enginecatalog.installation(p, self.state_dir, cfg) for p in engines.PROVIDERS}
+            return {"installed": [p for p in engines.PROVIDERS if rows[p]["installed"] or
+                                  any(r["selectable"] for r in rows[p]["candidates"])],
+                    "candidates": {p: row["candidates"] for p, row in rows.items()},
+                    "current": {p: {"path": row["path"], "version": row["version"]}
+                                for p, row in rows.items() if row["path"]}}
+        return self._cached("provider_choice", 10, discover)
+
     # --- the items --------------------------------------------------------------------------------------------------
     def item_claude(self):
         """The release's own Claude Code (core/ownclaude) there — ok. Not yet (a working copy names none, the hub came up
@@ -425,8 +438,18 @@ class Setup:
         to repeat (waits); auto stays empty there: auto.py starts the steps, not the page."""
         cfg = self.cfg()
         full = full or self.app
+        selected = cfg.get("setup_provider")
+        if selected == "pending":
+            return {"ready": False, "blocking": ["provider_choice"], "local": bool(local), "screen": None,
+                    "items": [], "auto": [], "app": self.app, "provider_choice": self.provider_choice()}
+        from core import enginecatalog, engines
+        native = engines.setup_native(cfg)
         codex = cfg.get("host") == "codex"   # Codex (experimental): claude is not needed — never probed, never installed
-        if codex:
+        if native:
+            found = bool(enginecatalog.binary(native))
+            items = [{"id": "native", "provider": native, "state": "unknown" if found else "todo",
+                      "worked": bool(working), "job": None}]
+        elif codex:
             c = self.item_codex()
             items = [c, self.item_codex_login(c["state"] == "ok", working, full)]
         else:
@@ -438,11 +461,13 @@ class Setup:
             if team:
                 items.append(team)
             items.append(self.item_doctor())
-        required = CODEX_REQUIRED if codex else REQUIRED
+        required = ("native",) if native else CODEX_REQUIRED if codex else REQUIRED
         blocking = [i["id"] for i in items if i["id"] in required and i["state"] not in ("ok", "unknown")]
+        if native and not working and not blocking:
+            blocking = ["native"]
         # «Claude Code downloads by itself» (§6 step 7): a new hub — no claude program at all, no session ever answered,
         # never tried here; a working hub whose `claude --version` stumbled once is never reinstalled behind its back
-        auto = ["claude"] if not codex and not self.app and c["state"] == "todo" and not c["job"] and not working \
+        auto = ["claude"] if not native and not codex and not self.app and c["state"] == "todo" and not c["job"] and not working \
             and not c["version"] and not self.claude_found() else []
         # local: the request came from this machine; screen: it has a screen. A server opened through an SSH tunnel
         # is local without a screen: the browser is on the person's computer, the sign-in goes by Anthropic's code
@@ -450,10 +475,12 @@ class Setup:
         screen = bool(self._cached("screen", 60, self.screen)) if local else None
         out = {"ready": not blocking, "blocking": blocking, "local": bool(local), "screen": screen, "items": items,
                "auto": auto}
+        if selected in engines.PROVIDERS:
+            out["selected_provider"] = selected
         if self.app:
             alive, waits = self.auto_state()
             out.update(app=True, update=self.layer_progress(), waits=waits, steps_running=alive,
-                       host="codex" if codex else "claude")
+                       host=native or ("codex" if codex else "claude"))
         return out
 
     def layer_progress(self):
@@ -505,6 +532,8 @@ class Setup:
         to its process: the step's lock makes the one that runs the one whose model it shows. -> (code, body)."""
         from modules.setup import job
         step = "github" if step == "team" else step
+        if self.cfg().get("setup_provider") == "pending" and step in ("claude", "claude_upgrade", "codex", "login"):
+            return 400, {"error": "provider_choice"}
         if step not in job.STEPS or self.app and step not in APP_STEPS:
             return 400, {"error": "step"}
         if arg is not None and (step != "voice" or not job.ARG.fullmatch(str(arg))):
@@ -577,9 +606,18 @@ def cli(state, claude):
     from core import catalog, i18n
     s = Setup(state, lambda: catalog.config_or_last(state), claude=claude)
     st = s.status()
+    if st.get("provider_choice") is not None:
+        print(i18n.t("web.setup.provider_choose" if st["provider_choice"]["installed"] else "web.setup.provider_install"))
+        print(i18n.t("cli.setup.not_ready_app"))
+        return 1
     marks = {"ok": "ok", "running": "…", "wait": "·", "unknown": "?", "warn": "warn", "fail": "fail",
              "failed": "fail", "todo": "—"}
     for it in st["items"]:
+        if it["id"] == "native":
+            from core import engines
+            print(f"{marks[it['state']]:<5} {engines.NAMES[it['provider']]} — " +
+                  i18n.t("web.setup.native_auth_unknown"))
+            continue
         if it["id"] == "team" and not it["visible"]:
             continue
         j = it.get("job") or {}

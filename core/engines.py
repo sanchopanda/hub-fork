@@ -15,6 +15,27 @@ PROVIDERS = ("claude", "codex", "agy", "opencode")
 DEFAULT_PROVIDER = "claude"
 NAMES = {"claude": "Claude", "codex": "Codex", "agy": "Antigravity", "opencode": "OpenCode"}   # as the owner reads them
 
+
+def setup_native(cfg):
+    """The native default selected by first-run setup, not an interpretation of older hub.json files."""
+    selected = (cfg or {}).get("setup_provider")
+    return selected if selected in ("agy", "opencode") else ""
+
+
+def setup_waiting(cfg):
+    return (cfg or {}).get("setup_provider") == "pending"
+
+
+def setup_needs_claude(cfg):
+    """Old configurations keep the existing release update contract."""
+    return (cfg or {}).get("setup_provider") in (None, "claude")
+
+
+def native_default(st):
+    """A recorded native router default; old journals keep their original interpretation."""
+    key = ((st or {}).get("engine_routing") or {}).get("default")
+    return key if key in ("agy", "opencode") else ""
+
 Choice = namedtuple("Choice", "provider model effort")
 EMPTY = Choice("", "", "")   # nothing chosen: the session inherits (from whoever raised it, then the hub)
 

@@ -81,6 +81,16 @@
 .setupbar-t .su-prog { max-width: 420px; }
 .setupbar-acts { display: flex; flex-wrap: wrap; gap: var(--space-2); flex: none; }
 .setupbar-acts a.btn { text-decoration: none; }
+.setupbar[data-kind="provider_choice"] .setupbar-row { flex-direction: column; align-items: stretch; }
+.setupbar[data-kind="provider_choice"] .setupbar-acts .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; height: auto; min-height: 32px; }
+@media (max-width: 760px) {
+  /* A new hub has no session to open: put its setup band above the mobile list. */
+  .app[data-view="list"]:has(.setupbar[data-first-run]:not([hidden])) { grid-template-rows: minmax(0, auto) minmax(0, 1fr); }
+  .app[data-view="list"]:has(.setupbar[data-first-run]:not([hidden])) > aside { grid-row: 2; }
+  .app[data-view="list"]:has(.setupbar[data-first-run]:not([hidden])) main { display: contents; }
+  .app[data-view="list"]:has(.setupbar[data-first-run]:not([hidden])) main > :not(.top) { display: none; }
+  .app[data-view="list"]:has(.setupbar[data-first-run]:not([hidden])) main > .top { grid-row: 1; overflow: auto; max-height: 65dvh; }
+}
 .setupbar-code { flex: 0 1 320px; }
 .setupbar-device { justify-self: start; font-size: var(--text-lg); }
 /* a root command to paste into a terminal (the agents' browser on Ubuntu): whole, selectable at one click */

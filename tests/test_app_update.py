@@ -384,6 +384,14 @@ class Install(Stand):
         u.claude_install = lambda *a: self.fail("downloaded")
         self.assertEqual(u.check(apply=True, manual=True), "applied")
 
+    def test_first_setup_does_not_download_claude_before_choosing_it(self):
+        for choice in ("pending", "agy", "opencode", "codex"):
+            with self.subTest(choice=choice):
+                u = self.updater(claude=None)
+                u.cfg["setup_provider"] = choice
+                u.claude_install = lambda *a: self.fail("downloaded Claude")
+                self.assertTrue(u._claude_up("3.0.0", hold=True))
+
     def test_a_hub_on_its_layer_downloads_its_claude(self):
         # the layer is current and its own copy is not there (an updater of before the folder took it, or the download
         # failed): the check downloads it, as a hub from git does (modules/update/update.py _claude_own)

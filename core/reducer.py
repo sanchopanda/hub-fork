@@ -4020,8 +4020,9 @@ def _model_checked(st, data):
 
 def _provider_key(st, sess):
     """Who a session's conversation is on now: its provider, or the hub's default one while it has no model of its own (Codex on
-    a hub entirely on Codex, otherwise Claude)."""
-    return engines.provider_of(sess.get("model") or "") or ("codex" if ((st.get("codex") or {}).get("whole")) else "claude")
+    a hub entirely on Codex, a selected native router default, otherwise Claude)."""
+    return engines.provider_of(sess.get("model") or "") or engines.native_default(st) or (
+        "codex" if ((st.get("codex") or {}).get("whole")) else "claude")
 
 
 def _seen(st, sess, ts):

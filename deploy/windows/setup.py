@@ -38,6 +38,8 @@ def default_config(state, app=None):
         "timezone": "local",
         "projects": {},   # a session without a project works in its own folder (core/workspace.py), not a shared one
     }
+    if not any(os.path.exists(os.path.join(state, name)) for name in ("journal.jsonl", "state.json")):
+        cfg["setup_provider"] = "pending"
     if app:   # the app's own browser MCP and ffmpeg, as the .deb's first run names its own (tools/package/first_run.py)
         cfg.update({k: dict(v) for k, v in app_settings(app).items()})
     return cfg

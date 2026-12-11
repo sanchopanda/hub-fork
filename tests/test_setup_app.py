@@ -764,6 +764,94 @@ class SetupCodexCommand(Base):
 
 
 class EngineChoice(Base):
+    def test_first_choice_matrix_never_probes_login_or_installs_an_engine(self):
+        from core import engines
+        import itertools
+        for n in range(5):
+            for found in itertools.combinations(engines.PROVIDERS, n):
+                with self.subTest(found=found):
+                    cfg = {"setup_provider": "pending"}
+                    s = setup.Setup(self.state, lambda: cfg, app=True, spawn=lambda *a: self.fail("spawn"))
+                    def installation(p, state, cfg):
+                        path = "/fake/" + p if p in found else None
+                        return {"installed": bool(path), "path": path, "version": "1.2.3" if path else None,
+                                "candidates": [{"id": p, "path": path, "version": "1.2.3", "selectable": True}] if path else []}
+                    with mock.patch("core.enginecatalog.installation", installation, create=True), \
+                            mock.patch.object(s, "item_claude", side_effect=AssertionError("Claude probe")), \
+                            mock.patch.object(s, "item_codex", side_effect=AssertionError("Codex probe")):
+                        status = s.status(full=False)
+                        self.assertEqual(status["provider_choice"]["installed"], list(found))
+                        self.assertFalse(status["ready"])
+                        self.assertEqual(status["auto"], [])
+                        self.assertFalse(auto.Auto(self.state, s, working=False).round())
+
+    def test_first_choice_is_persisted_once_and_rejects_stale_candidates(self):
+        from core import engines
+        for provider in engines.PROVIDERS:
+            with self.subTest(provider=provider):
+                w, cfg = self.web(app=True)
+                write(cfg, json.dumps({"setup_provider": "pending", "hub": {"enabled": True}, "rules": ["keep"]}))
+                with mock.patch("core.enginecatalog.discovery", lambda p, state: [
+                    {"id": "one", "path": "/fake/bin", "version": "1.2.3"}] if p == provider else [], create=True), \
+                        mock.patch("core.enginecatalog.resolve_candidate", lambda p, i, state: "/fake/bin" if i == "one" else None,
+                                   create=True):
+                    self.assertGreaterEqual(w.setup_host({"host": provider, "id": "old"})[0], 400)
+                    self.assertEqual(w.setup_host({"host": provider, "id": "one", "confirmed": True})[0], 202)
+                    with open(cfg, encoding="utf-8") as f:
+                        saved = json.load(f)
+                    self.assertEqual(saved["setup_provider"], provider)
+                    self.assertEqual(saved["engine_binaries"][provider], "/fake/bin")
+                    self.assertEqual(saved["rules"], ["keep"])
+                    self.assertEqual(self.taken(), [("hub.restart_requested", [], True, True)])
+                    self.assertGreaterEqual(w.setup_host({"host": "claude", "id": "one"})[0], 400)
+
+    def test_new_package_config_waits_for_choice_but_old_state_does_not(self):
+        from tools.package import first_run
+        self.assertEqual(first_run.config(self.state)["setup_provider"], "pending")
+        write(os.path.join(self.state, "journal.jsonl"), "{}\n")
+        self.assertNotIn("setup_provider", first_run.config(self.state))
+
+    def test_native_choice_keeps_sign_in_unknown_and_never_starts_another_engine(self):
+        for provider in ("agy", "opencode"):
+            with self.subTest(provider=provider):
+                s = setup.Setup(self.state, lambda: {"setup_provider": provider}, app=True,
+                                spawn=lambda *a: self.fail("engine installation"))
+                with mock.patch("core.enginecatalog.binary", return_value="/fake/native"), \
+                        mock.patch.object(s, "item_claude", side_effect=AssertionError("Claude probe")), \
+                        mock.patch.object(s, "item_codex", side_effect=AssertionError("Codex probe")):
+                    st = s.status(full=False)
+                    self.assertEqual(st["items"][0]["state"], "unknown")
+                    self.assertEqual(st["blocking"], ["native"])
+                    self.assertEqual(st["auto"], [])
+                    self.assertTrue(s.status(full=False, working=True)["ready"])
+
+    def test_no_engine_installs_only_after_explicit_choice_and_git_has_the_same_choice(self):
+        w, cfg = self.web(app=False)
+        write(cfg, '{"setup_provider":"pending"}')
+        no = {"installed": False, "path": None, "version": None, "candidates": []}
+        with mock.patch("core.enginecatalog.installation", return_value=no, create=True):
+            self.assertEqual(w.setup_host({"host": "agy", "id": None, "confirmed": True})[0], 400)
+            self.assertEqual(w.setup_host({"host": "opencode", "id": None, "confirmed": True})[0], 400)
+            self.assertEqual(self.steps, [])
+            self.assertEqual(w.setup_host({"host": "codex", "id": None})[0], 202)
+        self.assertEqual(self.steps, ["codex"])
+        self.assertTrue(job.codex_restart_waits(self.state))
+        self.assertEqual(self.taken(), [])
+
+    def test_fixed_launch_can_be_confirmed_without_changing_its_binary_or_auth(self):
+        w, cfg = self.web(app=True)
+        write(cfg, '{"setup_provider":"pending","engine_binaries":{"claude":"/saved"}}')
+        def installation(p, state, cfg):
+            path = "/fixed/codex" if p == "codex" else None
+            return {"installed": bool(path), "path": path, "version": None, "candidates": []}
+        with mock.patch("core.enginecatalog.installation", installation, create=True):
+            self.assertEqual(w.setup_host({"host": "claude", "id": None})[0], 400)
+            self.assertEqual(w.setup_host({"host": "codex", "id": None})[0], 202)
+        with open(cfg, encoding="utf-8") as f:
+            self.assertEqual(json.load(f)["engine_binaries"], {"claude": "/saved"})
+        self.assertEqual(self.steps, [])
+        self.assertEqual(self.taken(), [("hub.restart_requested", [], True, True)])
+
     def web(self, app):
         from modules.web import server
         cfg = os.path.join(self.tmp, "cfg", "hub.json")

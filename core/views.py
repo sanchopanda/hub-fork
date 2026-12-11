@@ -569,7 +569,7 @@ class Reader:
                                                         "effort",    # its own reasoning level (hub session effort)
                                                         "pid")},
                              # who the session's own model runs on (core/engines.py; "" — the hub's default decides)
-                             "provider": engines.provider_of(s.get("model")),
+                             "provider": engines.provider_of(s.get("model")) or engines.native_default(st),
                              # the running provider may differ from the next chosen model until the turn ends
                              "current_provider": current_provider(st, s), "process_live": s["state"] in machines.LIVE,
                              # the owner chose its model himself (core/switch.py): a change at its parent asks about it

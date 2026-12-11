@@ -172,7 +172,14 @@ def checks(state_dir, claude, repo=None, ports=None, login=None):
         cfg = {}
         out.append(("fail", i18n.t("cli.doctor.what_settings"), f"{path}: {e}"))
     found = None
-    if cfg.get("host") == "codex":   # Codex (experimental): the whole hub on Codex — claude is not needed
+    from core import enginecatalog, engines
+    native = engines.setup_native(cfg)
+    if engines.setup_waiting(cfg):
+        out.append(("warn", i18n.t("web.setup.title"), i18n.t("web.setup.provider_choose")))
+    elif native:
+        exe = enginecatalog.binary(native)
+        out.append(("ok" if exe else "fail", engines.NAMES[native], exe or i18n.t("web.engines.not_installed")))
+    elif cfg.get("host") == "codex":   # Codex (experimental): the whole hub on Codex — claude is not needed
         out += codex_checks(state_dir)
     else:
         found = claude[0] if os.path.isfile(claude[0]) else shutil.which(claude[0])

@@ -695,7 +695,57 @@ class Web:
         or its own older copy) is installed first: the step codex asks the restart once it is in place (job.CODEX_RESTART;
         a failed install — the band's error and «Retry», no restart). A hub from git chooses in «Settings» as before (400)."""
         from modules.setup import job
+        from core import enginecatalog, engines
         host = body.get("host")
+        path = catalog.config_path(self.state_dir)
+        # Only installers of a genuinely new hub write this marker. Read under the settings lock; a stale tab
+        # cannot replace the first choice, a binary path cannot be supplied by the browser.
+        try:
+            first = catalog.read_settings(path).get("setup_provider")
+            if first is not None:
+                if first != "pending" or host not in engines.PROVIDERS:
+                    return 409, self.t("web.srv.setup_bad")
+                ident = body.get("id")
+                install = False
+                with catalog.edit_settings(path) as cfg:
+                    if cfg.get("setup_provider") != "pending":
+                        raise ValueError("setup already chosen")
+                    if ident is not None:
+                        chosen = enginecatalog.resolve_candidate(host, ident, self.state_dir) if isinstance(ident, str) else None
+                        if not chosen:
+                            raise ValueError("installation no longer available")
+                        cfg.setdefault("engine_binaries", {})[host] = chosen
+                    else:
+                        # A fixed launch or an unselectable wrapper may be confirmed as-is without pinning a path.
+                        rows = {p: enginecatalog.installation(p, self.state_dir, cfg) for p in engines.PROVIDERS}
+                        row = rows[host]
+                        current = row["path"] and not any(r["selectable"] for r in row["candidates"])
+                        if not current and any(r["installed"] or any(c["selectable"] for c in r["candidates"])
+                                               for r in rows.values()):
+                            raise ValueError("choose an installed program")
+                        if engines.setup_native({"setup_provider": host}) and not current:
+                            raise ValueError("install the native engine first")
+                        install = not current
+                    if engines.setup_native({"setup_provider": host}) and body.get("confirmed") is not True:
+                        raise ValueError("native engine needs manual sign-in and confirmation")
+                    cfg["setup_provider"] = host
+                    if host == "codex":
+                        cfg["host"] = host
+                    else:
+                        cfg.pop("host", None)
+                with self.setup().lock:
+                    self.setup().cache.clear()
+                if host == "codex" and install:
+                    job.restart_after_codex(self.state_dir)
+                    self.setup().run("codex")
+                    return 202, {"ok": True, "host": host, "installing": True}
+                self.put("hub.restart_requested", None, {"parts": [], "now": True,
+                         "why": self.t("web.srv.setup_host_restart", host=host)})
+                return 202, {"ok": True, "host": host}
+        except (OSError, ValueError, AttributeError, TypeError):
+            return 400, self.t("web.srv.setup_bad")
+        if "id" in body:   # a new page's first-run request must not switch an older or already configured hub
+            return 409, self.t("web.srv.setup_bad")
         if not getattr(self.setup(), "app", False) or host not in ("claude", "codex"):
             return 400, self.t("web.srv.setup_bad")
         with catalog.edit_settings(catalog.config_path(self.state_dir)) as cfg:

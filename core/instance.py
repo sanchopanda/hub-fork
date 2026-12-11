@@ -704,6 +704,8 @@ def settings(cfg, data, state, main_cfg=None):
                          if k in ("channel", "enabled")}
     if data.get("engine") == "codex":
         cfg["host"] = "codex"
+    if data.get("engine") in ENGINES:
+        cfg.pop("setup_provider", None)   # the instance already has a chosen engine
     if data.get("claude") == "own":
         cfg["claude_config_dir"] = os.path.join(state, "claude")
     return cfg

@@ -106,7 +106,8 @@ if (Get-ScheduledTask -TaskPath "\" -TaskName $Task -ErrorAction SilentlyContinu
 # Claude Code: if missing — the release's version into the hub's own folder, with the user's consent (core/ownclaude.py:
 # the signed manifest, sha256; the user's .local\bin is not touched; the same path as deploy/install.sh)
 $Claude = Get-Command claude -ErrorAction SilentlyContinue
-if (-not $App -and -not $Claude -and -not (Test-Path "$env:USERPROFILE\.local\bin\claude.exe")) {
+$LegacySetup = $Instance -or ((Test-Path $Config) -and -not (Select-String -Path $Config -Pattern '"setup_provider"' -Quiet))
+if (-not $App -and -not $Claude -and $LegacySetup -and -not (Test-Path "$env:USERPROFILE\.local\bin\claude.exe")) {
     Write-Host "No Claude Code (claude) — without it the hub's sessions will not start."
     if (Ask "Download it into the hub's folder from Anthropic (hub setup claude: the signed manifest, sha256)?") {
         $was = $env:HUB_STATE_DIR; $env:HUB_STATE_DIR = $State   # into this hub's folder: the mark comes later

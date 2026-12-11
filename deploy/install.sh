@@ -72,7 +72,8 @@ fi
 
 # Claude Code: if missing — the release's version into the hub's own folder, with consent (core/ownclaude.py: the signed
 # manifest, sha256; the person's ~/.local/bin is not touched; one path for every installer)
-if ! command -v claude >/dev/null 2>&1 && [ ! -x "$HOME/.local/bin/claude" ]; then
+if { [ -n "$INSTANCE" ] || { [ -f "$CFG_DIR/hub.json" ] && ! grep -q '"setup_provider"' "$CFG_DIR/hub.json"; }; } \
+    && ! command -v claude >/dev/null 2>&1 && [ ! -x "$HOME/.local/bin/claude" ]; then
   echo "No Claude Code (claude) — without it the hub's sessions will not start."
   if ask "Download it into the hub's folder from Anthropic (hub setup claude: the signed manifest, sha256)?"; then
     if HUB_STATE_DIR="$STATE" "$PY" "$REPO/bin/hub" setup claude; then   # into this hub's folder: the mark comes later
@@ -114,6 +115,8 @@ cfg = {
     "mcp": {}, "connectors": False, "timezone": zone, "setting_sources": "project,local",
     "projects": {},   # a session without a project works in its own folder (core/workspace.py), not a shared one
 }
+if not any(os.path.exists(os.path.join(state, name)) for name in ("journal.jsonl", "state.json")):
+    cfg["setup_provider"] = "pending"
 with open(path, "w", encoding="utf-8") as f:
     json.dump(cfg, f, ensure_ascii=False, indent=2)
 PYEOF

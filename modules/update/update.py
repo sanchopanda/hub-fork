@@ -1003,6 +1003,9 @@ class Updater:
         "busy" (another fetch is under way) is no failure."""
         from core import ownclaude
         self.claude_tried = True
+        from core import engines
+        if not engines.setup_needs_claude(self.cfg):
+            return True   # the first-run choice is pending or names another engine
         if os.environ.get("HUB_CLAUDE") or ownclaude.mine(self.state_dir, need):
             self._claude_fine(need)
             return True
