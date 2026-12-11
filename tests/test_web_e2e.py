@@ -25184,6 +25184,7 @@ class Languages(PageInChrome):
         return seen
 
     def test_pseudo_language_leaves_no_text_outside_the_catalog(self):
+        self.ev("session.info", "zz-alpha", effort="medium")
         seen = self.walk()
         self.assertIn("⟦", seen["list"])
         bad = {name: self.leftovers(text) for name, text in seen.items() if self.leftovers(text)}

@@ -27,6 +27,18 @@ export function infoOf(s) {
 }
 // the level to take when nothing says which one the engine runs on: the middle one, else the first
 export const levelDefault = (levels) => (levels.includes("medium") ? "medium" : levels[0] || "");
+// Display names are localized; the selected value remains the engine's unchanged level id.
+export function levelLabel(level) {
+  switch (level) {
+    case "low": return t("web.dock.effort_low");
+    case "medium": return t("web.dock.effort_medium");
+    case "high": return t("web.dock.effort_high");
+    case "xhigh": return t("web.dock.effort_xhigh");
+    case "max": return t("web.dock.effort_max");
+    case "ultra": return t("web.dock.effort_ultra");
+    default: return level;
+  }
+}
 // the row of a list the running model is: the id itself, the id without the level the engine names in it (gemini-4-neon-low), or
 // the alias inside a full id (claude-opus-5-5 — opus)
 export function listedId(listed, run) {
@@ -199,7 +211,7 @@ export function openEnginePicker(s, project = false) {
     const have = levelsOf();
     if (have.length) {
       if (project) choice(levels, t("web.engines.effort_default"), !pick.effort, () => { pick.effort = ""; draw(); });
-      for (const e of have) choice(levels, e, pick.effort === e, () => { pick.effort = e; draw(); });
+      for (const e of have) choice(levels, levelLabel(e), pick.effort === e, () => { pick.effort = e; draw(); });
     } else levels.append(el("span", "eng-none", t("web.engines.effort_none")));
     const c = data?.[pick.provider];
     const none = data && ORDER.every((p) => data[p]?.installed === false);

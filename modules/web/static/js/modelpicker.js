@@ -7,7 +7,7 @@ import { searchable, matching, split, pinIcon, pinTitle, togglePin } from "./mod
 import { banner, post } from "./api.js";
 import { t } from "./i18n.js";
 import { el } from "./dom.js";
-import { openEnginePicker, providerName, modelsOf, installHint, isInstalled, infoOf, levelDefault } from "./enginepicker.js";
+import { openEnginePicker, providerName, modelsOf, installHint, isInstalled, infoOf, levelDefault, levelLabel } from "./enginepicker.js";
 
 const changing = new Set();   // "model|effort" + the session whose change is still waiting for the core's answer: a second choice is not sent
 
@@ -84,7 +84,7 @@ function current(s) {
   const own = s.model || "default", bare = own === "default" || /^(agy|opencode|codex)\/$/.test(own), run = onProvider(s);
   if (run && (bare || own === run.id || own === `${run.id}-${run.level}`)) {
     const name = run.name || modelTitle(run.id);
-    const label = run.level ? `${name} · ${run.level}` : name;
+    const label = run.level ? `${name} · ${levelLabel(run.level)}` : name;
     return { label, short: label, marked: run.id, now: run.id };
   }
   const now = shown(s);
@@ -132,7 +132,7 @@ function button(s, { key, cls, items, label, short, change, aria, search = "" })
 // the level the session really has: the chosen one, the one the engine reported, the one inside the model's id (agy), and when
 // nothing says — "Default effort"
 const effortNow = (s) => s.effort || infoOf(s)?.effort || onProvider(s)?.level || levelDefault(levelsOf(s));
-export const effortLabel = (s) => effortNow(s) || t("web.dock.effort_default");
+export const effortLabel = (s) => levelLabel(effortNow(s)) || t("web.dock.effort_default");
 const effortHead = (s) => ({ text: t("web.dock.effort_now", { effort: effortLabel(s) }) });
 // the levels the session's model knows (its engine's list; a hub on Codex: commands.model_efforts)
 function levelsOf(s) {
@@ -144,7 +144,7 @@ function levelsOf(s) {
 }
 // its own level stays listed even when the model does not know it — the menu shows what is set
 const efforts = (s) => [...new Set([...levelsOf(s), ...(effortNow(s) ? [effortNow(s)] : [])])];
-const effortOptions = (s) => options(s, { key: "effort", own: effortNow(s), title: (id) => id, ids: efforts(s),
+const effortOptions = (s) => options(s, { key: "effort", own: effortNow(s), title: levelLabel, ids: efforts(s),
   path: "/api/session/effort", body: (id) => ({ level: id }) });
 
 // the levels are also a section in the model menu (class mod-eff): on a narrow screen there is no level button, and the
