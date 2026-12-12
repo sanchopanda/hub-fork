@@ -6,6 +6,7 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-12 — `hub update rollback` after an update that also replaced the environment returns both: the previous code and the environment it ran on, at the next full restart. The previous environment stays on disk for this. Before, such an update left no previous version to return to. Updates from now on record the way back; an update made before this one has none.
 - 2026-12-12 — The open app carries no H.264 encoder, and video recording (`hub video`) is an optional part, off by default. Turn it on in Settings → About the hub, "Video recording", with the Download button: only then does its browser download. Without an H.264 encoder in ffmpeg the video is a VP9 WebM; macOS keeps H.264 MP4. Hubs from git and team builds are unchanged.
 - 2026-12-12 — The Linux packages (x64 and ARM64) carry our own LGPL FFmpeg build (libvpx, dav1d, zlib, liblzma) without an H.264 encoder; posters, voice and H.264 playback work as before. Its corresponding source is a release file next to it.
 - 2026-12-11 — The open Linux bundles include the MIT notice for libffi linked into CFFI.

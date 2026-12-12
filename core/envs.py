@@ -94,6 +94,14 @@ def kept(states, now=time.time):
             keep.add(_norm(rec["old"]))
         if isinstance(rec.get("new"), str) and rec.get("status") not in ("returned", "failed"):
             keep.add(_norm(rec["new"]))
+    for s in states:   # the environment a previous layer ran on: `hub update rollback` returns to both
+        try:
+            with open(os.path.join(s, "layers", "history.json"), encoding="utf-8") as f:
+                history = json.load(f)
+        except (OSError, ValueError):
+            continue
+        keep.update(_norm(h["env"]) for h in history if isinstance(history, list) and isinstance(h, dict)
+                    and isinstance(h.get("env"), str))
     return keep
 
 

@@ -580,6 +580,31 @@ class Launcher(Base):
         self.assertEqual(appcode.current(link, codes), "1.2.4-team")
         self.assertTrue(os.path.isdir(os.path.join(codes, "1.2.3-team")))          # the previous stays for a return
 
+    def test_a_newer_shell_names_the_previous_layer_and_its_environment_for_a_return(self):
+        # a new environment's seed moves the hub to its layer: the layer it leaves is the way back (`hub update
+        # rollback`) — in the history, with the environment it ran on when the pointer was moved from it
+        self.start()
+        self.repo({"core/x.py": "X = 4\n"}, tag="v1.2.4")
+        _, newer, _ = self.built(ref="v1.2.4")
+        old, new = os.path.join(self.root, "shells", "1-team"), os.path.join(self.root, "shells", "2-team")
+        for p in (old, new):
+            os.makedirs(p)
+        os.symlink(new, os.path.join(self.state, "app"))
+        write(os.path.join(self.state, "layers", "shell-update.json"),
+              json.dumps({"status": "swapped", "folder": True, "old": old, "new": new}))
+        self.start(newer)
+        want = [{"name": "1.2.3-team", "version": "1.2.3", "env": os.path.realpath(old)}]
+        self.assertEqual(self.read("history.json"), want)
+        self.start(newer)                                                          # the next start adds nothing
+        self.assertEqual(self.read("history.json"), want)
+
+    def test_a_newer_installer_over_the_same_environment_names_the_previous_layer_without_one(self):
+        self.start()
+        self.repo({"core/x.py": "X = 4\n"}, tag="v1.2.4")
+        _, newer, _ = self.built(ref="v1.2.4")
+        self.start(newer)
+        self.assertEqual(self.read("history.json"), [{"name": "1.2.3-team", "version": "1.2.3"}])
+
     def test_a_newer_shell_beside_a_running_hub_moves_it_and_asks_for_a_restart(self):
         self.start()
         write(os.path.join(self.state, "hub-up.json"), json.dumps({"core": os.getpid()}))

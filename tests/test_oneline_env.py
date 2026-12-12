@@ -17,7 +17,7 @@ import unittest
 from unittest import mock
 
 import platforms
-from core import envs, shellnext
+from core import appcode, envs, shellnext
 from tests import test_app_shell as shell_tests
 from tests import test_app_update as base
 
@@ -470,6 +470,39 @@ class OpenOffer(base.OpenStand):
         self.assertIn(("files", "/agents-hub-v1.3.0-open-linux-x64.tar.gz"), places)
         self.assertEqual(self.keys_seen(), {None})
 
+    def moved_to_a_new_environment(self):
+        """The replacement done: the pointer on 2-open, the new environment's seed (1.3.0) started by its launcher —
+        the layer and the environment the hub left are the history's way back."""
+        new = make_env(os.path.join(self.shells_dir, "2-open"), 2, flavor="open")
+        os.unlink(self.link)
+        os.symlink(new, self.link)
+        shellnext.write(self.state, {"folder": True, "status": "done", "reported": True, "old": self.old, "new": new})
+        self.launch.ensure_layer(self.built["v1.3.0"]["seed"], os.path.join(new, "PACKAGED"), self.state,
+                                 now=lambda: self.clock[0], run=lambda cmd: None, own_deliver=True)
+        self.assertEqual(self.current(), "1.3.0-open")
+        base.write(os.path.join(self.codes(), "shell.json"), json.dumps({   # the new environment's own launcher wrote it
+            "launch": os.path.join(self.link, "launch.py"), "python": shellnext.python_of(self.link)}))
+        return new
+
+    def test_return_after_a_new_environment_takes_back_the_layer_and_the_environment(self):
+        new = self.moved_to_a_new_environment()
+        self.assertEqual(self.updater().roll_back(), "rolled-back")
+        self.assertEqual(appcode.pending(self.state)["name"], "1.2.4-open")
+        rec = shellnext.read(self.state)
+        self.assertEqual((rec["status"], rec["old"], rec["new"]), ("ready", new, self.old))   # its watchdog swaps back
+        self.assertEqual(rec["runtime"], 1)
+        with mock.patch.object(envs, "busy", lambda paths, run=None: set()):
+            self.updater()._shell_prune()
+        self.assertTrue(os.path.isdir(self.old) and os.path.isdir(new))
+        self.assertTrue(os.path.isdir(os.path.join(self.codes(), "1.2.4-open")))
+
+    def test_return_when_the_earlier_environment_is_gone_takes_back_the_layer_only(self):
+        self.moved_to_a_new_environment()
+        envs.remove(self.old)
+        self.assertEqual(self.updater().roll_back(), "rolled-back")
+        self.assertEqual(appcode.pending(self.state)["name"], "1.2.4-open")
+        self.assertEqual(shellnext.read(self.state)["status"], "done")
+
     def test_a_redirect_off_the_hosts_of_the_releases_downloads_nothing(self):
         path = "/acme/agents-hub/releases/download/v1.3.0/agents-hub-v1.3.0-open-linux-x64.tar.gz"
         self.github.redirects[path] = "http://203.0.113.5/agents-hub-v1.3.0-open-linux-x64.tar.gz"
@@ -601,6 +634,18 @@ class Prune(unittest.TestCase):
         self.assertEqual(self.prune(), [])
         base.write(os.path.join(self.root, "second", "layers", "shell-update.json"), json.dumps({}))
         self.assertEqual(self.prune(), ["3-team"])
+
+    def test_the_environment_of_a_layer_in_the_history_stays_for_the_way_back(self):
+        # two replacements later the record no longer names it: the history's layer (`hub update rollback`) does
+        cur, back, gone = (self.env(n) for n in ("3-team", "1-team", "2-team"))
+        self.point(self.state, cur)
+        base.write(os.path.join(self.state, "layers", "shell-update.json"), json.dumps(
+            {"folder": True, "status": "done", "old": gone, "new": cur}))
+        base.write(os.path.join(self.state, "layers", "history.json"), json.dumps(
+            [{"name": "1.2.3-team", "version": "1.2.3", "env": back}]))
+        self.assertEqual(self.prune(), [])
+        base.write(os.path.join(self.state, "layers", "history.json"), json.dumps([]))
+        self.assertEqual(self.prune(), ["1-team"])
 
     def test_a_new_one_that_did_not_come_up_goes(self):
         cur, bad = self.env("1-team"), self.env("2-team")

@@ -1137,6 +1137,7 @@ class LayerUpdater(base.Updater):
         # the switch back first, the watchdog let go after it: a write that fails leaves the watchdog on guard (review
         # 02.11: marked first, a failed write left the hub on the release it was leaving with nobody watching)
         self._layers_write(appcode.NEXT, {"name": prev["name"], "from": bad, "at": self.now(), "why": "return"})
+        self._env_back(prev)
         trial = self._read(base.TRIAL, dict)
         if trial.get("status") == "waiting":   # its watchdog leaves (decide: done)
             catalog.write_private(os.path.join(self.state_dir, base.TRIAL), {**trial, "status": "rolled-back"})
@@ -1149,6 +1150,35 @@ class LayerUpdater(base.Updater):
         self.put("hub.restart_requested", None, {"parts": [], "now": False, "why": self._t(
             "update.restart_rollback", bad=man.get("version") or bad, previous=prev.get("version") or prev["name"])})
         return "rolled-back"
+
+    def _env_back(self, prev):
+        """The environment the previous layer ran on (its history entry's "env", tools/package/launch.py remember),
+        laid out for the same full restart by the current environment's watchdog (shellswap.py prepare), as a new one
+        is: the way back returns both. None there, the same one, gone or refused — the layer alone goes back (it runs on
+        the current environment: a newer one keeps what an older layer needs)."""
+        env, cur = prev.get("env"), self._folder()
+        if not (isinstance(env, str) and cur and os.path.isdir(env)) or \
+                os.path.realpath(env) == os.path.realpath(cur):
+            return None
+        swapper = self._swapper()
+        runtime = shellnext._json(os.path.join(env, "PACKAGED")).get("runtime")
+        if not swapper or not isinstance(runtime, int) or isinstance(runtime, bool):
+            return None
+        from core import envs
+        held = envs.runtime_store_lock() if envs.private_of(self.state_dir, env) else contextlib.nullcontext(True)
+        if held is None:
+            return None
+        with held:
+            code, said = self._call([swapper[0], "-I", "-B", swapper[1], "prepare", self.state_dir, env, str(runtime)],
+                                    1200)
+        rec = shellnext.read(self.state_dir)
+        if code or rec.get("status") != "ready":
+            print(f"update: the earlier environment is not laid out for the return ({said[-300:]}): the layer alone",
+                  flush=True)
+            return None
+        shellnext.write(self.state_dir, {**rec, "was_runtime": (self.app or {}).get("runtime", 0),
+                                         "then": prev.get("version") or prev["name"], "why": "return"})
+        return env
 
     def _cancel(self, staged):
         """"Return" while an installed version waits for the restart: the switch is taken back, the hub stays where it

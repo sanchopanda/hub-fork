@@ -339,6 +339,28 @@ def _later(man, have):
     return key > now or (key == now and man.get("flavor") != have.get("flavor"))
 
 
+def remember(state, codes, name, man, offered):
+    """The layer a newer seed moves the hub off — the way back of `hub update rollback` (modules/update/layer.py
+    roll_back) — into layers/history.json, as the update's own switch writes it; a person's build is named by the
+    release it is over. When an environment replacement moved the pointer here from another environment
+    (layers/shell-update.json), that environment is named too: the way back returns both, and it is kept for it
+    (core/envs.kept)."""
+    own = appcode().own_of(man) if hasattr(appcode(), "own_of") else None
+    if own and os.path.isfile(os.path.join(codes, own["layer"], appcode().MANIFEST)):
+        name, version = own["layer"], own["release"]
+    else:
+        version = man.get("version") or ""
+    entry = {"name": name, "version": version}
+    rec = _read(os.path.join(codes, "shell-update.json"), dict)
+    old, new = rec.get("old"), rec.get("new")
+    if rec.get("folder") and isinstance(old, str) and isinstance(new, str) and os.path.isdir(old) and \
+            os.path.realpath(new) == os.path.realpath(os.path.join(state, "app")):
+        entry["env"] = os.path.realpath(old)
+    path = os.path.join(codes, "history.json")
+    history = [h for h in _read(path, list) if isinstance(h, dict) and h.get("name") not in (name, offered)]
+    _write(path, (history + [entry])[-HISTORY_KEEP:])
+
+
 def ensure_layer(seed, mark, state, now=time.time, run=None, own_deliver=False):
     """The layer the hub runs: the seed installed into <state>/layers/<name> and <state>/code pointed at it on the first
     start — and when the shell carries a later release than the current one (a newer installer over the app; a release
@@ -373,9 +395,11 @@ def ensure_layer(seed, mark, state, now=time.time, run=None, own_deliver=False):
         if first:   # the update installs the channel's latest layer without a button (app spec §4.3, modules/update/layer.py)
             _write(os.path.join(codes, "fresh.json"), {"name": name, "at": now()})
     elif offered != name and offered not in failed and _shell_ok(mark, man):
-        if _later(man, _read(os.path.join(codes, name, ac.MANIFEST), dict)):
+        have = _read(os.path.join(codes, name, ac.MANIFEST), dict)
+        if _later(man, have):
             if not os.path.isfile(os.path.join(codes, offered, ac.MANIFEST)):
                 ac.install(seed, codes)
+            remember(state, codes, name, have, offered)
             ac.point(link, codes, offered)
             name = offered
             if _hub_running(state):   # its processes run from the previous layer's own folder: restart onto this one
