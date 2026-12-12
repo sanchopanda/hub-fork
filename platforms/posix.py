@@ -123,6 +123,8 @@ def popen_outside(cmd):
 # newer app found on disk under the running hub is taken by exiting — launchd (KeepAlive) and systemd (Restart=on-failure) start it again by the app's path
 APP_SWAP_EXIT = 75
 APP_SWAP_ON_CHANGE = True
+# an environment the hub downloaded for itself lives in <state>/runtime-store under a lock shared by its hubs (core/envs.py)
+PRIVATE_RUNTIMES = True
 
 
 def bind_alone(sock):

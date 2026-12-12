@@ -152,9 +152,10 @@ class Platforms(unittest.TestCase):
         # platforms.current.makedirs_private passes no mode there
         # (posix-only: the tmpfs folder of the test runs, which is made only where /proc/mounts names tmpfs)
         # the other two: the run folder of a stand (the same user makes and reads it) and the shell launcher, which
-        # imports nothing of the hub and spells the same rule itself (no mode on Windows)
+        # imports nothing of the hub and spells the same rule itself (no mode on Windows); the environment swap of the
+        # frozen shell, likewise without the hub, makes its lock folder only on the POSIX branch of the runtime store
         posix_only = {os.path.join("core", "testtmp.py"), os.path.join("tools", "codex_compat.py"),
-                      os.path.join("tools", "package", "launch.py")}
+                      os.path.join("tools", "package", "launch.py"), os.path.join("tools", "package", "shellswap.py")}
         found = []
         for path in CORE + ["modules", "tools", "observers", "plugins"]:
             for f in sources(path):

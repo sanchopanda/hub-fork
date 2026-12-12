@@ -157,6 +157,8 @@ def popen_outside(cmd):
 # newer app found on disk under the running hub is taken by exiting — Setup.exe of the new app starts the scheduler task itself; an exit code the task counts as a failure would have it restarted meanwhile
 APP_SWAP_EXIT = 0
 APP_SWAP_ON_CHANGE = False
+# no <state>/runtime-store here: the installer's environment is the only one (core/envs.py)
+PRIVATE_RUNTIMES = False
 
 
 def bind_alone(sock):

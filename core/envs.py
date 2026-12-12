@@ -28,7 +28,7 @@ PART_DAYS = 1
 
 def private_of(state, path):
     root = os.path.join(_norm(state), "runtime-store")
-    return bool(os.name != "nt" and path and _norm(path).startswith(root + os.sep))
+    return bool(platforms.current.PRIVATE_RUNTIMES and path and _norm(path).startswith(root + os.sep))
 
 
 def runtime_store_lock():
