@@ -3937,11 +3937,13 @@ class PageInChrome(test_web.WebTest):
                         {"eval": self.MODEL_ITEMS}, {"eval": "document.querySelector('.stat-mod .menu').textContent"},
                         {"click": "xhigh"}, {"sleep": 500})
         mod, folder, ctx, effort, lim, eff = json.loads(got[4]["eval"])
-        self.assertEqual(got[5]["eval"], "Sonnet")
+        rows = json.loads(got[9]["eval"])
+        running = next(r[0] for r in rows if r[1] == "true")                    # the menu's caption of the fixture's model
+        self.assertRegex(running, r"^Sonnet \d")
+        self.assertEqual(got[5]["eval"], running)                               # narrow keeps the version, not just the family
         self.assertGreater(min(mod, folder, ctx, lim), 20)
         self.assertEqual((effort, eff), (0, 0))
         self.assertLess(got[6]["eval"], 30)                                     # on one line
-        rows = json.loads(got[9]["eval"])
         self.assertEqual([r for r in rows if r[1] == "true"], [["Sonnet 5.5", "true"], ["high", "true"]])   # the model and level it really runs on
         self.assertEqual([r[0] for r in rows][-5:], ["low", "medium", "high", "xhigh", "max"])   # no "Default" row
         self.assertIn("Reasoning effort: high", got[10]["eval"])
