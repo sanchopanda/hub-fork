@@ -732,7 +732,11 @@ class Install:
                 with tempfile.TemporaryDirectory(prefix=".install-", dir=shells) as tmp:
                     stage = os.path.join(tmp, "env")
                     shutil.copytree(self.env, stage, symlinks=True)
+                    # a sealed folder (no write bit) cannot move to another parent: the move rewrites its ".." entry
+                    mode = os.lstat(stage).st_mode & 0o7777
+                    os.chmod(stage, mode | 0o200)
                     os.rename(stage, target)
+                    os.chmod(target, mode)
             self.env, self.launch = target, _shell_module(target, "launch")
         if before is None and not ownership.record(self.state, root, before, config=config):
             raise Step("env", f"cannot record ownership of the new runtime store: {root}")

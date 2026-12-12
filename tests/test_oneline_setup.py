@@ -1370,6 +1370,27 @@ class OpenBuild(Base):
         self.assertEqual(os.path.realpath(os.path.join(state, "app")), target)
         self.assertTrue(os.path.isdir(self.env))
 
+    @unittest.skipIf(os.name == "nt" or os.geteuid() == 0, "POSIX folder modes; root moves a sealed folder anyway")
+    def test_a_sealed_environment_goes_into_the_private_store_of_a_plain_user(self):
+        # 12.12, almalinux:8 as a plain user: the unpacked environment is sealed (its folders without the write bit);
+        # moving the copy's folder into shells/ rewrites its ".." entry, which the folder's own mode refused (EACCES)
+        self.release("9.9.1")
+        write(os.path.join(self.env, ".agents-hub-shell.json"), '{"runtime":1}')
+        sealed = [d for d, _, _ in os.walk(self.env)]
+        for d in sealed:
+            os.chmod(d, stat.S_IMODE(os.lstat(d).st_mode) & ~0o222)
+
+        def unseal():
+            for root in (self.env, os.path.join(self.state, "runtime-store")):
+                for d, _, _ in os.walk(root):
+                    os.chmod(d, stat.S_IMODE(os.lstat(d).st_mode) | stat.S_IWUSR)
+        self.addCleanup(unseal)
+        self.assertEqual(self.install(), 0, self.out)
+        target = os.path.realpath(os.path.join(self.state, "app"))
+        self.assertEqual(os.path.basename(os.path.dirname(target)), "shells")
+        self.assertEqual(stat.S_IMODE(os.lstat(target).st_mode) & 0o222, 0)   # sealed as the bootstrap was
+        self.assertEqual(os.listdir(os.path.dirname(target)), [os.path.basename(target)])   # no staging left
+
     @unittest.skipIf(os.name == "nt", "private runtime stores use a POSIX lock")
     def test_uninstall_cannot_remove_the_private_store_while_setup_starts_the_service(self):
         self.release("9.9.1")
