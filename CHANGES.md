@@ -6,6 +6,7 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-12 — The open app carries no H.264 encoder, and video recording (`hub video`) is an optional part, off by default. Turn it on in Settings → About the hub, "Video recording", with the Download button: only then does its browser download. Without an H.264 encoder in ffmpeg the video is a VP9 WebM; macOS keeps H.264 MP4. Hubs from git and team builds are unchanged.
 - 2026-12-11 — The open Linux bundles include the MIT notice for libffi linked into CFFI.
 - 2026-12-11 — The open distribution includes the OpenSSL license alongside cryptography on macOS and Linux and records the MIT attribution for MicroCom shipped with Git Credential Manager.
 - 2026-12-11 — Settings → Engines keeps each engine's controls together. Edit Claude's sign-in folder and subagent setting in its card, alongside its account pool, gateway, and limit controls. Codex keeps its own account controls; Antigravity and OpenCode show their own installation, configuration and usage. Old Accounts and Codex links lead to their respective cards. Existing settings and sign-ins are unchanged; reload the page.

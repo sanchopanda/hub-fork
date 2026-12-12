@@ -9,7 +9,7 @@ from core import catalog, packaged
 
 COMPONENT = {"claude": "claude", "claude_upgrade": "claude", "codex": "codex", "chrome": "chrome",
              "login": "claude-login", "codex_login": "codex-login", "voice": "voice", "browser_mcp": "browser-mcp",
-             "test_chrome": "test-chrome", "cloudflared": "cloudflared"}
+             "test_chrome": "test-chrome", "cloudflared": "cloudflared", "video": "video"}
 FILE = "component-consent.json"
 
 

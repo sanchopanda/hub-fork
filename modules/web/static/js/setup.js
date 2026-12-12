@@ -622,7 +622,8 @@ function browserAddonRow(it) {
     acts.append(button(t(key, { mb: it.mb }), () => run(it.id, true)));
     body.push(acts);
   }
-  const name = it.id === "test_chrome" ? "Chrome Headless Shell" : "Chrome DevTools MCP";
+  if (it.id === "video") body.unshift(p(t("web.setup.video_why"), "su-text su-hint"));
+  const name = it.id === "test_chrome" ? "Chrome Headless Shell" : it.id === "video" ? t("web.setup.video") : "Chrome DevTools MCP";
   return row(it.id, name, it.state === "todo" ? "opt" : it.state, body);
 }
 
@@ -707,7 +708,7 @@ function paintAbout() {
 // rebuilt, and the browser's scroll anchoring moves the page down by its height, on every rebuild
 function fillAbout() {
   const chrome = item("chrome"), team = item("team"), doctor = item("doctor");
-  const browserAddons = ["test_chrome", "browser_mcp"].map(item).filter((it) => it?.available && it.state !== "ok");
+  const browserAddons = ["test_chrome", "browser_mcp", "video"].map(item).filter((it) => it?.available && it.state !== "ok");
   const model = JSON.stringify([chrome, browserAddons, team, doctor, mine]);
   if (model === aboutPainted) return;
   aboutPainted = model;
@@ -718,7 +719,7 @@ function fillAbout() {
   // «Check again» on the card keeps it through the run (it would vanish and the page jump), and a refusal is said
   doctorShown = !!doctor && (["warn", "fail"].includes(doctor.state) || (doctor.state === "running" && doctorShown));
   if (doctorShown) out.push(doctorRow(doctor));
-  const err = ["chrome", "test_chrome", "browser_mcp", "doctor", "github", "access"].map((k) => mine[k]).find((m) => m?.error);
+  const err = ["chrome", "test_chrome", "browser_mcp", "video", "doctor", "github", "access"].map((k) => mine[k]).find((m) => m?.error);
   if (out.length && err) out.push(p(err.error, "su-err"));
   aboutNode.replaceChildren(...out);
 }

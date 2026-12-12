@@ -216,6 +216,40 @@ class Scenario(unittest.TestCase):
                              (["mpeg4"], "mpeg4")):
             self.assertEqual(video.encoder(self.fake_ffmpeg(listed))[:2], ["-c:v", name])
 
+    def test_without_an_h264_encoder_the_video_is_vp9_webm(self):
+        # the open app's ffmpeg has no H.264 encoder: VP9 in WebM, not MPEG-4 Part 2 a browser does not play
+        enc = video.encoder(self.fake_ffmpeg(["mpeg4", "libvpx-vp9"]))
+        self.assertEqual(enc[:2], ["-c:v", "libvpx-vp9"])
+        self.assertEqual(video.suffix(enc), ".webm")
+        self.assertNotIn("+faststart", enc)
+        for listed in (["libx264", "libvpx-vp9"], ["h264_videotoolbox", "libvpx-vp9"]):   # H.264 where it is there
+            enc = video.encoder(self.fake_ffmpeg(listed))
+            self.assertEqual((enc[1], video.suffix(enc)), (listed[0], ".mp4"))
+            self.assertIn("+faststart", enc)
+
+    def test_a_video_without_h264_is_written_as_webm(self):
+        from unittest import mock
+        folder = tempfile.mkdtemp()
+        log = os.path.join(folder, "argv.json")
+        ff = exe.script(os.path.join(folder, "ffmpeg"), (
+            "import json, sys\n"
+            "if '-encoders' in sys.argv:\n"
+            "    sys.stdout.write(' Encoders:\\n ------\\n V....D libvpx-vp9 vp9\\n V....D mpeg4 mpeg4\\n')\n"
+            "else:\n"
+            f"    json.dump(sys.argv[1:], open({log!r}, 'w'))\n"
+            "    open(sys.argv[-1], 'wb').write(b'\\x1aE\\xdf\\xa3')\n"))
+        sc = self.write({"steps": [{"goto": "http://x.test/"}, {"caption": "Done"}]})
+        with mock.patch.object(video.cdp, "Page", FramesPage):
+            code, printed, err = run(video.main, [sc], {"video": {"enabled": True, "ffmpeg": ff}}, folder)
+        self.assertEqual(code, 0, err)
+        out = printed.split()[0] if printed.split() else ""
+        self.assertTrue(os.path.basename(out).startswith("video-") and out.endswith(".webm"), printed)
+        with open(log) as f:
+            argv = json.load(f)
+        self.assertEqual(argv[argv.index("-c:v") + 1], "libvpx-vp9")
+        self.assertEqual(argv[len(argv) - 1 - argv[::-1].index("-f") + 1], "webm")   # the output's -f (the input's: concat)
+        self.assertNotIn("+faststart", argv)
+
     def test_ffmpeg_without_libx264_is_not_asked_for_it(self):
         enc = video.encoder(self.fake_ffmpeg(["mpeg4", "libopenh264"]))
         self.assertNotIn("libx264", enc)
@@ -278,6 +312,21 @@ class FakePage:
 
     def kinds(self):
         return [e[0] for e in self.log]
+
+
+class FramesPage(FakePage):
+    """A FakePage whose screencast gives two frames, as Chrome's does."""
+    JPG = base64.b64encode(b"\xff\xd8\xff\xe0" + b"\0" * 16).decode()
+
+    def call(self, method, params=None, page=True):
+        out = super().call(method, params, page)
+        if method == "Page.startScreencast":
+            for _ in range(2):
+                self.on_event("Page.screencastFrame", {"data": self.JPG, "sessionId": 1})
+        return out
+
+    def send(self, method, params=None):
+        self.log.append((method, params))
 
 
 class ShotSteps(unittest.TestCase):

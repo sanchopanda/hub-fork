@@ -107,3 +107,80 @@ class Consent(unittest.TestCase):
             self.assertEqual(setup.voice_cli(str(self.state), ["on", "--yes"]), 0)
             run.assert_called_once()
         self.assertTrue(consent.allowed(self.state, "voice"))
+
+
+class VideoConsent(unittest.TestCase):
+    """hub video in the open app: an optional module, off until the person agrees; its dependencies (a headless Chrome
+    to record with) come only with that consent, and a refusal downloads nothing."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.state = Path(tmp.name).resolve()
+        self.config = self.state / "config"
+        self.config.mkdir()
+        from core import catalog
+        patch = mock.patch.object(catalog, "config_dir", return_value=str(self.config))
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_video_is_offered_only_with_consent_and_a_refusal_starts_nothing(self):
+        spawn = mock.Mock()
+        panel = setup.Setup(str(self.state), lambda: {}, app=True, spawn=spawn)
+        with mock.patch("modules.setup.consent.restricted", return_value=True):
+            code, body = panel.run("video")
+            self.assertEqual((code, body.get("component")), (409, "video"))
+            spawn.assert_not_called()
+            self.assertFalse(consent.allowed(self.state, "video"))
+            self.assertEqual(panel.run("video", confirmed=True)[0], 202)
+        spawn.assert_called_once()
+        self.assertTrue(consent.allowed(self.state, "video"))
+        self.assertFalse(consent.allowed(self.state, "test-chrome"))   # the video's own consent covers its browser
+
+    def run_step(self, found):
+        from core import catalog
+        from modules.setup import job
+        installed = []
+        pin = {"version": "1.2.3", "url": "https://example.test/h.zip", "sha256": "0" * 64, "size": 5_000_000}
+        with mock.patch("modules.testchrome.chrome.find", return_value=found), \
+                mock.patch("modules.setup.chrome.pinned", return_value=pin), \
+                mock.patch.object(optional, "install_test_chrome",
+                                  side_effect=lambda state, p, **kw: installed.append(p) or "/x/chrome-headless-shell"):
+            j = job.Job(str(self.state), "video")
+            job.step_video(j)
+        st = json.loads((self.state / "setup/video.json").read_text())
+        return st, installed, catalog.config_or_last(str(self.state))
+
+    def test_the_consented_step_brings_the_browser_and_turns_the_module_on(self):
+        st, installed, cfg = self.run_step(found=None)
+        self.assertEqual(st["state"], "done", st)
+        self.assertEqual(len(installed), 1)
+        self.assertIs((cfg.get("video") or {}).get("enabled"), True)
+
+    def test_a_browser_already_there_is_not_downloaded_again(self):
+        st, installed, cfg = self.run_step(found="/usr/bin/chromium")
+        self.assertEqual((st["state"], installed), ("done", []))
+        self.assertIs((cfg.get("video") or {}).get("enabled"), True)
+
+    def test_a_hand_set_flag_does_not_turn_video_on_without_consent(self):
+        from modules.proof import video
+        cfg = {"video": {"enabled": True}}
+        with mock.patch("modules.setup.consent.restricted", return_value=True):
+            self.assertFalse(video.enabled(cfg, str(self.state)))
+            consent.grant(self.state, "video")
+            self.assertTrue(video.enabled(cfg, str(self.state)))
+        self.assertTrue(video.enabled(cfg, None))   # a hub from git or a team build: the flag, as before
+
+    def test_the_open_app_offers_video_in_setup_and_not_as_a_bare_switch(self):
+        from modules.web import modinfo
+        panel = setup.Setup(str(self.state), lambda: {}, app=True, spawn=mock.Mock())
+        pin = {"version": "1.2.3", "url": "https://example.test/h.zip", "sha256": "0" * 64, "size": 5_000_000}
+        with mock.patch("modules.setup.consent.restricted", return_value=True), \
+                mock.patch("modules.testchrome.chrome.find", return_value=None), \
+                mock.patch("modules.setup.chrome.pinned", return_value=pin):
+            row = next(a for a in panel.browser_addons({}) if a["id"] == "video")
+            self.assertEqual((row["state"], row["available"], row["mb"]), ("todo", True, 5))
+            mods = modinfo.modules(str(self.state), {"video": {"enabled": True}}, {})
+        video = next(m for m in mods if m["id"] == "video")
+        self.assertEqual(video["state"], "off")   # the flag alone, without the consent, records nothing
+        self.assertFalse(video.get("toggle"))

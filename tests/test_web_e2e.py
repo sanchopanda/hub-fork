@@ -235,7 +235,7 @@ class PageInChrome(test_web.WebTest):
                 its = items or GIT
                 return {"ready": True, "blocking": [], "local": local, "auto": [], "items": its if full else its[:2]}
 
-            def run(self, step, lang=None):
+            def run(self, step, lang=None, **kw):   # kw: confirmed — the Download of an optional part
                 if ran is not None:
                     ran.append(step)
                 if on_run:
@@ -278,6 +278,22 @@ class PageInChrome(test_web.WebTest):
         self.assertEqual(len(got[5]["eval"]), 2, got)             # «Check again» and «A file for support»
         self.assertIn("90% full", got[6]["eval"])
         self.assertEqual(ran, ["doctor"])
+
+    def test_about_offers_video_recording_as_an_optional_download(self):
+        # the open app: hub video is off until the person presses Download on its card (the consent of its component)
+        ran, shots = [], os.environ.get("HUB_TEST_SHOTS")
+        items = [*self.GIT_ITEMS[:2], {"id": "video", "state": "todo", "available": True, "mb": 98, "job": None},
+                 self.GIT_ITEMS[4]]
+        card = ".su-item[data-id=video]"
+        got = self.git_about({"eval": self.SETUP_CARDS},
+                             {"eval": f"document.querySelector('{card}').innerText"},
+                             *([{"shot": os.path.join(shots, "about-video.png")}] if shots else []),
+                             {"eval": f"document.querySelector('{card} button').click(), 1"},
+                             {"sleep": 500}, items=items, ran=ran)
+        self.assertEqual(got[4]["eval"], ["video"], got)
+        self.assertIn("hub video", got[5]["eval"])
+        self.assertIn("98", got[5]["eval"])
+        self.assertEqual(ran, ["video"])
 
     def test_the_hub_check_card_stays_while_it_runs_again_and_goes_when_it_is_fine(self):
         warn = {"id": "doctor", "state": "warn", "rows": [["warn", "disk", "90% full"]], "ts": 1, "stale": False, "job": None}

@@ -1,8 +1,11 @@
 """hub video: a video of a scenario in the browser, up to 60 s (an optional module).
-Turned on by hand: "video": {"enabled": true} in hub.json; ffmpeg is needed (path: video.ffmpeg, otherwise from PATH).
+Turned on by hand: "video": {"enabled": true} in hub.json; in the open app by the person's consent (Settings → Setup, the
+step `video`: it brings the headless Chrome when there is none and sets the flag). ffmpeg is needed (path: video.ffmpeg,
+otherwise from PATH).
 
 Its own headless Chrome walks through the scenario steps, the CDP screencast gives frames with timestamps, ffmpeg joins them by those
-timestamps into an H.264 MP4 (faststart: plays right in Telegram). The cursor is a yellow dot, a click is a red wave, a step has
+timestamps into an H.264 MP4 (faststart: plays right in Telegram), or a VP9 WebM where the ffmpeg has no H.264 encoder (the
+open app's). The cursor is a yellow dot, a click is a red wave, a step has
 a caption at the bottom. The empty start is trimmed: the recording runs from the end of the first navigation.
 
 Scenario (JSON):
@@ -27,8 +30,16 @@ from modules.proof.steps import Cursor, Usage, run_step
 MAX_SECONDS = 60
 
 
-def enabled(cfg):
-    return bool((cfg.get("video") or {}).get("enabled"))
+def enabled(cfg, state=None):
+    """On by hub.json video.enabled; in the open app also only with the person's consent to the video component
+    (Settings → Setup: the step `video` asks it and brings what it records with)."""
+    if not (cfg.get("video") or {}).get("enabled"):
+        return False
+    from modules.setup import consent
+    if not consent.restricted():
+        return True
+    state = state or os.environ.get("HUB_STATE_DIR")
+    return bool(state) and consent.allowed(state, "video")
 
 
 def ffmpeg(cfg):
@@ -36,19 +47,27 @@ def ffmpeg(cfg):
     return path if path and os.path.exists(path) else None
 
 
-# In order of preference: the encoder and its quality options. An LGPL ffmpeg build has no libx264; the hardware ones
+# In order of preference: the encoder, its quality options and the container. An LGPL ffmpeg build has no libx264, the
+# open app's none of H.264 at all: VP9 in WebM there (the page plays it; Telegram gets it as a file); the hardware ones
 # (nvenc, qsv, mf) are not here until checked on a real machine.
+FASTSTART = ["-movflags", "+faststart"]   # MP4: the index first, plays right in Telegram
 ENCODERS = (
-    ("libx264", ["-preset", "veryfast", "-crf", "23"]),
-    ("h264_videotoolbox", ["-b:v", "6M"]),
-    ("libopenh264", ["-b:v", "6M"]),
-    ("mpeg4", ["-q:v", "4"]),
+    ("libx264", ["-preset", "veryfast", "-crf", "23"], "mp4"),
+    ("h264_videotoolbox", ["-b:v", "6M"], "mp4"),
+    ("libvpx-vp9", ["-b:v", "0", "-crf", "34", "-deadline", "realtime", "-cpu-used", "8", "-row-mt", "1"], "webm"),
+    ("libopenh264", ["-b:v", "6M"], "mp4"),
+    ("mpeg4", ["-q:v", "4"], "mp4"),
 )
 _encoders = {}
 
 
+def suffix(enc):
+    """The file suffix of encoder() options: .mp4 or .webm."""
+    return "." + enc[enc.index("-f") + 1]
+
+
 def encoder(ff):
-    """The ffmpeg options of the best available video encoder, found once per ffmpeg file."""
+    """The ffmpeg options of the best available video encoder with its container, found once per ffmpeg file."""
     try:
         key = (ff, os.stat(ff).st_mtime_ns)
     except OSError:
@@ -59,7 +78,8 @@ def encoder(ff):
             listed = {w[1] for w in (ln.split() for ln in p.stdout.splitlines()) if len(w) > 1 and w[0].startswith("V")}
         except (OSError, subprocess.SubprocessError):
             listed = set()
-        _encoders[key] = next((["-c:v", n] + opts for n, opts in ENCODERS if n in listed), None)
+        _encoders[key] = next((["-c:v", n] + opts + ["-f", fmt] + (FASTSTART if fmt == "mp4" else [])
+                               for n, opts, fmt in ENCODERS if n in listed), None)
     if not _encoders[key]:
         raise Usage(i18n.t("cli.proof.no_encoder"))
     return _encoders[key]
@@ -105,7 +125,8 @@ class Recorder:
 
 
 def record(scenario, out, ff, chrome=None, timeout=60):
-    """The scenario's MP4; returns (path, seconds). If a step fails, an error with the step number, no video."""
+    """The scenario's video (MP4 H.264, or WebM VP9 where the ffmpeg has no H.264 encoder); returns (path, seconds).
+    If a step fails, an error with the step number, no video."""
     encode = encoder(ff)   # no usable encoder: say so before the browser starts
     mobile = bool(scenario.get("mobile"))
     w, h = (390, 844) if mobile else (1280, 800)
@@ -140,7 +161,7 @@ def record(scenario, out, ff, chrome=None, timeout=60):
             f.write(concat_list(frames, end - start))
         p = subprocess.run([ff, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listing,
                             "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2,format=yuv420p", "-r", "25", *encode,
-                            "-movflags", "+faststart", "-t", str(limit), out],
+                            "-t", str(limit), out],
                            capture_output=True, text=True, timeout=300)
         if p.returncode or not os.path.exists(out):
             raise cdp.Error(f"ffmpeg: {(p.stderr or '').strip()[-300:]}")
@@ -152,8 +173,9 @@ def record(scenario, out, ff, chrome=None, timeout=60):
 
 def main(argv, cfg, folder):
     try:
-        if not enabled(cfg):
-            raise Usage(i18n.t("cli.proof.video_off"))
+        if not enabled(cfg, os.path.dirname(os.path.abspath(folder))):   # folder: <state>/proof
+            from modules.setup import consent
+            raise Usage(i18n.t("cli.proof.video_consent" if consent.restricted() else "cli.proof.video_off"))
         ff = ffmpeg(cfg)
         if not ff:
             raise Usage(i18n.t("cli.proof.no_ffmpeg"))
@@ -168,7 +190,7 @@ def main(argv, cfg, folder):
         made = [os.path.abspath(out)] if out and not os.path.exists(out) else []
         if not out:   # as in hub shot: not in the session's repo
             os.makedirs(folder, exist_ok=True)
-            out = os.path.join(folder, time.strftime("video-%Y%m%d-%H%M%S.mp4"))
+            out = os.path.join(folder, time.strftime("video-%Y%m%d-%H%M%S") + suffix(encoder(ff)))
         try:
             path, secs = record(load(args[0]), os.path.abspath(out), ff)
         finally:

@@ -34,7 +34,8 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 HERE = os.path.dirname(os.path.abspath(__file__))
 JOB = os.path.join(HERE, "job.py")
 REQUIRED = ("claude", "login")
-APP_STEPS = ("claude", "claude_upgrade", "codex", "login", "chrome", "test_chrome", "browser_mcp", "doctor", "voice")
+APP_STEPS = ("claude", "claude_upgrade", "codex", "login", "chrome", "test_chrome", "browser_mcp", "doctor", "voice",
+             "video")
 CODEX_REQUIRED = ("codex", "codex_login")   # Codex (experimental): a hub entirely on Codex
 VERSION_TTL = 60
 LOGIN_TTL_OK = 300   # s: a sign-in that is there is asked about again this rarely (a program start each time)
@@ -390,8 +391,12 @@ class Setup:
         from modules.testchrome import chrome as testchrome
         pin = chrome.pinned(component="chrome-headless-shell")
         found = testchrome.find(cfg)
-        return [self.browser_addon("test_chrome", bool(found), bool(pin), found, pin),
-                self.browser_addon("browser_mcp", not optional.mcp_missing(cfg), os.name != "nt")]
+        out = [self.browser_addon("test_chrome", bool(found), bool(pin), found, pin),
+               self.browser_addon("browser_mcp", not optional.mcp_missing(cfg), os.name != "nt")]
+        from modules.proof import video   # the open app (the only caller): `hub video` is turned on here, by consent
+        out.append(self.browser_addon("video", video.enabled(cfg, self.state_dir), bool(found or pin),
+                                      pin=None if found else pin))
+        return out
 
     def browser_addon(self, step, found, available, path=None, pin=None):
         j = self.job(step)
@@ -659,7 +664,7 @@ def cli(state, claude):
             why = i18n.t("web.setup.gone")
         if it["state"] in ("failed", "fail") and why:
             detail = (detail + " " + str(why)).strip()
-        title = {"test_chrome": "Chrome Headless Shell", "browser_mcp": "Chrome DevTools MCP"}.get(it["id"])
+        title = {"test_chrome": "Chrome Headless Shell", "browser_mcp": "Chrome DevTools MCP", "video": "hub video"}.get(it["id"])
         if title is None:
             title = i18n.t(TITLES[it["id"]])
         print(f"{marks.get(it['state'], it['state']):<5} {title}" +

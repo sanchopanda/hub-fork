@@ -86,11 +86,13 @@ def modules(state_dir, cfg, snap, lang=None):
         t("web.modinfo.browsers_how"), section="browsers")
 
     from modules.proof import video
-    ff = video.ffmpeg(cfg)
+    from modules.setup import consent
+    ff, von = video.ffmpeg(cfg), video.enabled(cfg, state_dir)
+    asked = consent.restricted() and not consent.allowed(state_dir, "video")   # the open app: on only through Setup's consent
     add("video", t("web.modinfo.video_title"), t("web.modinfo.video_gives"),
-        (ON if ff else PART) if video.enabled(cfg) else OFF,
-        t("web.modinfo.video_no_ffmpeg") if video.enabled(cfg) and not ff else "",
-        t("web.modinfo.video_how"), toggle=True, enabled=video.enabled(cfg))
+        (ON if ff else PART) if von else OFF,
+        t("web.modinfo.video_no_ffmpeg") if von and not ff else "",
+        t("web.modinfo.video_how_consent") if asked else t("web.modinfo.video_how"), toggle=not asked, enabled=von)
 
     from modules.critic import critic
     cs = critic.settings(cfg)

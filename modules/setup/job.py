@@ -24,7 +24,7 @@ import platforms  # noqa: E402
 from core import catalog, fetch, i18n, redact  # noqa: E402
 
 STEPS = ("claude", "claude_upgrade", "codex", "login", "chrome", "test_chrome", "browser_mcp", "github", "access",
-         "doctor", "voice")
+         "doctor", "voice", "video")
 LOGIN_LIFE = 600     # s: a Claude sign-in waits this long for the person (the link and its local port live with it)
 GITHUB_LIFE = 900    # s: GitHub's device code lives 15 minutes
 INVITE_LIFE = 900    # s: after the sign-in, access is looked for this long (the invitation accepted on github.com)
@@ -612,10 +612,29 @@ def step_browser_addon(job):
     return job.finish("done", path=path)
 
 
+def step_video(job):
+    """hub video, consented: the headless Chrome it records with (only when there is none — the test Chrome's own
+    install, pinned, sha256), then the module on (hub.json video.enabled). Its encoder is the environment's ffmpeg."""
+    from modules.setup import chrome, optional
+    from modules.testchrome import chrome as found
+    try:
+        if not found.find(catalog.config_or_last(job.state) or {}):
+            pin = chrome.pinned(component="chrome-headless-shell")
+            if not pin:
+                return job.finish("failed", why="platform")
+            optional.install_test_chrome(job.state, pin)
+        with catalog.edit_settings(catalog.config_path(job.state)) as cfg:
+            cfg.setdefault("video", {})["enabled"] = True
+    except (OSError, ValueError, subprocess.SubprocessError, chrome.Refused, fetch.Failed) as e:
+        return job.finish("failed", why=getattr(e, "why", "install"), text=str(e)[-400:])
+    return job.finish("done")
+
+
 RUN = {"claude": step_claude, "claude_upgrade": step_claude_upgrade, "codex": step_codex, "login": step_login,
        "chrome": step_chrome,
        "test_chrome": step_browser_addon, "browser_mcp": step_browser_addon,
-       "github": step_github, "access": step_access, "doctor": step_doctor, "voice": step_voice}
+       "github": step_github, "access": step_access, "doctor": step_doctor, "voice": step_voice,
+       "video": step_video}
 
 
 def main(argv):
