@@ -353,7 +353,7 @@ class PageInChrome(test_web.WebTest):
                         "app": True, "update": update, "waits": waits or {}, "steps_running": running,
                         **({} if screen is None else {"screen": screen})}
 
-            def run(self, step, lang=None):
+            def run(self, step, lang=None, arg=None, *, confirmed=False, updates=False):   # as Setup.run
                 test.ran.append(step)
                 return 202, {"ok": True, "step": step}
 
@@ -4584,7 +4584,7 @@ class PageInChrome(test_web.WebTest):
                 "vad": {"url": "https://x.test/v", "sha256": "0" * 64, "size": 1_000_000, "id": "silero", "file": "v.gguf"}}
         started = []
 
-        def run(step, lang=None, arg=None):
+        def run(step, lang=None, arg=None, *, confirmed=False, updates=False):   # as Setup.run
             started.append(step)
             if step != "voice":
                 return 202, {"ok": True}
@@ -4644,7 +4644,7 @@ class PageInChrome(test_web.WebTest):
         lay_out(self.state, model="parakeet-ultra", file="p.gguf", name="Parakeet Ultra")   # on, the hub in English
         started, cancels = [], []
 
-        def run(step, lang=None, arg=None):
+        def run(step, lang=None, arg=None, *, confirmed=False, updates=False):   # as Setup.run
             started.append((step, arg))
             os.makedirs(setup_job.folder(self.state), exist_ok=True)
             catalog.write_private(setup_job.status_path(self.state, step),
@@ -4700,7 +4700,7 @@ class PageInChrome(test_web.WebTest):
         lay_out(self.state)   # GigaAM v3 on: the fallback
         started, logins = [], []
 
-        def run(step, lang=None, arg=None):
+        def run(step, lang=None, arg=None, *, confirmed=False, updates=False):   # as Setup.run
             started.append((step, arg))
             os.makedirs(setup_job.folder(self.state), exist_ok=True)
             if (step, arg) == ("voice", "chatgpt"):   # the step's check passed (a stand may start its own claude step)
