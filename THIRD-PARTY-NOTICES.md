@@ -252,7 +252,12 @@ time (python-build-standalone, Node.js, git, GitHub CLI, ffmpeg, chrome-devtools
 `tools/package/versions.json`); they are not stored in the repository, and their license files go into the package
 (`licenses/`). Chrome for Testing is not in the packages: it is downloaded separately from its own address.
 
-The Linux FFmpeg binaries are BtbN's LGPL version 3 shared builds
+The Linux x64 FFmpeg binaries are our LGPL version 3 shared build of
+[FFmpeg 8dca1586f4](https://github.com/FFmpeg/FFmpeg/tree/8dca1586f468bfcbb78ae3ed618af1361d9f140a) with libvpx
+(BSD-3-Clause, with its patent grant), dav1d (BSD-2-Clause), zlib (Zlib) and liblzma (0BSD), and with no H.264 encoder.
+The package carries their license files (`licenses/ffmpeg/licenses/`); the corresponding source, the build recipe and
+the source lock are one archive named in `tools/package/versions.json`.
+The Linux ARM64 FFmpeg binaries are BtbN's LGPL version 3 shared builds
 ([FFmpeg source](https://github.com/FFmpeg/FFmpeg/tree/8dca1586f468bfcbb78ae3ed618af1361d9f140a),
 [build recipe](https://github.com/BtbN/FFmpeg-Builds/tree/5031c6f1082414e53688d39e521849905071070d)).
 The macOS FFmpeg binaries are built from FFmpeg 8.1.3 under LGPL version 2.1 or later

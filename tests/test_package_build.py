@@ -231,6 +231,10 @@ class Versions(unittest.TestCase):
         # BtbN keeps 14 daily builds and the last build of every month for two years (2026-10-06 was gone by 11-01)
         for plat, pin in self.v["ffmpeg"]["files"].items():
             with self.subTest(platform=plat):
+                if "/BtbN/" not in pin["url"]:   # our own build: LGPL, no H.264 encoder, its corresponding source named
+                    self.assertIn("-lgpl-noh264-", pin["url"])
+                    self.assertIn("-lgpl-noh264-source", self.v["ffmpeg"]["source"][plat])
+                    continue
                 m = re.search(r"/autobuild-(\d{4})-(\d\d)-(\d\d)-\d\d-\d\d/", pin["url"])
                 self.assertTrue(m, pin["url"])
                 y, mo, d = map(int, m.groups())
