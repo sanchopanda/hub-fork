@@ -361,6 +361,7 @@ class Hub:
         """A fact into the journal. by — a fact of a module with core.write (a label in the line), deny — an inbox rejection without folding the fact
         (core/corewrite.py); dedup — the repeat key of a module fact (hubmod.fact, core/modstate._scope); without modules —
         the previous path."""
+        deny = deny or reducer.model_route_refusal(self.state, type, entity, data)
         self.since_snapshot = getattr(self, "since_snapshot", 0) + 1
         if self.snapshot_due() == "periodic":
             self.snapshot("periodic")

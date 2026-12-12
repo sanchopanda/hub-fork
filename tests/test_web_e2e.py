@@ -5769,7 +5769,7 @@ class PageInChrome(test_web.WebTest):
         self.ev("session.said", "a", text="Got it.")
         self.ev("turn.result", "a", text="Got it.")   # idle again: a message to a busy session waits in the queue, no bubble
         got += self.page(
-            {"until": "!document.querySelector('.feed .row.working')", "ms": 5000},
+            {"until": "!document.querySelector('.dock .work-progress:not([hidden])')", "ms": 5000},
             # 3. a refusal: the bubble goes, the words are back in the field with the reason
             enter("refused words"),
             {"eval": f"{bubbles}.filter((b) => b.textContent.includes('refused words')).length"},
@@ -5858,7 +5858,7 @@ class PageInChrome(test_web.WebTest):
         )
         self.ev("turn.started", "a", marker="m1", prompt_head="x")
         got += self.page(
-            {"until": "document.querySelector('.feed .row.working') !== null", "ms": 5000},
+            {"until": "document.querySelector('.dock .work-progress:not([hidden])') !== null", "ms": 5000},
             enter("words for a busy one"),
             {"eval": f"[{bubbles}, window.__posts.length]"},
             {"eval": "window.__let(false), 1"},
@@ -11340,6 +11340,36 @@ class PageInChrome(test_web.WebTest):
     MODEL_ITEMS = ("JSON.stringify([...document.querySelectorAll('.stat-mod .menu [role=menuitemcheckbox]')]"
                    ".filter((b) => b.getClientRects().length).map((b) => [b.textContent, b.getAttribute('aria-checked')]))")
 
+    def test_the_phone_model_button_keeps_the_reported_version(self):
+        own = {"channel": "cli", "owner": True}
+        self.ev("session.requested", "a", session_id="s-a", cwd="/w", **own)
+        self.ev("session.model_set", "a", model="opus", **own)
+        self.ev("session.started", "a", session_id="s-a")
+        btn = "document.querySelector('.stat-model')"
+        shots = os.environ.get("HUB_TEST_SHOTS") or self.state
+        url = f"http://127.0.0.1:{self.port}/"
+        got = self.page(
+            {"go": url + "#/s/a"}, {"until": btn},
+            {"shot": os.path.join(self.state, "model-alias.png"), "width": 390, "height": 844},
+            {"eval": f"{btn}.innerText"},
+        )
+        self.assertEqual(got[-1]["eval"], "Opus")
+        self.ev("session.info", "a", model="claude-opus-5-5", effort="high")
+        for look, init in (("classic", "localStorage.setItem('hub.theme', JSON.stringify({id: 'core:classic'}))"),
+                           ("clean", "localStorage.removeItem('hub.theme')")):
+            for theme in ("light", "dark"):
+                with self.subTest(look=look, theme=theme):
+                    got = self.page(
+                        {"go": "about:blank", "look": None},
+                        {"go": url + "#/s/a", "look": None, "init": init},
+                        {"until": f"{btn}?.getAttribute('aria-label').includes('Opus 5.5')"},
+                        {"shot": os.path.join(shots, f"model-version-{look}-{theme}.png"), "width": 390, "height": 844,
+                         "theme": theme},
+                        {"eval": f"[{btn}.innerText, {btn}.getBoundingClientRect().right <= innerWidth, "
+                         f"{btn}.scrollWidth <= {btn}.clientWidth, document.documentElement.classList.contains('th-clean')]"},
+                    )
+                    self.assertEqual(got[-1]["eval"], ["Opus 5.5", True, True, look == "clean"], got)
+
     def test_model_in_the_bottom_line_opens_the_models_and_changes_this_session(self):
         # the model under the input field — by full name; a click opens the model menu above the row with the selected one
         # marked (PR #132); with no model of its own, the row of the model it runs on is marked (there is no extra "Opus 5.5" row); selecting
@@ -11804,7 +11834,9 @@ class PageInChrome(test_web.WebTest):
             "model_efforts": {"default": ["ultra"], "codex/gpt-6.2-sol": ["low", "medium", "high"]}}
         self.web.config = lambda: {"host": "codex", "model_pins": {"claude": ["sonnet"], "codex": ["gpt-6.2-astra"]}}
         own = {"channel": "cli", "owner": True}
-        self.ev("codex.host", None, on=True, whole=True, channel="core")
+        self.ev("codex.host", None, on=True, channel="core")
+        self.ev("catalog.loaded", tools={}, routing={"default": "stream", "alias": {"claude": "stream"},
+                                                      "hosts": ["stream", "codex"], "model": "codex/gpt-6.2-sol"})
         self.ev("session.requested", "central", session_id="s", cwd="/w", kind="hub", **own)
         self.ev("session.started", "central", session_id="s")
         self.ev("session.model_set", "central", model="codex/gpt-6.2-sol", **own)
@@ -11826,14 +11858,64 @@ class PageInChrome(test_web.WebTest):
         got = self.page({"eval": "(document.querySelector('.stat-mod .menu [role=menuitem]').click(), 1)"},
                         {"until": "document.querySelectorAll('.eng-dlg .eng-prov').length === 4"},
                         {"eval": "[...document.querySelectorAll('.eng-dlg .eng-prov .eng-opt')].map(e => e.textContent)"},
+                        {"eval": "document.querySelector('.eng-prov .eng-opt').disabled"},
                         {"eval": "document.querySelector('.eng-foot .ghost').click(); 1"})
         self.assertEqual(got[2]["eval"], ["Claude", "Codex", "Antigravity", "OpenCode"])
+        self.assertFalse(got[3]["eval"])
         self.ev("turn.stopped", "central")
         self.ev("session.started", "central", session_id="s")
         self.ev("session.info", "central", model="claude-opus-5-5")
         self.ev("session.model_set", "central", model="default", **own)
         got = self.page({"until": f"{btn}?.innerText === 'GPT-6.2-Sol'"}, toggle, {"sleep": 300}, {"eval": rows})
         self.assertEqual(json.loads(got[-1]["eval"]), [["GPT-6.2-Astra", "false"], ["GPT-6.2-Sol", "true"]])
+
+    def test_whole_codex_explains_saved_claude_and_allows_a_codex_choice(self):
+        self.seed_engine_catalogs()
+        own = {"channel": "web", "owner": True}
+        self.ev("catalog.loaded", tools={}, routing={"default": "codex", "alias": {"claude": "codex"},
+                                                      "hosts": ["codex", "agy", "opencode"]})
+        self.ev("codex.host", on=True, whole=True, channel="core")
+        self.ev("session.requested", "a", session_id="s-a", cwd="/w", **own)
+        self.ev("session.model_set", "a", model="opus", **own)
+        self.ev("session.started", "a", session_id="s-a", source="resume")
+        self.ev("session.info", "a", host="codex", model="gpt-6.2-sol")
+        self.ev("turn.started", "a", marker=None)
+        self.ev("account.limits", None, engine="codex", status="allowed",
+                windows={"five_hour": {"used": .41, "resets": time.time() + 7200}})
+        btn = "document.querySelector('.stat-model')"
+        shots = os.environ.get("HUB_TEST_SHOTS")
+        shot = [{"shot": os.path.join(shots, "whole-codex-model-choice.png"), "width": 1300, "height": 844}] if shots else []
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a"},
+                        {"until": f"/GPT-6.2-SOL/i.test({btn}?.innerText)"},
+                        {"eval": f"{btn}.click(); 1"},
+                        {"eval": "document.querySelector('.stat-mod .menu').innerText"},
+                        {"eval": self.MODEL_ITEMS},
+                        {"eval": "document.querySelector('.stat-mod .menu [role=menuitem]').click(); 1"},
+                        {"until": "document.querySelectorAll('.eng-prov').length === 4"},
+                        {"eval": "document.querySelector('.eng-prov button').disabled"},
+                        {"eval": "document.querySelector('.eng-foot .btn:not(.ghost)').disabled"},
+                        {"eval": "document.querySelector('.eng-models').textContent"},
+                        *shot,
+                        {"eval": """[document.querySelector('#limbar [data-provider=claude] .limnote')?.textContent,
+                         document.querySelector('.status .limpct')?.textContent ?? null,
+                         document.querySelectorAll('.eng-prov .eng-lim')[1].textContent]"""},
+                        {"eval": "document.querySelectorAll('.eng-prov button')[1].click(); 1"},
+                        {"until": "!document.querySelector('.eng-foot .btn:not(.ghost)').disabled"},
+                        {"eval": "document.querySelector('.eng-foot .btn:not(.ghost)').click(); 1"},
+                        {"until": "!document.querySelector('.eng-dlg')"})
+        self.assertTrue(got[1]["until"])
+        self.assertIn("Opus", got[3]["eval"])
+        self.assertIn("unavailable", got[3]["eval"].lower())
+        self.assertEqual(json.loads(got[4]["eval"]), [])
+        self.assertTrue(got[7]["eval"])
+        self.assertTrue(got[8]["eval"])
+        self.assertEqual(got[9]["eval"], "Running model: gpt-6.2-sol")
+        claude_quota, footer_quota, codex_quota = got[10 + len(shot)]["eval"]
+        self.assertEqual(claude_quota, "no data yet")
+        self.assertIsNone(footer_quota)
+        self.assertTrue(codex_quota.startswith("41% · resets"), codex_quota)
+        self.assertEqual([ev["data"]["model"] for ev in self.spooled() if ev["type"] == "session.switch_requested"],
+                         ["codex/gpt-6.2-sol"])
 
     def test_model_menu_with_an_older_server_without_provider_fields_or_engine_catalog(self):
         self.web.codex_models = lambda: []
@@ -11846,15 +11928,21 @@ class PageInChrome(test_web.WebTest):
         got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/central"},
                         {"until": f"{btn}?.innerText === 'GPT-6.2-SOL'"},
                         {"eval": "import('/static/js/state.js').then(({S, render}) => {"
-                                 "const s = S.snap.sessions[0]; delete s.provider; delete s.current_provider;"
+                                 "const s = S.snap.sessions[0]; delete s.provider; delete s.current_provider; delete S.snap.claude_routable;"
                                  "s.model = 'opus';"
                                  "const fetch = window.fetch; window.fetch = (url, ...args) => url === '/api/engines' "
-                                 "? Promise.resolve(new Response('', {status: 404})) : fetch(url, ...args); render(); }); 1"},
-                        {"until": f"{btn}?.innerText === 'Opus'"},
-                        {"eval": f"{btn}.click(); 1"}, {"sleep": 200}, {"eval": self.MODEL_ITEMS})
+                                 "? Promise.resolve(new Response('', {status: 404})) : fetch(url, ...args);"
+                                 "render(); window.oldRoutingFixture = true; }); 1"},
+                        {"until": "window.oldRoutingFixture === true"},
+                        {"eval": f"{btn}.innerText"},
+                        {"eval": f"{btn}.click(); 1"}, {"eval": self.MODEL_ITEMS},
+                        {"eval": "document.querySelector('.stat-mod .menu [role=menuitem]').click(); 1"},
+                        {"until": "document.querySelectorAll('.eng-prov').length === 4"},
+                        {"eval": "[...document.querySelectorAll('.eng-prov button')].map(b => b.disabled)"})
         self.assertTrue(got[3]["until"])
-        self.assertEqual(json.loads(got[-1]["eval"]), [["Opus", "true"], ["Sonnet", "false"],
-                                                      ["Fable", "false"], ["Haiku", "false"]])
+        self.assertEqual(got[4]["eval"], "GPT-6.2-SOL")
+        self.assertEqual(json.loads(got[6]["eval"]), [])
+        self.assertEqual(got[-1]["eval"], [True, False, True, True])
 
     def test_a_session_switched_from_codex_to_antigravity_shows_no_model_of_codex(self):
         # the owner switched a Codex session to Antigravity: the caption, the marked row and the level are the new engine's —
@@ -12686,6 +12774,88 @@ class PageInChrome(test_web.WebTest):
         self.assertEqual(got[14]["eval"][1:], ["copy:ls -la\npwd"] * 2)   # writeText refused — the fallback path copies
         self.assertEqual(got[18]["eval"], ["i-deny", "Could not copy"])   # the failure is visible even without a tooltip
         self.assertEqual(got[19]["eval"], ["0px", 0])   # a code block at the end of a reply — no bottom padding; textarea removed
+
+    def test_working_dock_expands_visible_actions_of_the_current_turn(self):
+        self.ev("session.requested", "a", session_id="s-a", cwd="/w", channel="cli", owner=True)
+        self.ev("session.started", "a", session_id="s-a")
+        self.ev("turn.started", "a", marker=None)
+        self.ev("turn.tool", "a", id="old", name="Edit")
+        self.ev("turn.stopped", "a")
+        self.ev("turn.started", "a", marker=None)
+        self.ev("turn.tool", "a", id="cmd", name="Bash", input={"command": "private-argument"})
+        self.ev("turn.tool_result", "a", id="cmd", text="private-output")
+        self.ev("turn.tool", "a", id="nested", name="Write", parent="helper")
+        self.ev("turn.tool", "a", id="read", name="read")
+        self.ev("turn.tool", "a", id="mcp", name="private-tool-name")
+        self.ev("session.said", "a", text="private-free-text")
+        panel = "document.querySelector('.dock .work-progress')"
+        summary = f"{panel}.querySelector('summary')"
+        got = self.page(
+            {"go": f"http://127.0.0.1:{self.port}/#/s/a"}, {"wait": "Working"},
+            {"eval": f"!!{panel} && {panel}.previousElementSibling.matches('form.composer')"},
+        )
+        self.assertTrue(got[-1]["eval"], got)
+        got = self.page(
+            {"until": f"{panel}.querySelectorAll('li').length === 3"},
+            {"eval": f"window.progressSummary = {summary}; progressSummary.focus(); {panel}.open"},
+            {"key": "Enter"},
+            {"eval": f"[{panel}.open, {summary}.innerText, [...{panel}.querySelectorAll('li')].map(li => li.innerText)]"},
+        )
+        self.assertFalse(got[1]["eval"])
+        opened, title, actions = got[-1]["eval"]
+        self.assertTrue(opened)
+        self.assertRegex(title, r"Working.*\d+.*Esc")
+        self.assertEqual(actions, ["Bash · Done", "Read · Running", "Tool · Running"])
+        self.ev("turn.tool_result", "a", id="read", text="private-result", error=True)
+        got = self.page(
+            {"until": f"{panel}.innerText.includes('Read · failed')"},
+            {"eval": f"{panel}.open && {summary} === window.progressSummary && document.activeElement === {summary}"},
+            {"key": " "},
+            {"eval": f"{panel}.open"},
+            {"key": "Escape"},
+        )
+        self.assertTrue(got[1]["eval"])
+        self.assertFalse(got[3]["eval"])
+        self.assertEqual(len([e for e in self.spooled() if e["type"] == "session.interrupt_requested"]), 1)
+        self.ev("turn.stopped", "a")
+        self.page({"until": f"!{panel} || {panel}.hidden"})
+
+    def test_working_dock_uses_the_same_actions_for_all_four_hosts(self):
+        fixtures = [("claude", "sonnet", "Bash"), ("codex", "codex/gpt-6.2-sol", "Bash"),
+                    ("agy", "agy/gemini-4-neon", "run_command"), ("opencode", "opencode/deepseek/model", "bash")]
+        for host, model, tool in fixtures:
+            self.ev("session.requested", host, session_id=f"s-{host}", cwd="/w", channel="cli", owner=True)
+            self.ev("session.model_set", host, model=model, channel="cli", owner=True)
+            self.ev("session.started", host, session_id=f"s-{host}")
+            self.ev("session.info", host, host=host, model=model)
+            self.ev("turn.started", host, marker=None)
+            self.ev("turn.tool", host, id=f"cmd-{host}", name=tool, input={"command": "synthetic-only"})
+        panel = ".dock .work-progress"
+        opened = f"document.querySelector('{panel}').open"
+        steps = f"document.querySelector('{panel} li')?.textContent === 'Bash · Running'"
+        shots = os.environ.get("HUB_TEST_SHOTS") or self.state
+        inside_viewport = (
+            f"(() => {{ const box = document.querySelector('{panel}').getBoundingClientRect();"
+            " return box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight; })()"
+        )
+        clear_of_controls = (
+            f"(() => {{ const top = document.querySelector('{panel}').getBoundingClientRect().top;"
+            " return [...document.querySelectorAll('.dock .status button')].filter(n => n.checkVisibility())"
+            ".every(n => n.getBoundingClientRect().bottom <= top); })()"
+        )
+        for host, _, _ in fixtures:
+            with self.subTest(host=host):
+                got = self.page(
+                    {"go": f"http://127.0.0.1:{self.port}/#/s/{host}", "look": None, "feed": "compact"},
+                    {"until": steps},
+                    {"until": f"!{opened}"},
+                    {"shot": os.path.join(shots, f"work-{host}-closed.png"), "width": 390, "height": 844, "theme": "light"},
+                    {"tap": f"{panel} summary"}, {"until": opened}, {"eval": f"{inside_viewport} && {clear_of_controls}"},
+                    {"shot": os.path.join(shots, f"work-{host}-phone.png"), "width": 390, "height": 844, "theme": "light"},
+                    {"shot": os.path.join(shots, f"work-{host}-dark.png"), "width": 1300, "height": 900, "theme": "dark"},
+                    {"eval": f"{inside_viewport} && {clear_of_controls}"},
+                )
+                self.assertTrue(got[6]["eval"] and got[9]["eval"], got)
 
     def test_stop_says_it_is_stopping_and_takes_one_press(self):
         # analysis: six presses of "Stop" in two seconds — the button gave no response

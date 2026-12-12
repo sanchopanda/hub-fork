@@ -1,8 +1,13 @@
 """The core takes a session's model as provider, model and effort; an old journal's strings replay as they were."""
 import tests  # noqa: F401 — don't see the machine's settings
+import tempfile
 import unittest
+from unittest import mock
 
-from core import modelrule, reducer, views
+from core import journal, modelrule, reducer, views
+from core.daemon import Hub
+from hosts.codex import MuxHost, WholeCodexHost
+from tests.test_engine_router import FakeHost
 
 OWNER = {"channel": "cli", "owner": True}
 
@@ -27,6 +32,112 @@ class Fold:
 
 
 class ModelSet(unittest.TestCase):
+    def test_a_busy_session_keeps_its_process_until_the_next_launch(self):
+        stream, codex = FakeHost("stream"), FakeHost("codex")
+        stream.hub_config = lambda: {"model": "codex/gpt-6.2-sol"}
+        router = MuxHost(stream, codex)
+        f = Fold()
+        f.ev("codex.host", on=True, channel="core")
+        f.ev("catalog.loaded", tools={}, routing=router.routing())
+        f.ev("session.parked", "maps", channel="core")
+        actions, why = f.ev("message.received", to="maps", text="first", **OWNER)
+        self.assertIsNone(why)
+        spawn = next(a for a in actions if a["do"] == "spawn")
+        router.spawn("maps", spawn["session_id"], model=spawn.get("model"))
+        self.assertEqual(router.host_of("maps"), "codex")
+        first = f"m{f.seq}"
+        f.ev("session.started", "maps")
+        f.ev("turn.started", "maps", marker=first)
+        self.assertEqual(f.sess()["turn_by"], "codex")
+        f.ev("session.info", "maps", host="codex", model="gpt-6.2-sol")
+
+        actions, why = f.ev("session.switch_requested", "maps", model="opus", **OWNER)
+        self.assertIsNone(why)
+        self.assertFalse(any(a["do"] in ("spawn", "release") for a in actions))
+        self.assertTrue(f.sess()["dirty"])
+        reader = views.Reader()
+        reader.feed_all(f.events)
+        row = next(s for s in reader.snapshot()["sessions"] if s["name"] == "maps")
+        self.assertEqual((row["provider"], row["current_provider"], row["info"]["model"]),
+                         ("claude", "codex", "gpt-6.2-sol"))
+        actions, why = f.ev("message.received", to="maps", text="second", **OWNER)
+        self.assertIsNone(why)
+        self.assertFalse(any(a["do"] == "type" for a in actions))
+        second = f"m{f.seq}"
+        actions, why = f.ev("turn.stopped", "maps")
+        self.assertIsNone(why)
+        self.assertEqual([a["do"] for a in actions if a["do"] in ("release", "spawn", "type")], ["release", "spawn"])
+        f.ev("turn.result", "maps", engine="codex", turns=1)
+        spawn = next(a for a in actions if a["do"] == "spawn")
+        router.spawn("maps", spawn["session_id"], model=spawn["model"])
+        self.assertEqual(router.host_of("maps"), "stream")
+        self.assertNotIn("model", f.sess().get("info", {}))
+        actions, why = f.ev("session.started", "maps", source="resume")
+        self.assertIsNone(why)
+        self.assertEqual([a["message"] for a in actions if a["do"] == "type"], [second])
+        f.ev("session.info", "maps", model="claude-opus-5-5")
+        f.ev("turn.started", "maps", marker=second)
+        r = views.Reader()
+        r.feed_all(f.events)
+        row = next(s for s in r.snapshot()["sessions"] if s["name"] == "maps")
+        self.assertEqual((row["provider"], row["current_provider"], row["info"]["model"]),
+                         ("claude", "claude", "claude-opus-5-5"))
+        self.assertEqual(r.state["sessions"]["maps"]["turn_by"], "claude")
+        self.assertIn("codex", r.state["sessions"]["maps"]["seen_by"])
+        self.assertEqual(r.state["messages"][first]["state"], "delivered")
+        self.assertEqual(r.state["messages"][second]["state"], "delivered")
+
+    def test_a_legacy_claude_choice_on_whole_codex_counts_the_actual_turn(self):
+        f = Fold()
+        router = WholeCodexHost(FakeHost("codex"), agy=FakeHost("agy"))
+        f.ev("codex.host", on=True, whole=True, channel="core")
+        f.ev("catalog.loaded", tools={}, routing=router.routing())
+        f.ev("session.switch_requested", "maps", model="opus", **OWNER)
+        f.ev("session.started", "maps", source="resume")
+        f.ev("session.info", "maps", host="codex", model="gpt-6.2-sol")
+        f.ev("turn.started", "maps")
+        f.ev("turn.stopped", "maps")
+        f.ev("turn.result", "maps", engine="codex", turns=1)
+        sess = reducer.replay(f.events)["sessions"]["maps"]
+        self.assertEqual((sess["model"], sess["turn_by"]), ("opus", "codex"))
+        self.assertEqual(set(sess["seen_by"]), {"codex"})
+
+    def test_a_new_claude_choice_on_whole_codex_is_refused_before_relaunch(self):
+        router = WholeCodexHost(FakeHost("codex"), agy=FakeHost("agy"))
+        with tempfile.TemporaryDirectory() as state:
+            h = Hub(state, router, registry_dir=state, dark=lambda: False)
+            with mock.patch.object(h, "execute") as execute:
+                h.record("catalog.loaded", data={"tools": {}, "routing": router.routing()})
+                h.record("codex.host", data={"on": True, "whole": True, "channel": "core"})
+                h.record("session.requested", "maps", {"session_id": "s-m", "cwd": "/m", **OWNER})
+                h.record("session.started", "maps")
+                # A choice left open before the hub switched to whole Codex.
+                h.state["switch_pending"] = {"maps": {"model": "opus", "effort": ""}}
+                execute.reset_mock()
+                requests = [
+                    h.record("session.switch_requested", "maps", {"model": "opus", "channel": "web", "owner": True}),
+                    h.record("session.model_set", "maps", {"model": "opus", **OWNER}),
+                    h.record("project.switch_requested", data={"model": "opus", **OWNER}),
+                    h.record("cut.decided", data={"choice": "opus", **OWNER}),
+                    h.record("session.pin_answered", "maps", {"answer": "move", **OWNER}),
+                ]
+                execute.assert_not_called()
+            self.assertNotIn("model", h.state["sessions"]["maps"])
+            events = journal.read(h.journal.path)
+            refusals = {x["data"]["of"]: x["data"]["reason"] for x in events if x["type"] == "core.rejected"}
+            for request in requests:
+                self.assertIn("Claude is unavailable", refusals[request["seq"]])
+            self.assertNotIn("model", reducer.replay(events)["sessions"]["maps"])
+            with mock.patch.object(h, "execute"):
+                h.record("session.model_set", "maps", {"model": "codex/gpt-6.2-sol", **OWNER})
+            self.assertEqual(h.state["sessions"]["maps"]["model"], "codex/gpt-6.2-sol")
+            mixed = MuxHost(FakeHost("stream"), FakeHost("codex"))
+            with mock.patch.object(h, "execute"):
+                h.record("catalog.loaded", data={"tools": {}, "routing": mixed.routing()})
+                h.record("codex.host", data={"on": True, "channel": "core"})
+                h.record("session.model_set", "maps", {"model": "opus", **OWNER})
+            self.assertEqual(h.state["sessions"]["maps"]["model"], "opus")
+
     def test_every_provider_is_accepted_and_kept_in_one_form(self):
         for given, kept, provider in (("opus", "opus", "claude"),
                                       ("agy/gemini-4-neon", "agy/gemini-4-neon", "agy"),

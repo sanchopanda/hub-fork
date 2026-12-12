@@ -1448,6 +1448,8 @@ html.th-clean .dock-inner:has(form.composer.rec) form.composer .bar:not(.reply-b
   html.th-clean .dock-inner:has(> form.composer) .status { order: 3; height: var(--row); margin: calc(-1 * (var(--row) + 12px + 6px)) 0 0; padding-block: 0; padding-inline: var(--fit-l, 52px) var(--fit-r, calc(var(--tail) + var(--tools-w, 0px)));
     justify-content: flex-end; align-items: center; gap: 8px; pointer-events: none; }
   html.th-clean .dock-inner:has(> form.composer) .status > :is(.stat-par, .stat-spec, .stat-mod, .stat-eff) { position: relative; z-index: 2; margin: 0; pointer-events: auto; }
+  /* The status chips overlap the composer, so the disclosure starts after both grid tracks. */
+  html.th-clean .dock-inner > .work-progress { order: 4; }
   /* the status line is a click-through strip (above): the folder link in the tab must take the mouse itself, or a click goes to the feed under it */
   html.th-clean .dock-inner:has(> form.composer) .status > .stat-left > .stat-dir { pointer-events: auto; cursor: pointer; }
   html.th-clean .status > :is(.stat-par, .stat-mod, .stat-eff)::after { content: none !important; }

@@ -2888,7 +2888,8 @@ def _session_event(st, ev, data, actions):
         sess.pop("idle_compacted", None)   # the conversation grows again: it can be compacted again
         refusals.turn(sess, data)   # a turn on a later message: a cut would take its work too (core/refusals.py)
         old_marker = sess.get("turn_marker")
-        sess["turn_by"] = _provider_key(st, sess)   # the engine this turn runs on, even if the model is changed during it
+        sess["turn_by"] = (engines.reported_provider(sess.get("info") or {}) or sess.get("launch_by")
+                           or _provider_key(st, sess))
         sess["turn_marker"] = data.get("marker")   # which message the turn is on: the continuation after a limit (_continues)
         # a new turn: the session was free, or a letter starts it with no Stop between. A message inserted mid-turn
         # (`--now`, a watchdog) or a notice without a marker (a background helper ended) is the same turn, and it changes
@@ -4018,11 +4019,29 @@ def _model_checked(st, data):
     return model, asked
 
 
+def model_route_refusal(st, kind, entity, data):
+    """Reject new choices the current host would silently run as a different model.
+
+    Called before recording a request so previously accepted choices keep their meaning on replay.
+    """
+    if not isinstance(kind, str) or not isinstance(data, dict):
+        return None
+    field = {"session.model_set": "model", "session.switch_requested": "model",
+             "project.switch_requested": "model", "cut.decided": "choice"}.get(kind)
+    model = data.get(field) if field else None
+    if kind == "session.pin_answered" and isinstance(entity, str) and data.get("answer") == "move":
+        model = ((st.get("switch_pending") or {}).get(entity) or {}).get("model")
+    if isinstance(model, str) and catalog.known_model(model) and engines.provider_of(model) == engines.DEFAULT_PROVIDER \
+            and engines.claude_route(st) is False:
+        return T("core.reducer.model_claude_unroutable",
+                 "Claude is unavailable in the current hub mode. Choose an available engine and model.")
+    return None
+
+
 def _provider_key(st, sess):
     """Who a session's conversation is on now: its provider, or the hub's default one while it has no model of its own (Codex on
     a hub entirely on Codex, a selected native router default, otherwise Claude)."""
-    return engines.provider_of(sess.get("model") or "") or engines.native_default(st) or (
-        "codex" if ((st.get("codex") or {}).get("whole")) else "claude")
+    return engines.selected_provider(st, sess) or engines.DEFAULT_PROVIDER
 
 
 def _seen(st, sess, ts):
@@ -4050,10 +4069,6 @@ def _apply_model(st, sess, model, asked, pin):
             sess.pop("effort", None)
     after = _provider_key(st, sess)
     if after != before:   # another engine, another conversation: it is handed the work when the next message reaches it
-        # what the engine of before said about its model and level is not the new one's: the page captions and marks by it
-        # until the new process says its own (a Codex model under "Antigravity")
-        if isinstance(sess.get("info"), dict):
-            sess["info"] = {k: v for k, v in sess["info"].items() if k not in ("model", "effort")}
         sess["owes_handoff"] = {**({"cut": True} if sess.get("limit_cut") else {}),   # the turn was cut: the account says where
                                 "from": engines.NAMES.get(before, before), "to": engines.NAMES.get(after, after),
                                "since": (sess.get("seen_by") or {}).get(after, 0)}
@@ -4822,6 +4837,16 @@ def spawn_action(sess, delay=False, st=None):
         action["effort"] = sess["effort"]
     if sess.get("model"):    # its own model (hub session model), otherwise from the settings or Claude Code
         action["model"] = sess["model"]
+    provider = engines.routed_provider(st or {}, sess)
+    if provider:
+        sess["launch_by"] = provider   # a turn can begin before the host reports its model
+    else:
+        sess.pop("launch_by", None)
+    info = sess.get("info") or {}
+    previous = engines.reported_provider(info)
+    if previous and previous != (provider or _provider_key(st or {}, sess)):
+        # Keep the last reported model across a same-provider restart. Another provider must report its own.
+        sess["info"] = {k: v for k, v in info.items() if k not in ("host", "model", "effort")}
     lang = known_lang(st)
     if lang:                 # the owner's language goes into the language rule (hosts/streamjson.py: LANGUAGE)
         action["lang"] = lang

@@ -7,7 +7,7 @@ import { searchable, matching, split, pinIcon, pinTitle, togglePin } from "./mod
 import { banner, post } from "./api.js";
 import { t } from "./i18n.js";
 import { el } from "./dom.js";
-import { openEnginePicker, providerName, modelsOf, installHint, isInstalled, infoOf, levelDefault, levelLabel } from "./enginepicker.js";
+import { openEnginePicker, providerName, modelsOf, installHint, isInstalled, infoOf, routeBlocked, levelDefault, levelLabel } from "./enginepicker.js";
 import { parseModel, selectedProvider } from "./modelprovider.js";
 
 const providerOf = (s) => selectedProvider(s, S.snap);
@@ -41,7 +41,7 @@ export function modelTitle(id) {
   if (/^gpt-[\w.-]+$/.test(id)) return id.toUpperCase();
   return id[0].toUpperCase() + id.slice(1);
 }
-const shortTitle = (id) => parse(id)?.family || modelTitle(id).replace(/ \(1M\)$/, "");   // narrow — "Opus"
+const shortTitle = (id) => modelTitle(id).replace(/ \(1M\)$/, "");   // keep the version on narrow screens
 
 // what to caption the button with: the model the session is running on, while it is also the chosen one (or nothing
 // is chosen); if another was chosen and the session has not restarted yet — the chosen one, otherwise the menu and the
@@ -91,6 +91,11 @@ function onProvider(s) {
 // or nothing specific is chosen; until the engine has said, the provider's default; a chosen model the session has not
 // restarted on yet — the chosen one
 function current(s) {
+  const actual = s.info?.model;
+  if (routeBlocked(providerOf(s)) && actual && s.process_live !== false) {
+    const label = modelTitle(actual);
+    return { label, short: shortTitle(actual), marked: "", now: actual };
+  }
   const own = s.model || "default", bare = own === "default" || /^(agy|opencode|codex)\/$/.test(own), run = onProvider(s);
   if (run && (bare || own === run.id || own === `${run.id}-${run.level}`)) {
     const name = run.name || modelTitle(run.id);
@@ -161,6 +166,14 @@ const effortOptions = (s) => options(s, { key: "effort", own: effortNow(s), titl
 export function modelControl(s) {
   // the choice is only s.model; info.model merely captions the button and the marked row
   const own = s.model || "default", cur = current(s), label = cur.label, provider = providerOf(s), claude = provider === "claude";
+  if (routeBlocked(provider)) {
+    const items = [{ text: t("web.engines.saved_unroutable", { model: modelTitle(own) }) },
+      { label: t("web.engines.open"), onClick: () => openEnginePicker(s) }];
+    const m = button(s, { key: "model", cls: "stat-mod", items, label, short: cur.short,
+      change: t("web.dock.model_change"), aria: t("web.dock.model_aria", { model: label }) });
+    m.querySelector(".menu-btn").classList.add("stat-model");
+    return m;
+  }
   const listed = listFor(s) || [], ids = listed.map((m) => m.id), names = new Map(listed.map((m) => [m.id, m.label]));
   // the marked row: the model the session runs on; before the engine has said — the first of the list (current())
   let marked = cur.marked;
@@ -196,6 +209,13 @@ export function modelControl(s) {
 }
 
 export function effortControl(s) {
+  if (routeBlocked(providerOf(s))) {
+    const label = levelLabel(s.info?.effort) || t("web.dock.effort_default");
+    const m = button(s, { key: "effort", cls: "stat-eff", items: [], label, short: label,
+      change: t("web.engines.unroutable"), aria: t("web.dock.effort_aria", { effort: label }) });
+    m.querySelector(".menu-btn").disabled = true;
+    return m;
+  }
   const label = effortLabel(s);
   return button(s, { key: "effort", cls: "stat-eff", items: [effortHead(s), { sep: true }, ...effortOptions(s)],
     label, short: label, change: t("web.dock.effort_change"), aria: t("web.dock.effort_aria", { effort: label }) });

@@ -859,19 +859,6 @@ function feed(s, live) {
   // a bubble after another row has the gap of a new message above it (feed.js: "turn"), as the core's row that takes its place
   inner.append(...nodes, ...outs.map((it, i) => { const n = feedItem(it); if (nodes.length || i) n.classList.add("turn"); return n; }));
   if (stale) inner.append(stale);
-  if (["busy", "starting"].includes(s.state)) {
-    const w = el("div", "row working"), sp = el("span", "g spin", SPIN[0]), txt = el("span", "b");
-    sp.setAttribute("aria-hidden", "true");
-    const tm = el("span", "muted elapsed", ` · ${elapsed(s.since)}`);
-    tm.dataset.since = s.since;
-    // recap — what it is working on now, like the line next to the spinner in Claude Code
-    const recap = s.state === "busy" && s.recap && s.recap.ts >= s.since ? s.recap.text : "";
-    txt.append(document.createTextNode(recap || (s.state === "starting" ? t("web.main.starting") : t("web.main.working"))), tm,
-      el("span", "muted", s.state !== "busy" ? "" : (s.pending || []).some((r) => r.tool === "AskUserQuestion")
-        ? ` · ${t("web.main.esc_close")}` : ` · ${t("web.main.esc_stop")}`));   // Esc closes an open question first
-    w.append(sp, txt);
-    inner.append(w);
-  }
   // the session's background commands and agents, as in Claude Code (otherwise it is unclear whether it is waiting or stuck)
   for (const b of s.background || []) {
     const w = el("div", "row working bg"), sp = el("span", "g spin", SPIN[0]), txt = el("span", "b");

@@ -1,6 +1,16 @@
 /* ---- bottom: questions, tasks, input box, status ---- */
 .dock { padding: 0 var(--space-6) var(--space-3); }
 .dock-inner { max-width: var(--column); display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+.dock .work-progress > summary.row.working { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+  gap: var(--space-2); min-height: 28px; cursor: pointer; color: var(--muted-foreground); font-size: var(--text-sm); }
+.work-progress > summary::-webkit-details-marker { display: none; }
+.work-progress > summary::after { content: ""; width: 6px; height: 6px; margin-inline-end: 4px;
+  border-inline-end: 1px solid; border-block-end: 1px solid; transform: rotate(45deg); }
+.work-progress[open] > summary::after { transform: rotate(225deg); }
+.work-progress > summary:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: var(--radius); }
+.work-actions { margin: 0; padding-block: var(--space-2); padding-inline: var(--space-5) var(--space-2);
+  max-height: min(160px, 25dvh); overflow: auto; border: 1px solid var(--border); border-radius: var(--radius);
+  font-size: var(--text-sm); color: var(--muted-foreground); }
 .card { border: 1px solid var(--attention-line); border-radius: var(--radius-lg); padding: var(--space-3) var(--space-4);
   display: grid; gap: var(--space-2); background: var(--card); color: var(--foreground);
   overflow: hidden; }   /* the background is flat — the red signal is not a background under text; overflow makes

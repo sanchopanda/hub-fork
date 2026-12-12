@@ -1,5 +1,5 @@
 // The bottom of a session: question cards, the task list, the ❯ field with attachments, the status line (model, mode, turn).
-import { el, lookSig, placeNodes, SPIN } from "./dom.js";
+import { el, elapsed, lookSig, placeNodes, SPIN } from "./dom.js";
 import { slotNodes } from "./ext.js";
 import { S, isRunner, render, sessionName } from "./state.js";
 import { answered, askCard, permCard, specCard, toolCard } from "./cards.js";
@@ -37,7 +37,7 @@ export function dock(s) {
     inner.append(el("p", "hint", s.state === "failed"
       ? t("web.dock.session_failed") : t("web.dock.session_closed")));
   } else {
-    inner.append(composer(s));
+    inner.append(composer(s), workProgress());
   }
   // the row's words are the hub's own (model names, effort levels, chips from the catalog): the browser's page translation
   // takes a page with English chat text for English and renders them as other words
@@ -242,6 +242,8 @@ export function refreshTodosAndStatus(dockEl, s) {
   refreshStrip(dockEl.querySelector(".strip-host"), s);
   const box = dockEl.querySelector("form.composer");
   if (box) box.__composer.update(composerProps(s));   // hint, reply target, where it goes: from the fresh session
+  const progress = dockEl.querySelector(".work-progress");
+  if (progress) refreshWorkProgress(progress, s);
   const todos = dockEl.querySelector(".todos");
   placeBuilt(todos, (s.todos || []).map((t) => {
     const mark = t.status === "completed" ? "☑" : t.status === "in_progress" ? "◐" : "☐";
@@ -287,6 +289,63 @@ export function refreshTodosAndStatus(dockEl, s) {
   if (spec) spec.title = t("web.dock.specs_on_title");
   const lim = limitsLine(s);   // right: .status pushes the edges apart
   placeBuilt(status, [...[par, spec, mod, eff].filter(Boolean), left, ...(lim ? [lim] : [])]);
+}
+
+function workProgress() {
+  const panel = el("details", "work-progress");
+  panel.hidden = true;
+  const summary = el("summary", "row working"), spin = el("span", "g spin", SPIN[0]);
+  spin.setAttribute("aria-hidden", "true");
+  const label = el("span", "b");
+  label.append(el("span", "work-label"), el("span", "muted elapsed"), el("span", "muted work-esc"));
+  summary.append(spin, label);
+  panel.append(summary, el("ul", "work-actions"));
+  return panel;
+}
+
+// Tool names supplied by providers and extensions can contain arbitrary text. Use only fixed labels.
+const WORK_TOOLS = new Map([
+  ["bash", "Bash"], ["shell", "Bash"], ["run_command", "Bash"], ["read", "Read"], ["read_file", "Read"],
+  ["edit", "Edit"], ["apply_patch", "Edit"], ["write", "Write"], ["write_file", "Write"],
+  ["glob", "Glob"], ["grep", "Grep"], ["websearch", "WebSearch"], ["webfetch", "WebFetch"],
+]);
+
+function refreshWorkProgress(panel, s) {
+  const active = s.state === "busy" || s.state === "starting";
+  const turn = active ? (s.turn_seq || s.state) : null;
+  if (panel.__turn !== turn) {
+    panel.__turn = turn;
+    panel.open = false;
+  }
+  if (!active && panel.contains(document.activeElement)) panel.parentElement.querySelector("#msg")?.focus();
+  panel.hidden = !active;
+  const list = panel.querySelector(".work-actions");
+  if (!active) return placeBuilt(list, []);
+  const label = panel.querySelector(".work-label"), timer = panel.querySelector(".elapsed"), esc = panel.querySelector(".work-esc");
+  const words = s.state === "starting" ? t("web.main.starting") : t("web.main.working");
+  if (label.textContent !== words) label.textContent = words;
+  const look = lookSig(), changedLook = panel.__look !== look;
+  panel.__look = look;
+  if (changedLook) panel.querySelectorAll(".clean-sep").forEach(mark => mark.remove());
+  if (changedLook || timer.dataset.since !== String(s.since)) {
+    timer.dataset.since = s.since;
+    timer.textContent = ` · ${elapsed(s.since)}`;
+  }
+  const hint = s.state === "starting" ? "" : (s.pending || []).some((r) => r.tool === "AskUserQuestion")
+    ? ` · ${t("web.main.esc_close")}` : ` · ${t("web.main.esc_stop")}`;
+  if (changedLook || esc.__hint !== hint) {
+    if (esc.previousElementSibling?.classList.contains("clean-sep")) esc.previousElementSibling.remove();
+    esc.__hint = hint;
+    esc.textContent = hint;
+  }
+  // The session timeline already excludes private events and nested agent steps.
+  const steps = s.turn_seq ? (S.snap.timelines[s.name] || []).filter(it => it.kind === "tool" && it.seq > s.turn_seq).slice(-8) : [];
+  placeBuilt(list, steps.length ? steps.map(it => {
+    const name = WORK_TOOLS.get(String(it.name).toLowerCase()) || t("web.dock.progress_tool");
+    const status = it.status === "error" ? t("web.feed.status_failed") : it.status === "done" ? t("web.feed.done")
+      : it.status === "stopped" ? t("web.feed.status_stopped") : t("web.strip.running");
+    return el("li", null, `${name} · ${status}`);
+  }) : [el("li", null, t("web.dock.progress_empty"))]);
 }
 
 // tasks and the status line are built anew on every snapshot, mostly the same: the page is changed only when the built

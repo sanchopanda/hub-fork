@@ -99,7 +99,7 @@ def current_provider(st, s):
             return reported
         if not reported and info.get("model"):
             return engines.DEFAULT_PROVIDER
-    return chosen
+    return s.get("launch_by") or chosen
 
 
 def session_status(s):
@@ -655,6 +655,7 @@ class Reader:
                              # state, label; parked — idle without a process; retired — handed in and sleeping: messages do not wake it
                              # (owner decision 2026-10-04)
                              **_shown(s),
+                             **({"turn_seq": s["turn_seq"]} if s["state"] == "busy" and s.get("turn_seq") else {}),
                              # the conversation is being compacted (the core's /compact or Claude Code's own): since when —
                              # the page says so instead of idle/working (a compaction of a long conversation takes up to a
                              # minute and more); absent otherwise (a client of an older core simply has no such key)
@@ -741,6 +742,7 @@ class Reader:
                           **({"links": dict(st["badge_links"])} if st.get("badge_links") else {})},
             # session list layout (docs/spec-session-groups.md): None — untouched, {rev} — "Reset" after edits
             "layout": st.get("layout"),
+            "claude_routable": engines.claude_route(st),
             "limits": st.get("limits") or {}, "provider_limits": limitsboard.view(st, clock, age=False), "engines_installed": enginecatalog.installed_map(), "switch_pending": st.get("switch_pending") or {}, "cuts": cutgroup.groups(st, clock), "projects": st.get("projects") or {}, "direction_project": st.get("direction_project") or {}, "account": st.get("account") or {}, "updates": [{k: v for k, v in u.items() if k != "notes"} for u in list(st.get("updates") or [])[-20:]], "update_check": st.get("update_check"), "min_claude": _min_claude(),
             "update_testing": st.get("update_testing"),
             "private_modules": st.get("private_modules"),   # private modules: installed or why not ("About the hub")

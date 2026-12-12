@@ -138,7 +138,7 @@ class QuietPage(PageInChrome):
     def test_another_look_puts_the_feed_and_the_status_line_in_anew(self):
         # the rows are kept while their markup is the same, and Clean's own marks in them (the "·" of the working row and
         # under the field) are not taken off by Clean: switched to Classic, none of them stay
-        marks = "document.querySelectorAll('main .feed .clean-sep, main .dock-inner .status .clean-sep').length"
+        marks = "document.querySelectorAll('main .feed .clean-sep, main .dock-inner .clean-sep').length"
         got = self.page(self.go(True), {"until": f"main.dataset.for === 'maps-x' && {marks} > 0", "ms": 15000},
                         {"eval": "localStorage.setItem('hub.theme', JSON.stringify({id: 'core:classic'})),"
                                  " import('/static/js/themes.js').then((m) => { m.applySavedTheme(); window.dispatchEvent(new CustomEvent('hub-theme')); }), 1"},

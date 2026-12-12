@@ -31,11 +31,6 @@ def setup_needs_claude(cfg):
     return (cfg or {}).get("setup_provider") in (None, "claude")
 
 
-def native_default(st):
-    """A recorded native router default; old journals keep their original interpretation."""
-    key = ((st or {}).get("engine_routing") or {}).get("default")
-    return key if key in ("agy", "opencode") else ""
-
 Choice = namedtuple("Choice", "provider model effort")
 EMPTY = Choice("", "", "")   # nothing chosen: the session inherits (from whoever raised it, then the hub)
 
@@ -109,11 +104,27 @@ def selected_provider(st, sess):
     own = provider_of(sess.get("model"))
     if own:
         return own
+    return routed_provider(st, sess)
+
+
+def routed_provider(st, sess):
+    """The provider of a spawn, including the router's aliases and inherited model."""
     routing = st.get("engine_routing")
     if routing:
-        _, key = route_choice(None, routing, bool(sess.get("liaison")))
+        _, key = route_choice(sess.get("model"), routing, bool(sess.get("liaison")))
         return DEFAULT_PROVIDER if key == "stream" else key
-    return "codex" if (st.get("codex") or {}).get("whole") else native_default(st)
+    if (st.get("codex") or {}).get("whole"):
+        provider = provider_of(sess.get("model"))
+        return provider if provider in CUT_OWN else "codex"
+    return ""
+
+
+def reported_provider(info):
+    """Native hosts name themselves. The stream host reports a model without a host."""
+    host = info.get("host")
+    if host in PROVIDERS:
+        return host
+    return DEFAULT_PROVIDER if not host and info.get("model") else ""
 
 
 def claude_route(st):
@@ -122,7 +133,7 @@ def claude_route(st):
     if routing:
         key = route_key("opus", routing)
         return key in routing["hosts"] and key in ("stream", "claude")
-    return None
+    return False if (st.get("codex") or {}).get("whole") else None
 
 
 def mcp_style(st, sess):
@@ -130,9 +141,7 @@ def mcp_style(st, sess):
     these inputs; use their model and reported host, while the launch itself still checks its set."""
     routing = st.get("engine_routing")
     if routing:
-        _, key = route_choice(sess.get("model"), routing, bool(sess.get("liaison")))
-        provider = DEFAULT_PROVIDER if key == "stream" else key
-        return caps(provider).mcp_style
+        return caps(routed_provider(st, sess)).mcp_style
     provider = provider_of(sess.get("model"))
     if (st.get("codex") or {}).get("whole") and provider in ("", "claude"):
         provider = "codex"

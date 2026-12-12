@@ -21,6 +21,7 @@ export const installHint = (p) => ({ claude: t("web.engines.how_claude"), codex:
   agy: t("web.engines.how_agy"), opencode: t("web.engines.how_opencode") })[p] || "";
 // whether the engine's program is installed; unknown (an older core) — yes
 export const isInstalled = (p) => S.snap?.engines_installed?.[p] !== false;
+export const routeBlocked = (p) => p === "claude" && !(S.snap?.claude_routable ?? !S.snap?.commands?.codex);
 // what the engine of the session said about itself (session.info) — unless it is the word of another engine: a session that was
 // switched from Codex to Antigravity keeps Codex's model there until its new process starts (the core drops it too; an old state)
 export function infoOf(s) {
@@ -87,6 +88,7 @@ export function openEnginePicker(s, project = false) {
   const now = parseModel(s.model || run?.model), pick = { provider: project ? now.provider : selectedProvider(s, S.snap),
     model: now.model, effort: s.effort || run?.effort || "" };
   const ownProvider = pick.provider;   // the engine the session is on: only it has said what it runs
+  const saved = s.model && routeBlocked(ownProvider) ? t("web.engines.saved_unroutable", { model: s.model }) : "";
   const dlg = el("dialog", "eng-dlg");
   dlg.setAttribute("aria-label", t("web.engines.title", { name: label }));
   const providers = el("div", "eng-choices"), models = el("div", "eng-models"), levels = el("div", "eng-choices");
@@ -164,16 +166,22 @@ export function openEnginePicker(s, project = false) {
     providers.replaceChildren();
     for (const p of ORDER) {
       const c = data?.[p], missing = (c ? c.installed : S.snap?.engines_installed?.[p]) === false;
-      const dead = missing || c && !c.ok && !c.models.length;
+      const blocked = routeBlocked(p);
+      const dead = missing || blocked || !c || !c.ok && !c.models.length;
       const cell = el("div", "eng-prov" + (missing ? " missing" : ""));
       providers.append(cell);
-      const b = choice(cell, providerName(p), pick.provider === p, () => { pick.provider = p; pick.model = ""; pick.effort = ""; draw(); }, missing ? installHint(p) : dead ? c.error : "");
+      const reason = missing ? installHint(p) : blocked ? t("web.engines.unroutable") : dead ? c?.error : "";
+      const b = choice(cell, providerName(p), !blocked && pick.provider === p, () => { pick.provider = p; pick.model = ""; pick.effort = ""; draw(); }, reason);
       b.disabled = !!dead;
       if (dead) b.classList.add("off");
       if (missing) {   // not on this machine: pale, said in words, how to get it (a line), cannot be chosen
         const cap = el("div", "eng-lim", t("web.engines.not_installed"));
         cap.title = installHint(p);
         cell.append(cap);
+        continue;
+      }
+      if (blocked) {
+        cell.append(el("div", "eng-lim", reason));
         continue;
       }
       const lim = plate(p, S.snap?.provider_limits?.[p], Date.now() / 1000);   // the engine's limit under it
@@ -183,10 +191,15 @@ export function openEnginePicker(s, project = false) {
       cell.append(cap);
       if (p === "opencode") for (const l of balanceLines()) cell.append(el("div", "eng-lim eng-bal", l.text));   // what is left on each provider's account
     }
-    if (!project) settle();
+    const blocked = routeBlocked(pick.provider);
+    if (!project && !blocked) settle();
+    apply.disabled = blocked;
     models.replaceChildren();
     if (project) choice(models, t("web.engines.model_default"), !pick.model, () => { pick.model = ""; draw(); });   // a project may have no model of its own
-    const listed = modelsOf();
+    if (blocked && !project && s.process_live !== false && s.info?.model) {
+      models.append(el("span", "eng-none", t("web.engines.running_model", { model: s.info.model })));
+    }
+    const listed = blocked ? [] : modelsOf();
     search.hidden = !searchable(listed);
     const found = search.hidden ? listed : matching(listed, search.value);
     const [pinned, others] = split(found, pick.provider);
@@ -202,9 +215,10 @@ export function openEnginePicker(s, project = false) {
     if (pinned.length && others.length) models.append(el("div", "eng-head", t("web.engines.all_head")));
     others.forEach(add);
     if (!found.length && listed.length) models.append(el("span", "eng-none", t("web.engines.no_match")));
-    if (pick.model && !listed.some((m) => m.id === pick.model)) choice(models, pick.model, true, () => {});   // what the session has, and the list lacks
+    if (!blocked && pick.model && !listed.some((m) => m.id === pick.model)) choice(models, pick.model, true, () => {});
     levels.replaceChildren();
-    const have = levelsOf();
+    levels.parentElement.hidden = blocked;
+    const have = blocked ? [] : levelsOf();
     if (have.length) {
       if (project) choice(levels, t("web.engines.effort_default"), !pick.effort, () => { pick.effort = ""; draw(); });
       for (const e of have) choice(levels, levelLabel(e), pick.effort === e, () => { pick.effort = e; draw(); });
@@ -212,10 +226,12 @@ export function openEnginePicker(s, project = false) {
     const c = data?.[pick.provider];
     const none = data && ORDER.every((p) => data[p]?.installed === false);
     if (none) { status.textContent = t("web.engines.none_installed"); return; }
-    status.textContent = c && !c.ok ? t("web.engines.unavailable", { why: c.error || "" }) : c?.age > 60 ? t("web.engines.age", { min: Math.round(c.age / 60) }) : "";
+    status.textContent = blocked ? saved || t("web.engines.unroutable")
+      : c && !c.ok ? t("web.engines.unavailable", { why: c.error || "" }) : c?.age > 60 ? t("web.engines.age", { min: Math.round(c.age / 60) }) : "";
   }
   cancel.onclick = () => dlg.close();
   apply.onclick = async () => {
+    if (!data || routeBlocked(pick.provider)) return;
     apply.disabled = true;
     const model = modelString(pick.provider, pick.model);
     const r = await post(setPath, { ...setBody, model, ...(pick.effort ? { effort: pick.effort } : {}),
@@ -233,7 +249,14 @@ export function openEnginePicker(s, project = false) {
   document.body.append(dlg);
   dlg.showModal();
   status.textContent = t("web.engines.loading");
-  engines().then((d) => { data = d; draw(); }, () => { status.textContent = t("web.engines.load_failed"); });
+  engines().then((d) => { data = d; draw(); }, () => {
+    const commands = S.snap?.commands;
+    const models = (commands?.models || []).filter((id) => id.startsWith("codex/"))
+      .map((id) => ({ id: id.slice(6), label: commands.titles?.[id], efforts: commands.model_efforts?.[id] }));
+    if (!saved || !models.length) { status.textContent = t("web.engines.load_failed"); return; }
+    data = { codex: { models, ok: true, efforts: commands.efforts } };
+    draw();
+  });
   post(planPath, planBody).then((r) => {   // who follows: from the snapshot, nothing is sent yet
     if (r.error || !r.data?.moves) return;
     plan = r.data;
