@@ -37,6 +37,6 @@ test("\"Send now\" in the queue has its own drawing, not the replay's U-turn", (
   assert.equal(items.now.name, "circle-dot");
   assert.equal(items.steer, undefined);
   for (const other of ["reply", "reset-groups", "queue"]) assert.notEqual(items.now.name, items[other].name);
-  const d = (f) => read(f).match(/ d="([^"]+)"/)[1];
-  for (const f of ["reply.svg", "reset.svg", "queue.svg"]) assert.notEqual(d("now.svg"), d(f));
+  const drawing = (f) => read(f).replace(/^<svg[^>]*>/, "");   // Lucide's circle-dot is circles alone, with no path
+  for (const f of ["reply.svg", "reset.svg", "queue.svg"]) assert.notEqual(drawing("now.svg"), drawing(f));
 });
