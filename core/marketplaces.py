@@ -5,7 +5,8 @@ address | folder>`. In hub.json — `marketplaces` {name: {source, ref?, commit,
 tried?}}: commit is the last read commit of the catalog, the list and search use it; if an update failed — `error`
 and the previous commit keeps working; if never downloaded — `pending` with the reason. The hub connects the official
 catalog itself (`update --auto` from hub-up, when it is neither in `marketplaces` nor in `marketplaces_removed`); if
-the owner removed it, it does not come back by itself. Catalogs refresh themselves every REFRESH (this is only the
+the owner removed it, it does not come back by itself. The public app connects none by itself until the person agrees
+(connects_itself: the Setup step «Plugin catalogs»). Catalogs refresh themselves every REFRESH (this is only the
 list of entries: the owner installs). Mutating commands need the owner's word (bin/hub); list and search — anyone.
 """
 import json
@@ -210,6 +211,17 @@ def builtins():
     return ([(OFFICIAL_NAME, official_url(), True)] if OFFICIAL else []) + \
         ([(TEAM[0], team_url(), True)] if TEAM else []) + \
         [(n, url_of(src, exists=False), False) for n, src in BUILTIN.items()]
+
+
+CONSENT = "plugin-catalogs"   # modules/setup/consent: the public app's component of the built-in catalogs
+
+
+def connects_itself(state_dir):
+    """Whether the hub may connect the built-in catalogs by itself: always, except in the public app
+    (modules/setup/consent.restricted), where they wait for the person's consent (the Setup step «Plugin catalogs»).
+    Catalogs already in hub.json are kept and refreshed either way: only a new connection waits."""
+    from modules.setup import consent
+    return not consent.restricted() or bool(state_dir) and consent.allowed(state_dir, CONSENT)
 
 
 def builtin_of(name):
@@ -474,6 +486,8 @@ def adopt(state_dir, cfg_path, now, **hooks):
     (retry at the next update). One that fails does not hold the others. An official one connected now revokes at once
     what was installed from its entries (as each refresh does). -> (lines, ok)."""
     lines, ok = [], True
+    if not connects_itself(state_dir):
+        return lines, ok
     for name, url, official in builtins():
         cfg = catalog.read_settings(cfg_path)
         if name in _section(cfg) or name in _section(cfg, "marketplaces_removed", list) or \
@@ -671,14 +685,14 @@ def _follow(state_dir, cfg_path, **hooks):
     return lines
 
 
-def due(cfg, now):
-    """Whether it is time for hub-up to update catalogs: no official one (and it was not removed) or someone's period
-    passed."""
+def due(cfg, now, state_dir=None):
+    """Whether it is time for hub-up to update catalogs: no official one (and it was not removed, and the hub may
+    connect it: connects_itself) or someone's period passed."""
     try:
         mps, gone = _catalogs(cfg), _section(cfg, "marketplaces_removed", list)
     except RuntimeError:
         return False
-    if any(n not in mps and n not in gone and not (TEAM and n == TEAM[0] and _unretired(mps.get(OFFICIAL_NAME)))
+    if connects_itself(state_dir) and any(n not in mps and n not in gone and not (TEAM and n == TEAM[0] and _unretired(mps.get(OFFICIAL_NAME)))
            for n, _, _ in builtins()):
         return True   # (the team's name while the old official waits for _retire: its own period brings the retry)
     period = refresh_of(cfg)
@@ -1031,7 +1045,7 @@ def kick(state_dir, proc, now=None):
         cfg = catalog.read_settings(catalog.config_path(state_dir))
     except ValueError:
         return None
-    if not isinstance(cfg, dict) or not due(cfg, time.time() if now is None else now):
+    if not isinstance(cfg, dict) or not due(cfg, time.time() if now is None else now, state_dir):
         return None
     env = {k: v for k, v in os.environ.items() if k not in ("HUB_SESSION", "HUB_EXTENSION", "HUB_MODULE")}
     env["HUB_STATE_DIR"] = state_dir

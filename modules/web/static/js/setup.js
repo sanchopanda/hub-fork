@@ -627,6 +627,20 @@ function browserAddonRow(it) {
   return row(it.id, name, it.state === "todo" ? "opt" : it.state, body);
 }
 
+// the public app connects the built-in plugin catalogs only on the person's word: what is read and from where first
+function pluginCatalogsRow(it) {
+  const j = it.job || {};
+  const body = [p(t("web.setup.plugin_catalogs_why", { list: (it.catalogs || []).join(", ") }), "su-text su-hint")];
+  if (it.state === "running") body.push(p(t("web.setup.plugin_catalogs_running"), "su-text su-wait"));
+  if (it.state === "failed") body.push(failure(j));
+  if (it.state !== "running") {
+    const acts = el("div", "su-acts");
+    acts.append(button(t("web.setup.plugin_catalogs_connect"), () => run(it.id, true)));
+    body.push(acts);
+  }
+  return row(it.id, t("web.setup.plugin_catalogs"), it.state === "todo" ? "opt" : it.state, body);
+}
+
 function teamRow(it) {
   const j = it.job || {};
   const body = [p(t("web.setup.team_why"), "su-text su-hint")];
@@ -709,17 +723,18 @@ function paintAbout() {
 function fillAbout() {
   const chrome = item("chrome"), team = item("team"), doctor = item("doctor");
   const browserAddons = ["test_chrome", "browser_mcp", "video"].map(item).filter((it) => it?.available && it.state !== "ok");
-  const model = JSON.stringify([chrome, browserAddons, team, doctor, mine]);
+  const catalogs = [item("plugin_catalogs")].filter((it) => it?.available && it.state !== "ok");
+  const model = JSON.stringify([chrome, browserAddons, catalogs, team, doctor, mine]);
   if (model === aboutPainted) return;
   aboutPainted = model;
   const out = [];
   if (chrome && chrome.state !== "ok") out.push(chromeRow(chrome));
-  out.push(...browserAddons.map(browserAddonRow));
+  out.push(...browserAddons.map(browserAddonRow), ...catalogs.map(pluginCatalogsRow));
   if (team && team.visible && team.state !== "ok") out.push(teamRow(team));
   // «Check again» on the card keeps it through the run (it would vanish and the page jump), and a refusal is said
   doctorShown = !!doctor && (["warn", "fail"].includes(doctor.state) || (doctor.state === "running" && doctorShown));
   if (doctorShown) out.push(doctorRow(doctor));
-  const err = ["chrome", "test_chrome", "browser_mcp", "video", "doctor", "github", "access"].map((k) => mine[k]).find((m) => m?.error);
+  const err = ["chrome", "test_chrome", "browser_mcp", "video", "plugin_catalogs", "doctor", "github", "access"].map((k) => mine[k]).find((m) => m?.error);
   if (out.length && err) out.push(p(err.error, "su-err"));
   aboutNode.replaceChildren(...out);
 }

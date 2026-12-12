@@ -35,7 +35,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 JOB = os.path.join(HERE, "job.py")
 REQUIRED = ("claude", "login")
 APP_STEPS = ("claude", "claude_upgrade", "codex", "login", "chrome", "test_chrome", "browser_mcp", "doctor", "voice",
-             "video")
+             "video", "plugin_catalogs")
 CODEX_REQUIRED = ("codex", "codex_login")   # Codex (experimental): a hub entirely on Codex
 VERSION_TTL = 60
 LOGIN_TTL_OK = 300   # s: a sign-in that is there is asked about again this rarely (a program start each time)
@@ -404,6 +404,20 @@ class Setup:
         return {"id": step, "state": "ok" if found else state if state in ("running", "failed") else "todo",
                 "available": available, "job": j, "path": path, "mb": round(pin["size"] / 1e6) if pin else None}
 
+    def item_plugin_catalogs(self, cfg):
+        """The public app's built-in plugin catalogs (core/marketplaces.builtins): the hub connects them only after the
+        person's consent. ok — agreed, or every one is already in hub.json (connected or removed by the person)."""
+        from core import marketplaces
+        from modules.setup import consent
+        mps = cfg.get("marketplaces") if isinstance(cfg.get("marketplaces"), dict) else {}
+        gone = cfg.get("marketplaces_removed") if isinstance(cfg.get("marketplaces_removed"), list) else []
+        names = [n for n, _, _ in marketplaces.builtins()]
+        have = consent.allowed(self.state_dir, marketplaces.CONSENT) or all(n in mps or n in gone for n in names)
+        j = self.job("plugin_catalogs")
+        state = (j or {}).get("state")
+        return {"id": "plugin_catalogs", "state": state if state in ("running", "failed") else "ok" if have else "todo",
+                "available": bool(names), "job": j, "catalogs": names}
+
     @staticmethod
     def system_chrome(chrome):
         """{"system": the root command that puts Google Chrome on the machine} where there is one."""
@@ -480,7 +494,7 @@ class Setup:
         if full:
             items += [self.item_chrome(cfg)]
             if consent.restricted():
-                items += self.browser_addons(cfg)
+                items += self.browser_addons(cfg) + [self.item_plugin_catalogs(cfg)]
             team = self.item_team(cfg)
             if team:
                 items.append(team)
@@ -665,6 +679,9 @@ def cli(state, claude):
         if it["state"] in ("failed", "fail") and why:
             detail = (detail + " " + str(why)).strip()
         title = {"test_chrome": "Chrome Headless Shell", "browser_mcp": "Chrome DevTools MCP", "video": "hub video"}.get(it["id"])
+        if it["id"] == "plugin_catalogs":
+            title = i18n.t("web.setup.plugin_catalogs")
+            detail = detail or ", ".join(it.get("catalogs") or [])
         if title is None:
             title = i18n.t(TITLES[it["id"]])
         print(f"{marks.get(it['state'], it['state']):<5} {title}" +

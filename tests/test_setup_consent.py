@@ -184,3 +184,85 @@ class VideoConsent(unittest.TestCase):
         video = next(m for m in mods if m["id"] == "video")
         self.assertEqual(video["state"], "off")   # the flag alone, without the consent, records nothing
         self.assertFalse(video.get("toggle"))
+
+
+class PluginCatalogs(unittest.TestCase):
+    """The public app connects no plugin catalog by itself: the open one, Claude Code's and Codex's wait for the
+    person's consent; a hub that already has them keeps them, and the private flavor connects them as before."""
+
+    def setUp(self):
+        from core import marketplace, marketplaces
+        from tests.test_modapi_sources import Hub, Source
+        from tests.test_skillsets import CLAUDE, CODEX, plugin
+        self.marketplace, self.marketplaces = marketplace, marketplaces
+        self.hub = Hub(self, {"theme": "x"})
+        official = Source(self, {marketplace.FILE: {"name": "agents-hub", "plugins": []}})
+        claude = Source(self, {CLAUDE: {"name": "claude-plugins-official", "plugins": [
+            {"name": "tiles", "source": "./plugins/tiles"}]}, **plugin("tiles")})
+        codex = Source(self, {CODEX: {"name": "openai-curated", "plugins": [
+            {"name": "notes", "source": {"source": "local", "path": "./plugins/notes"}}]}, **plugin("notes")})
+        self.claude = claude
+        for patch in (mock.patch.object(marketplaces, "OFFICIAL", official.bare),
+                      mock.patch.object(marketplaces, "BUILTIN", {"claude-plugins-official": claude.bare,
+                                                                  "openai-curated": codex.bare}),
+                      mock.patch("modules.setup.consent.restricted", return_value=True)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.fetch = mock.Mock(wraps=marketplace.fetch)
+        patch = mock.patch.object(marketplace, "fetch", self.fetch)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def mps(self):
+        return self.hub.cfg().get("marketplaces") or {}
+
+    def auto(self, now):
+        return self.marketplaces.update(self.hub.state, self.hub.cfg_path, now=now, auto=True)
+
+    def test_a_clean_public_install_reaches_no_catalog(self):
+        m = self.marketplaces
+        self.assertFalse(m.due(self.hub.cfg(), 10, self.hub.state))
+        with mock.patch.object(m.subprocess, "Popen") as popen:
+            self.assertIsNone(m.kick(self.hub.state, None, now=10))
+        popen.assert_not_called()
+        self.auto(10)
+        self.auto(10 + m.REFRESH)
+        self.fetch.assert_not_called()
+        self.assertEqual(self.mps(), {})
+
+    def test_consent_connects_all_three(self):
+        m = self.marketplaces
+        consent.grant(self.hub.state, "plugin-catalogs")
+        self.assertTrue(m.due(self.hub.cfg(), 10, self.hub.state))
+        lines, ok = self.auto(10)
+        self.assertTrue(ok, lines)
+        self.assertEqual(sorted(self.mps()), ["agents-hub", "claude-plugins-official", "openai-curated"])
+
+    def test_a_hub_that_has_one_keeps_it_and_gets_no_others(self):
+        m = self.marketplaces
+        m.add(self.hub.state, self.hub.cfg_path, self.claude.bare, now=10)   # connected before or by the person
+        self.fetch.reset_mock()
+        self.assertFalse(m.due(self.hub.cfg(), 11, self.hub.state))
+        self.assertTrue(m.due(self.hub.cfg(), 10 + m.REFRESH, self.hub.state))
+        self.auto(10 + m.REFRESH)
+        self.assertEqual(sorted(self.mps()), ["claude-plugins-official"])
+        self.assertEqual(self.mps()["claude-plugins-official"]["updated"], 10 + m.REFRESH)
+        self.assertEqual(self.fetch.call_count, 1)
+
+    def test_the_private_flavor_connects_them_by_itself(self):
+        with mock.patch("modules.setup.consent.restricted", return_value=False):
+            self.assertTrue(self.marketplaces.due(self.hub.cfg(), 10, self.hub.state))
+            self.auto(10)
+        self.assertEqual(sorted(self.mps()), ["agents-hub", "claude-plugins-official", "openai-curated"])
+
+    def test_the_setup_step_asks_and_grants_only_its_own_component(self):
+        spawn = mock.Mock()
+        panel = setup.Setup(str(self.hub.state), lambda: {}, app=True, spawn=spawn)
+        item = next(i for i in panel.status()["items"] if i["id"] == "plugin_catalogs")
+        self.assertEqual(item["state"], "todo")
+        self.assertEqual(panel.run("plugin_catalogs")[0], 409)
+        spawn.assert_not_called()
+        self.assertEqual(panel.run("plugin_catalogs", confirmed=True)[0], 202)
+        spawn.assert_called_once()
+        self.assertTrue(consent.allowed(self.hub.state, "plugin-catalogs"))
+        self.assertFalse(consent.allowed(self.hub.state, "chrome"))

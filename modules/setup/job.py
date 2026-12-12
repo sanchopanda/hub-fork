@@ -24,7 +24,7 @@ import platforms  # noqa: E402
 from core import catalog, fetch, i18n, redact  # noqa: E402
 
 STEPS = ("claude", "claude_upgrade", "codex", "login", "chrome", "test_chrome", "browser_mcp", "github", "access",
-         "doctor", "voice", "video")
+         "doctor", "voice", "video", "plugin_catalogs")
 LOGIN_LIFE = 600     # s: a Claude sign-in waits this long for the person (the link and its local port live with it)
 GITHUB_LIFE = 900    # s: GitHub's device code lives 15 minutes
 INVITE_LIFE = 900    # s: after the sign-in, access is looked for this long (the invitation accepted on github.com)
@@ -630,11 +630,24 @@ def step_video(job):
     return job.finish("done")
 
 
+def step_plugin_catalogs(job, run=subprocess.run):
+    """The public app's built-in plugin catalogs, once the person agreed (core/marketplaces.connects_itself): the same
+    `hub marketplace update --auto` hub-up starts, at once instead of on its next turn."""
+    try:
+        r = run([sys.executable, os.path.join(REPO, "bin", "hub"), "marketplace", "update", "--auto"],
+                capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL,
+                timeout=600)
+    except (OSError, subprocess.SubprocessError) as e:
+        return job.finish("failed", why="start", text=str(e))
+    job.finish("done" if r.returncode == 0 else "failed", **({} if r.returncode == 0 else
+                                                             {"text": tail(r.stderr or r.stdout or "")}))
+
+
 RUN = {"claude": step_claude, "claude_upgrade": step_claude_upgrade, "codex": step_codex, "login": step_login,
        "chrome": step_chrome,
        "test_chrome": step_browser_addon, "browser_mcp": step_browser_addon,
        "github": step_github, "access": step_access, "doctor": step_doctor, "voice": step_voice,
-       "video": step_video}
+       "video": step_video, "plugin_catalogs": step_plugin_catalogs}
 
 
 def main(argv):
