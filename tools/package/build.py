@@ -824,8 +824,10 @@ def pack(top, archive):
 
 
 # the open app's ffmpeg encodes no H.264 (its patent terms): no OpenH264 or x264 library, nor their encoders linked into
-# another one (a static build names them in libavcodec); decoders, VP9 and AV1 stay
-H264_ENCODERS = (b"libopenh264", b"libx264")
+# another one (a static build names them in libavcodec); decoders, VP9 and AV1 stay. A linked encoder is known by its
+# long name (libavcodec/libopenh264enc.c, libx264.c): every ffmpeg names "libx264" among its presets, encoder or not
+H264_LIBRARIES = ("libopenh264", "libx264")
+H264_ENCODERS = (b"OpenH264 H.264 / AVC", b"libx264 H.264 / AVC")
 
 
 def h264_encoder(ffmpeg):
@@ -834,7 +836,7 @@ def h264_encoder(ffmpeg):
         for name in sorted(files):
             path = os.path.join(folder, name)
             rel = os.path.relpath(path, ffmpeg)
-            if any(name.startswith(n.decode()) for n in H264_ENCODERS):
+            if name.startswith(H264_LIBRARIES):
                 return rel
             if os.path.islink(path) or not (name.startswith("lib") or folder.endswith("bin")):
                 continue
@@ -843,7 +845,7 @@ def h264_encoder(ffmpeg):
                 for block in iter(lambda: f.read(1 << 20), b""):
                     if any(n in tail + block for n in H264_ENCODERS):
                         return rel
-                    tail = block[-16:]
+                    tail = block[-64:]   # a marker across two blocks
     return None
 
 

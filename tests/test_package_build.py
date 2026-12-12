@@ -598,9 +598,13 @@ class Factory(unittest.TestCase):
         codec = os.path.join(lib, "libavcodec.so.62")
         with open(codec, "wb") as f:
             f.write(b"\x7fELF h264 vp9 libvpx-vp9 libdav1d")
+        os.makedirs(os.path.join(top, "runtime", "ffmpeg", "bin"))
+        with open(os.path.join(top, "runtime", "ffmpeg", "bin", "ffmpeg"), "wb") as f:   # every ffmpeg names the presets
+            f.write(b"\x7fELF libx264 libx264-lossless libopenh264")
         self.build.check_open_runtime(top)
-        for inside, name in ((b"\x7fELF libopenh264 OpenH264", "libavcodec.so.62"), (b"\x7fELF", "libopenh264.so.8"),
-                             (b"\x7fELF libx264 x264", "libavcodec.so.62")):
+        for inside, name in ((b"\x7fELF OpenH264 H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10", "libavcodec.so.62"),
+                             (b"\x7fELF", "libopenh264.so.8"),
+                             (b"\x7fELF libx264 H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10", "libavcodec.so.62")):
             with self.subTest(name=name, inside=inside):
                 for n in os.listdir(lib):
                     os.remove(os.path.join(lib, n))
