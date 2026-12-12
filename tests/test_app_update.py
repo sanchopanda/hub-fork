@@ -979,6 +979,7 @@ class OpenStand(unittest.TestCase):
     pages, github, files on 127.0.0.1 — a stand: the rule of core/fetch.asset_ok lets http to this machine there)."""
 
     PLATFORM = "linux-x64"
+    FIRST = "v1.2.3"   # the release the hub runs before the test
 
     def setUp(self):
         from tests.fakes import pages as places
@@ -996,15 +997,15 @@ class OpenStand(unittest.TestCase):
         self.pages, self.github, self.files, self.asked = places.places(self, self.pages_root, self.files_root)
         self.url = self.pages.url + "/agents-hub"
         self.shells = {}
-        self.release("v1.2.3")
+        self.release(self.FIRST)
         self.shell = os.path.join(self.root, "shell")
         self.mark = os.path.join(self.shell, "PACKAGED")
-        write(self.mark, json.dumps({"format": "app", "layout": "layer", "flavor": "open", "version": "1.2.3",
+        write(self.mark, json.dumps({"format": "app", "layout": "layer", "flavor": "open", "version": self.FIRST[1:],
                                      "runtime": 1, "platform": self.PLATFORM}))
         self.state = os.path.join(self.root, "state")
         os.makedirs(os.path.join(self.state, "spool"))
         self.clock = [1_800_000_000.0]
-        self.launch.ensure_layer(self.built["v1.2.3"]["seed"], self.mark, self.state, now=lambda: self.clock[0],
+        self.launch.ensure_layer(self.built[self.FIRST]["seed"], self.mark, self.state, now=lambda: self.clock[0],
                                  run=lambda cmd: None, own_deliver=True)
         # what the open line's setup.py keeps: the pages' address, no key
         write(os.path.join(self.codes(), "deliver.json"), json.dumps({"url": self.url}))
@@ -1137,6 +1138,40 @@ class OpenUpdate(OpenStand):
         offer = {"url": "https://github.com/acme/a.tar.gz", "sha256": "0" * 64, "size": 10, "runtime": 2, "name": "a"}
         with self.assertRaises(layer.Refused):
             u._install_shell(team, offer, {"version": "1.3.0"}, 2, False)
+
+
+class ForkVersions(OpenStand):
+    """A fork's open releases keep the X.Y.Z of every tag check (the factory, the layer, rollback): the core's X.Y it
+    stands on, its patch 1000 × (the core's patch + 1) + the fork's own number — 1.13.1001 is the first release on
+    1.13.0. No release of the core has such a patch, and the fork's next base sorts above all of the previous one."""
+
+    FIRST = "v1.13.1001"
+
+    def test_the_fork_s_numbers_pass_the_tag_checks_and_sort_past_the_core_s(self):
+        from tools.package import layer
+        for tag in ("v1.13.1001", "v1.13.1002", "v1.13.3001"):
+            self.assertTrue(layer.RELEASE.fullmatch(tag) and appcode.version_ok(tag, False), tag)
+        order = ["1.13.0", "1.13.2", "1.13.1001", "1.13.1002", "1.13.3001", "1.14.0", "1.14.1001"]
+        self.assertEqual(sorted(reversed(order), key=appcode.version_key), order)
+
+    def test_the_next_fork_release_is_installed_returned_and_the_one_after_it_offered(self):
+        self.release("v1.13.1002")
+        self.publish("v1.13.1002")
+        self.assertEqual(self.updater().check(apply=True, manual=True), "applied")
+        appcode.take_next(self.state)
+        self.assertEqual(self.current(), "1.13.1002-open")
+        self.events()
+        self.updater().check(apply=False)
+        self.assertEqual(self.events("update.checked")[-1]["data"]["previous"], "1.13.1001")
+        self.assertEqual(self.updater().roll_back("1.13.1001"), "rolled-back")
+        appcode.take_next(self.state)
+        self.assertEqual(self.current(), "1.13.1001-open")
+        self.clock[0] += 48 * HOUR
+        self.assertEqual(self.updater().check(apply=False), "current")   # the returned one is not offered again
+        self.release("v1.13.1003")
+        self.publish("v1.13.1003")
+        self.assertEqual(self.updater().check(apply=False), "available")
+        self.assertEqual(self.keys_seen(), {None})
 
 
 class Assets(unittest.TestCase):
