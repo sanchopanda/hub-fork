@@ -576,7 +576,9 @@ class Factory(unittest.TestCase):
         v = self.versions("linux-x64")
         v["chrome-devtools-mcp"] = {"version": "1.0.0", "license": "Apache-2.0"}
         with mock.patch.object(self.build, "mcp", side_effect=AssertionError("optional npm install")):
-            self.run_build("linux-x64", versions=v, flavor="open", skip=(), forbid=("private-marker",))
+            sheet = self.run_build("linux-x64", versions=v, flavor="open", skip=(), forbid=("private-marker",))
+        # left out by design and offered after consent: a release, not a trial the factory refuses
+        self.assertEqual((sheet["skipped"], sheet["separate"]), ([], ["gh", "mcp"]))
         base = "agents-hub-v1.2.3-open-linux-x64"
         with tarfile.open(os.path.join(self.out, base + ".tar.gz")) as env:
             names = [n.removeprefix(base + "/") for n in env.getnames()[1:]]

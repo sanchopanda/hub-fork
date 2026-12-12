@@ -923,8 +923,10 @@ def build(plat, out, repo=None, tag=None, origin=None, issues=None, download=Non
             raise Refused(f"--flavor {flavor!r}: one of {', '.join(layer.appcode.FLAVORS)}")
     name = (f"agents-hub-{tag}{'-open' if flavor == 'open' else ''}-{plat}" if tag else f"agents-hub-runtime-{plat}")
     windows = kind(plat) == "windows"
-    if flavor == "open" and not windows:
-        skip.update(("gh", "mcp"))
+    # the open app offers these as downloads of their own after consent: left out by design, not a trial's gap
+    separate = {"gh", "mcp"} if flavor == "open" and not windows else set()
+    skipped = sorted(skip - separate)
+    skip |= separate
     native = host() == plat
     wanted = [p for p in fetch.parts(versions, plat) if p["key"] not in skip]
     files = {p["key"]: get(p, cache) for p in wanted}            # every download verified before any work
@@ -1028,7 +1030,6 @@ def build(plat, out, repo=None, tag=None, origin=None, issues=None, download=Non
             for script in ("install.py", "start.py"):
                 shutil.copy2(os.path.join(HERE, script), os.path.join(top, script))
             paths.update(launch="launch.py", install="install.py", start="start.py")
-        skipped = sorted(skip)
         with open(os.path.join(top, "paths.json"), "w") as f:   # the shell's own map of its programs (S5–S7)
             json.dump(paths, f, indent=1)
         licenses(top, versions, plat, used, skipped, code, {k: os.path.join(site, d) for k, (_, _, d) in installed.items()},
@@ -1047,7 +1048,7 @@ def build(plat, out, repo=None, tag=None, origin=None, issues=None, download=Non
             sheet["seed"] = {"disk": disk, "files": count}
             sheet["layer"] = got
         disk, count = tree(top)
-        sheet.update(total={"disk": disk, "files": count}, paths=paths, skipped=skipped)
+        sheet.update(total={"disk": disk, "files": count}, paths=paths, skipped=skipped, separate=sorted(separate))
         # the environment alone goes into another package (the .deb takes the folder): no archive of it
         sheet["archive"] = None if runtime_only else pack(top, os.path.join(work, name + ".tar.gz"))
         with open(os.path.join(work, name + ".json"), "w") as f:
