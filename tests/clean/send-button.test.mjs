@@ -1,5 +1,5 @@
 // The send button of Clean: an empty field shows only the mic, text or a file turns the one button at the line end into a
-// black square r8 with the thin Forma Regular "up" arrow. The core decides which one it draws; the theme adds no
+// black square r8 with the thin Lucide "arrow-up". The core decides which one it draws; the theme adds no
 // send of its own. Browserless: checks the text of clean.css, clean.js, fit.js and the icon files.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -37,11 +37,10 @@ test("with text the core's send is a square r8: 32 on a desktop, 36 on a phone, 
   assert.match(css, /\.btn\.round\.send::after \{ content: ""; position: absolute; inset: -4px; border-radius: 9999px; \}/);
 });
 
-test("the arrow is the thin Forma Regular \"up\" (the same drawing in the light, dark and own file), not a heavy glyph", () => {
+test("the arrow is the thin Lucide \"arrow-up\" (the same drawing in the light, dark and own file), not a heavy glyph", () => {
   const icons = JSON.parse(read("icons8.json"));
-  assert.equal(icons.icons.pack, "forma-regular");
-  assert.equal(icons.icons.items.send.commonName, "up");
-  assert.equal(icons.icons.items.send.platform, undefined);
+  assert.equal(icons.icons.pack, "lucide");
+  assert.deepEqual(icons.icons.items.send, { source: "Lucide", name: "arrow-up" });
   const d = (f) => read(f).match(/ d="([^"]+)"/)[1];
   assert.equal(d("i/send.svg"), d("send.svg"));
   assert.equal(d("id/send.svg"), d("send.svg"));

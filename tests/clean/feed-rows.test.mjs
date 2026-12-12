@@ -36,7 +36,7 @@ test("a notification, a question and terminal input get a gray 32 tile with an i
   assert.match(rule("html.th-clean .row.notify.err > .g"), /--c-alert-tint/);
   assert.match(rule("html.th-clean .row.notify.err > .g::before"), /var\(--destructive\)/);
   assert.ok(fs.existsSync(path.join(root, "question.svg")));
-  assert.equal(JSON.parse(read("icons8.json")).icons.items.question.commonName, "question-mark");
+  assert.equal(JSON.parse(read("icons8.json")).icons.items.question.name, "circle-help");
 });
 
 test("the New divider stays the core's own (a solid plate), Clean does not restyle it; the jump counter is red", () => {

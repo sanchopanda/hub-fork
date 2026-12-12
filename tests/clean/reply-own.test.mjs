@@ -55,15 +55,15 @@ test("the jump from a quote finds own words and answers to cards (quotefind.js),
   assert.match(main, /pick\(olderOf\(name, live\)\.concat\(live\)\)/);   // seekRow: the loaded older pages and the live feed
 });
 
-test("the quote mark in a sent bubble is the speech cloud in both sets; the Reply action (button, selection bar) is the arrow", () => {
+test("the quote mark in a sent bubble is the quote drawing in both sets; the Reply action (button, selection bar) is the arrow", () => {
   const d = (f) => fs.readFileSync(path.join(root, "clean", f), "utf8").match(/ d="([^"]+)"/)[1];
   assert.equal(d("i/quote.svg"), d("id/quote.svg"));
   assert.equal(d("i/reply.svg"), d("id/reply.svg"));
   assert.equal(d("i/reply.svg"), d("reply.svg"));
   assert.notEqual(d("i/quote.svg"), d("i/reply.svg"));
   const items = JSON.parse(fs.readFileSync(path.join(root, "clean", "icons8.json"), "utf8")).icons.items;
-  assert.equal(items.quote.commonName, "response");
-  assert.equal(items.reply.commonName, "undo");
+  assert.equal(items.quote.name, "quote");
+  assert.equal(items.reply.name, "reply");
   const js = (f) => fs.readFileSync(path.join(root, "js", f), "utf8");
   assert.match(js("feed.js"), /line\.append\(icon\("quote", "reply"\)/, "without the theme the quote keeps the core's arrow");
   assert.match(js("quotesel.js"), /reply\.append\(icon\("reply"\)/);

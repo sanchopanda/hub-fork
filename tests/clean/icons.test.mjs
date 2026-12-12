@@ -1,6 +1,6 @@
-// Icons of Clean: every icon drawn from Icons8 is listed in icons8.json with its id, so where a drawing comes from reads
-// from the list; the account icon is the Forma Regular "user", not a drawing made by hand. Browserless: the files are read
-// as text.
+// Icons of Clean: every icon is listed in icons8.json with its source and its Lucide name, so where a drawing comes from
+// reads from the list; the account icon is the Lucide "user-round", not a drawing made by hand. Browserless: the files are
+// read as text.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -8,16 +8,21 @@ import path from "node:path";
 
 const root = path.join(import.meta.dirname, "..", "..", "modules", "web", "static", "clean");
 const read = (f) => fs.readFileSync(path.join(root, f), "utf8");
-const items = JSON.parse(read("icons8.json")).icons.items;
+const icons = JSON.parse(read("icons8.json")).icons;
+const items = icons.items;
 
-test("the account, failed and compass icons are listed with their Icons8 ids", () => {
-  assert.deepEqual(items.account, { id: "Or3Eb98tGbJL", commonName: "user" });
-  assert.deepEqual(items.failed, { id: "Qgjnp78cDeJi", commonName: "delete-sign" });
-  assert.deepEqual(items.compass, { id: "agP5MiwyBE5K", commonName: "compass" });
+test("the account, failed and compass icons are listed with their Lucide names", () => {
+  assert.equal(icons.pack, "lucide");
+  assert.deepEqual(items.account, { source: "Lucide", name: "user-round" });
+  assert.deepEqual(items.failed, { source: "Lucide", name: "circle-alert" });
+  assert.deepEqual(items.compass, { source: "Lucide", name: "compass" });
+  for (const [key, item] of Object.entries(items)) assert.deepEqual(Object.keys(item).sort(), ["name", "source"], key);
 });
 
-test("account.svg is the Forma drawing: a rounded head over the shoulders, no hand-set fill", () => {
+test("account.svg is the Lucide drawing: a round head over the shoulders, a stroke with no fill", () => {
   const svg = read("account.svg");
-  assert.doesNotMatch(svg, /fill="/);
-  assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 24 24"><path d="M 12 2 C /);
+  assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" class="lucide lucide-user-round"/);
+  assert.match(svg, /viewBox="0 0 24 24" fill="none"/);
+  assert.match(svg, /<circle cx="12" cy="8" r="5" \/>/);
+  assert.match(svg, /<path d="M20 21a8 8 0 0 0-16 0" \/>/);
 });

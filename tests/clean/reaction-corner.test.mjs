@@ -77,7 +77,7 @@ test("Reaction under a session's reply is an icon button left of Reply, seen whe
   assert.match(css, /\.react-add\[aria-expanded="true"\] \{ opacity: 1; \}/);
   assert.match(css, /@media \(hover: none\) \{\n  html\.th-clean \.row > \.b > \.reply-btn ~ \.react-add \{ opacity: 1;/);
   const icons = JSON.parse(fs.readFileSync(path.join(root, "icons8.json"), "utf8"));
-  assert.equal(icons.icons.items.react.commonName, "happy");
+  assert.equal(icons.icons.items.react.name, "smile-plus");
   assert.ok(fs.readFileSync(path.join(root, "react.svg"), "utf8").startsWith("<svg"));
   assert.match(fs.readFileSync(path.join(root, "clean.js"), "utf8"), /\.reply-btn ~ \.react-add:not\(\[title\]\)/);   // the word goes to the tooltip
 });

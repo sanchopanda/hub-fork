@@ -12,6 +12,9 @@ from modules.web import server
 from tests.test_web import WebTest
 from tests.test_web_e2e import PageInChrome
 
+# the id of a symbol, wherever it stands among the attributes: a browser finds it in any place
+SYMBOL_ID = r'<symbol\b[^>]*?\sid="([^"]+)"'
+
 
 class InlineIcons(WebTest):
     def page(self, etag=None):
@@ -28,7 +31,7 @@ class InlineIcons(WebTest):
         self.assertEqual(status, 200)
         self.assertIn('id="hub-icon-sprite"', page)
         self.assertLess(page.index('id="hub-icon-sprite"'), page.index('id="app"'))
-        symbols = set(re.findall(r'<symbol id="([^"]+)"', page))
+        symbols = set(re.findall(SYMBOL_ID,page))
         uses = re.findall(r'<use href="([^"]+)"', page)
         self.assertGreaterEqual(len(uses), 3)
         self.assertTrue(all(href.startswith("#") and href[1:] in symbols for href in uses), uses)
@@ -70,7 +73,7 @@ class InlineIcons(WebTest):
         with open(os.path.join(server.STATIC, "index.html"), encoding="utf-8") as f:
             page = f.read()
         with open(os.path.join(server.STATIC, "icons.svg"), encoding="utf-8") as f:
-            symbols = set(re.findall(r'<symbol id="([^"]+)"', f.read()))
+            symbols = set(re.findall(SYMBOL_ID,f.read()))
         uses = re.findall(r'<use href="([^"]+)"', page)
         self.assertGreaterEqual(len(uses), 3)
         for href in uses:

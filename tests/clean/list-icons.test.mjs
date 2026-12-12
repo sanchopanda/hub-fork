@@ -14,10 +14,10 @@ test("sort and reset in the group tools are not the queue's icon and not the rep
   assert.match(css, /\.g-tools \.auto \{ --g-ic: url\("sort\.svg"\); \}/);
   assert.match(css, /\.g-tools \.btn:not\(\.add-group, \.auto\) \{ --g-ic: url\("reset\.svg"\); \}/);
   assert.ok(!fs.existsSync(path.join(root, "undo.svg")));
-  assert.equal(items["auto-sort"].commonName, "sorting-arrows");
-  assert.equal(items["reset-groups"].commonName, "replay");
-  assert.notEqual(items["auto-sort"].id, items.queue.id);
-  assert.notEqual(items["reset-groups"].id, items.reply.id);
+  assert.equal(items["auto-sort"].name, "arrow-down-up");
+  assert.equal(items["reset-groups"].name, "rotate-ccw");
+  assert.notEqual(items["auto-sort"].name, items.queue.name);
+  assert.notEqual(items["reset-groups"].name, items.reply.name);
 });
 
 test("the drawings themselves differ: sort is not the queue's, reset is not the reply's", () => {
@@ -31,12 +31,12 @@ test("every svg named in clean.css exists", () => {
   for (const m of css.matchAll(/url\("([\w-]+\.svg)"\)/g)) assert.ok(fs.existsSync(path.join(root, m[1])), m[1]);
 });
 
-test("\"Send now\" in the queue is an arrow into a frame, not the replay's U-turn", () => {
+test("\"Send now\" in the queue has its own drawing, not the replay's U-turn", () => {
   assert.match(css, /\.btn\.clean-now \{ --clean-i: url\("now\.svg"\);/);
   assert.ok(!fs.existsSync(path.join(root, "steer.svg")));
-  assert.equal(items.now.commonName, "enter-2");
+  assert.equal(items.now.name, "circle-dot");
   assert.equal(items.steer, undefined);
-  for (const other of ["reply", "reset-groups", "queue"]) assert.notEqual(items.now.id, items[other].id);
+  for (const other of ["reply", "reset-groups", "queue"]) assert.notEqual(items.now.name, items[other].name);
   const d = (f) => read(f).match(/ d="([^"]+)"/)[1];
   for (const f of ["reply.svg", "reset.svg", "queue.svg"]) assert.notEqual(d("now.svg"), d(f));
 });
