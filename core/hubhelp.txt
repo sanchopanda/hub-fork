@@ -1041,12 +1041,14 @@ hub update lost [ok|restored <id>]
 @ anyone — forget-follower, local-edits: owner, hub on the owner's word; lost: owner, hub, hub-dev and those it raised
 
 hub setup
-hub setup claude [--force]
-hub setup codex [--force]
+hub setup claude [--force] [--yes] [--updates]
+hub setup codex [--force] [--yes]
 hub setup voice [on [<model>]|off]
 : what is left before the hub works; claude, codex, voice — install
   claude, codex, voice — install Claude Code, Codex, a speech model.
 --force  install again even if the version is already there (claude: this release's, into the hub's folder)
+--yes  agree to the download without a question (open app)
+--updates  agree to its later updates too (open app)
 @ anyone — setup claude, setup codex: terminal; setup voice: owner, hub
 
 hub export [<file>] [--secrets] [--full]
@@ -1195,7 +1197,7 @@ hub module remove <name>|<url> [--for mN|qN]
 hub remote cloudflare [status]
 hub remote cloudflare set [--team T] [--aud A] [--url https://…] [--email E] [--token-id ID] [--no-token-ids] [--metrics 127.0.0.1:N]
 hub remote cloudflare on|off
-hub remote cloudflare setup [--domain D] [--email E] [--service-token]
+hub remote cloudflare setup [--domain D] [--email E] [--service-token] [--download-cloudflared]
 hub remote cloudflare remove | rotate
 : sign-in to the page from outside through your own Cloudflare tunnel
   setup, remove, rotate — the owner in their own terminal (the API token is not stored).
@@ -1208,6 +1210,7 @@ hub remote cloudflare remove | rotate
 --metrics 127.0.0.1:N  the cloudflared metrics address
 --domain D  your domain (setup)
 --service-token  create a service token (setup)
+--download-cloudflared  agree to download the hub's own cloudflared without a question (setup, open app)
 @ anyone — set, on, off: owner, hub; setup, remove, rotate: terminal
 
 hub accounts [add|remove|move|use|probe|on|off|token …]
