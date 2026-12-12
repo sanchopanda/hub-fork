@@ -823,6 +823,30 @@ def pack(top, archive):
     return {"name": os.path.basename(archive), "sha256": fetch.sha256(archive), "size": os.path.getsize(archive)}
 
 
+# the open app's ffmpeg encodes no H.264 (its patent terms): no OpenH264 or x264 library, nor their encoders linked into
+# another one (a static build names them in libavcodec); decoders, VP9 and AV1 stay
+H264_ENCODERS = (b"libopenh264", b"libx264")
+
+
+def h264_encoder(ffmpeg):
+    """The first file of an ffmpeg folder that is or carries an H.264 encoder (relative path), or None."""
+    for folder, _, files in os.walk(ffmpeg):
+        for name in sorted(files):
+            path = os.path.join(folder, name)
+            rel = os.path.relpath(path, ffmpeg)
+            if any(name.startswith(n.decode()) for n in H264_ENCODERS):
+                return rel
+            if os.path.islink(path) or not (name.startswith("lib") or folder.endswith("bin")):
+                continue
+            with open(path, "rb") as f:
+                tail = b""
+                for block in iter(lambda: f.read(1 << 20), b""):
+                    if any(n in tail + block for n in H264_ENCODERS):
+                        return rel
+                    tail = block[-16:]
+    return None
+
+
 def check_open_runtime(top):
     """The base archive contains only mandatory native components and a code-only seed."""
     runtime = os.path.join(top, "runtime")
@@ -832,6 +856,9 @@ def check_open_runtime(top):
     seed = os.path.join(top, "code-seed")
     if os.path.lexists(os.path.join(seed, "runtime")):
         raise Refused("the code seed must not contain a runtime")
+    found = h264_encoder(os.path.join(runtime, "ffmpeg"))
+    if found:
+        raise Refused(f"an H.264 encoder in the open environment's ffmpeg: {found}")
     optional = {"chrome", "chrome-headless-shell", "chrome-devtools-mcp", "puppeteer", "puppeteer-core",
                 "claude", "claude-code", "codex", "opencode", "agy", "kimi"}
     for root in (runtime, seed):

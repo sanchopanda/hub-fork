@@ -588,6 +588,27 @@ class Factory(unittest.TestCase):
         self.assertIn("runtime/ffmpeg/bin/ffprobe", names)
         self.assertIn("code-seed/core/x.py", names)
 
+    def test_the_open_environment_carries_no_h264_encoder(self):
+        # the open app's ffmpeg: decoders and VP9/AV1 yes, an H.264 encoder (OpenH264, x264) no — in a library of its
+        # own or linked into libavcodec, as a static build does
+        top = os.path.join(self.root, "env")
+        lib = os.path.join(top, "runtime", "ffmpeg", "lib")
+        os.makedirs(lib)
+        os.makedirs(os.path.join(top, "code-seed"))
+        codec = os.path.join(lib, "libavcodec.so.62")
+        with open(codec, "wb") as f:
+            f.write(b"\x7fELF h264 vp9 libvpx-vp9 libdav1d")
+        self.build.check_open_runtime(top)
+        for inside, name in ((b"\x7fELF libopenh264 OpenH264", "libavcodec.so.62"), (b"\x7fELF", "libopenh264.so.8"),
+                             (b"\x7fELF libx264 x264", "libavcodec.so.62")):
+            with self.subTest(name=name, inside=inside):
+                for n in os.listdir(lib):
+                    os.remove(os.path.join(lib, n))
+                with open(os.path.join(lib, name), "wb") as f:
+                    f.write(inside)
+                with self.assertRaisesRegex(self.build.Refused, "H.264"):
+                    self.build.check_open_runtime(top)
+
     def test_a_linux_build_lays_out_the_environment_the_seed_and_the_mark(self):
         sheet = self.run_build("linux-x64")
         top = os.path.join(self.out, "agents-hub-v1.2.3-linux-x64")
