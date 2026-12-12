@@ -13,6 +13,7 @@ import tempfile
 import unittest
 
 from core import appcode
+from tests import winsafe
 from tests.fakes import cut, stands
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -589,7 +590,7 @@ class Launcher(Base):
         old, new = os.path.join(self.root, "shells", "1-team"), os.path.join(self.root, "shells", "2-team")
         for p in (old, new):
             os.makedirs(p)
-        os.symlink(new, os.path.join(self.state, "app"))
+        winsafe.symlink(self, new, os.path.join(self.state, "app"))
         write(os.path.join(self.state, "layers", "shell-update.json"),
               json.dumps({"status": "swapped", "folder": True, "old": old, "new": new}))
         self.start(newer)
