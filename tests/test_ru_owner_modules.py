@@ -147,7 +147,7 @@ class Secrets(ProcessLanguage, unittest.TestCase):
     def test_the_refusal_reason_is_in_the_owners_language(self):
         for lang in ("ru", "en"):
             self.assertEqual(self.facts(lang, "site"),
-                             [("secret.denied", i18n.tr(lang, "cli.secrets.no_tab", origins=ORIGIN))], lang)
+                             [("secret.denied", i18n.tr(lang, "cli.secrets.no_page"))], lang)
             self.assertEqual(self.facts(lang, "bank"), [("secret.denied", i18n.tr(lang, "cli.secrets.not_listed"))], lang)
 
 

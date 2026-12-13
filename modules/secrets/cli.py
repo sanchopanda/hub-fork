@@ -1,4 +1,4 @@
-"""`hub secret list` — which secrets the owner keeps in the hub (names, sites, whether commands may have them; no values);
+"""`hub secret list` — which secrets the owner keeps in the hub (names, whether commands may have them; no values);
 `hub secret fill <name> [password|username]` — put one into the form field where the session's cursor is (the page
 process does it: modules/secrets/engine.py); `hub secret exec --env VAR=<name>[:login] … -- <command> [args]` — run a
 command with the value in its environment, its output with the value masked; `hub secret add <name> --from-file
@@ -71,9 +71,8 @@ def said(out, field):
 
 def row(m):
     what = i18n.t("cli.secrets.what_login" if m["login"] else "cli.secrets.what_value")
-    where = [i18n.t("cli.secrets.where_sites", sites=", ".join(m["sites"]))] if m["sites"] else []
-    where += [i18n.t("cli.secrets.where_commands")] if m["commands"] else []
-    line = f"{m['name']}: {what} — " + ("; ".join(where) or i18n.t("cli.secrets.where_nowhere"))
+    where = [i18n.t("cli.secrets.where_fields")] + ([i18n.t("cli.secrets.where_commands")] if m["commands"] else [])
+    line = f"{m['name']}: {what} — " + "; ".join(where)
     return line + (f" — «{m['note']}»" if m["note"] else "") + ("" if m["value"] else " " + i18n.t("cli.secrets.no_value"))
 
 
@@ -205,8 +204,7 @@ def run_with(argv, state, session, put, run=None):
             if not m or not m["value"]:
                 raise vault.Error("cli.secrets.not_listed")
             if not m["commands"]:
-                raise vault.Error("cli.secrets.not_for_commands", name=name,
-                                  sites=", ".join(m["sites"]) or i18n.t("cli.secrets.where_nowhere"))
+                raise vault.Error("cli.secrets.not_for_commands", name=name)
         for var, name, field in pairs:
             put("secret.requested", session, {"item": name, "field": field, "env": var, "program": program}, quiet=True)
         asked = True
@@ -262,10 +260,10 @@ class Refused(Exception):
 
 
 def parse_add(argv):
-    """{name, file, key, login_key, login, sites, commands, note} — or None when the line is not `add` as the help has it."""
+    """{name, file, key, login_key, login, commands, note} — or None when the line is not `add` as the help has it."""
     if not argv or not engine.NAME.match(argv[0]):
         return None
-    got, i = {"name": argv[0], "sites": [], "commands": False}, 1
+    got, i = {"name": argv[0], "commands": False}, 1
     one = {"--from-file": "file", "--key": "key", "--login-key": "login_key", "--login": "login", "--note": "note"}
     while i < len(argv):
         flag = argv[i]
@@ -273,9 +271,6 @@ def parse_add(argv):
             got["commands"], i = True, i + 1
         elif flag in one and i + 1 < len(argv) and one[flag] not in got:
             got[one[flag]], i = argv[i + 1], i + 2
-        elif flag == "--site" and i + 1 < len(argv):
-            got["sites"].append(argv[i + 1])
-            i += 2
         else:
             return None
     if "file" not in got or ("login" in got and "login_key" in got):
@@ -408,8 +403,6 @@ def add(argv, session, send):
             "source": "stdin" if where == "-" else os.path.realpath(where), **({"key": got["key"]} if got.get("key") else {})}
     if login is not None:
         body["login"] = login
-    if got["sites"]:
-        body["sites"] = got["sites"]
     if got["commands"]:
         body["commands"] = True
     if "note" in got:
@@ -426,10 +419,8 @@ def add(argv, session, send):
         ("stdin" if where == "-" else where)
     name, changed = got["name"], [c for c in out.get("changed") or [] if isinstance(c, str)]
     if out.get("new"):
-        where_to = [i18n.t("cli.secrets.where_sites", sites=", ".join(got["sites"]))] if got["sites"] else []
-        where_to += [i18n.t("cli.secrets.where_commands")] if got["commands"] else []
-        print(i18n.t("cli.secrets.added", name=name, source=shown,
-                     where="; ".join(where_to) or i18n.t("cli.secrets.where_nowhere")))
+        where_to = [i18n.t("cli.secrets.where_fields")] + ([i18n.t("cli.secrets.where_commands")] if got["commands"] else [])
+        print(i18n.t("cli.secrets.added", name=name, source=shown, where="; ".join(where_to)))
     elif not changed:
         print(i18n.t("cli.secrets.unchanged", name=name))
     elif isinstance(out.get("was"), dict):

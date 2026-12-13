@@ -16507,6 +16507,41 @@ class PageInChrome(test_web.WebTest):
                     self.assertGreater(len(row), 1, row)
                     self.assertTrue(all(g >= 4 for g in row[:-1]), (theme, row))
 
+    def test_secrets_have_no_sites_on_the_card_or_in_the_form(self):
+        # a secret goes into a form field on any site: no "Not for form fields", no site list, a save sends no sites —
+        # the sites an earlier release kept stay in the vault untouched
+        vault = """(() => { const f = window.fetch; window.__saved = null; window.fetch = (u, o) => {
+          if (String(u) === '/api/secrets') return Promise.resolve(new Response(JSON.stringify({on: true, values: true,
+            state: 'ok', unlocked: [], items: [
+              {name: 'kept', login: true, sites: ['https://old.example'], commands: false, note: '', value: true, last: null, prev: [], by: null},
+              {name: 'bare', login: false, sites: [], commands: true, note: '', value: true, last: null, prev: [], by: null}]}),
+            {status: 200}));
+          if (String(u) === '/api/secrets/save') { window.__saved = JSON.parse(o.body);
+            return Promise.resolve(new Response('{"ok": true}', {status: 200})); }
+          return f(u, o); }; })()"""
+        shots = os.environ.get("HUB_TEST_SHOTS")
+        shot = (lambda name: [{"shot": os.path.join(shots, name), "width": 1300, "height": 900}]) if shots else (lambda name: [])
+        got = self.page({"local": {"hub.settingsTab": "secrets"}}, {"go": "about:blank"},
+                        {"go": f"http://127.0.0.1:{self.port}/#/settings", "init": vault},
+                        {"until": "document.querySelectorAll('.sec-card').length === 2", "ms": 8000},
+                        *shot("secrets-list.png"),
+                        {"eval": "document.querySelector('.secrets').innerText"},
+                        {"eval": "[...document.querySelectorAll('.sec-card')][0].querySelectorAll('.btn')[2].click(), 1"},
+                        {"until": "!!document.querySelector('.sec-form button[type=submit]')", "ms": 8000},
+                        *shot("secrets-form.png"),
+                        {"eval": "[document.querySelectorAll('.sec-form textarea').length, document.querySelector('.sec-form').innerText]"},
+                        {"eval": "document.querySelector('.sec-form button[type=submit]').click(), 1"},
+                        {"until": "window.__saved !== null", "ms": 8000}, {"eval": "window.__saved"})
+        evals = [g["eval"] for g in got if "eval" in g]
+        listed, (areas, form), saved = evals[0], evals[2], evals[-1]
+        for text in (listed, form):
+            self.assertNotIn("old.example", text)
+            self.assertNotIn("Not for form fields", text)
+            self.assertNotIn("Sites", text)
+        self.assertEqual(areas, 0)
+        self.assertEqual(saved["name"], "kept")
+        self.assertNotIn("sites", saved)
+
     def test_public_open_settings_selects_a_plugin_tab_even_when_already_open(self):
         self.views_plugin()
         self.assertEqual(self.page({"eval": "typeof window.__viewsHub.openSettings"})[-1]["eval"], "function")

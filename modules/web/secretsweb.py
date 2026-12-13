@@ -122,8 +122,8 @@ def act(web, handler, body):
 
 def add(web, body):
     """`hub secret add` (spec d2441132): a session puts a value it read from a file into the vault. A new secret takes
-    its sites and "into commands" from the command; an existing one only a new value, login or note — its sites and
-    switch stay the owner's. The previous value goes into the history; the fact names the session and the file."""
+    "into commands" from the command; an existing one only a new value, login or note — its switch stays the owner's
+    (`sites` of an earlier client are kept and limit nothing). The previous value goes into the history; the fact names the session and the file."""
     from core import spool
     from modules.secrets import engine
     who, name, password, source = body.get("session"), body.get("name"), body.get("password"), body.get("source")

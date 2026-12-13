@@ -6,6 +6,7 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-13 — Secrets go into a form field on any site, as an agent signs in with its own browser. `hub secret fill` puts the value into the focused field of the right type in the agents' browser (a password only into a password field); the value never comes back to the session, and the journal and the secret's last use name the site. Settings → Secrets has no site list or "Not for form fields" mark any more, and `hub secret add` has no `--site`. Sites saved earlier stay in the vault and limit nothing. Reload the page after the update.
 - 2026-12-12 — The model button under the message field keeps the reported model version on narrow screens. An alias such as Opus stays as it is until the engine reports a version.
 - 2026-12-11 — The working line under the message field expands to show recent tool actions in the current turn. Select it by click, tap, Enter or Space. The timer and Esc shortcut still work there. Reload the page after the update.
 - 2026-12-11 — In a hub running entirely on Codex, model selection explains why Claude is unavailable and shows the model actually running when it differs from the saved choice. New Claude selections are rejected in this mode. Claude remains selectable in mixed mode. Reload the page after the update.
@@ -73,6 +74,10 @@ attaches to each session's next message only what it has not seen yet; the page 
 - 2026-12-07 — dry schedule in a fork copy (`st["copy"]["dry_schedule"]`): due slots only count `dry_runs` and `dry_last` without running commands, pre-checks or waking sessions.
 - 2026-12-07 — `tools/fork_copy.py`: import the whole live hub storage and schedule into an isolated fork copy without extensions or outgoing MCPs.
 - 2026-12-07 — started from icons8/hub v1.13.0 (de97a60).
+
+### For sessions
+- `hub secret fill <name>` works on any site of the agents' browser: click into the form field and run it. A secret has no
+  sites any more — do not ask the owner to allow a site, and do not pass `--site` to `hub secret add`.
 
 ## 2026-12-03
 - The session list now asks once for a GitHub star: after the hub's chat has given its first finished answer, a small

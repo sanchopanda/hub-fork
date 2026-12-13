@@ -1,8 +1,9 @@
 """The hub's own vault of secrets (spec d2345345): one file `<state>/secrets/vault.json` (0600 in a folder 0700), each
 value sealed with AES-256-GCM of the `cryptography` library (core/cryptolib.py) — no cryptographic code of our own.
 
-- In the open: the name, the sites (origins) a value may be put into, whether it may go into commands, a note, whether
-  there is a login, when it changed. Sessions see these in `hub secret list`.
+- In the open: the name, whether it may go into commands, a note, whether there is a login, when it changed. Sessions
+  see these in `hub secret list`. `sites` (origins) of an earlier release are kept as they were and limit nothing: a
+  value goes into a form field on any site (modules/secrets/engine.py).
 - Sealed (`box`): {"login", "password"}; a nonce of 12 random bytes per write; the additional data binds the name, so a
   box moved under another name does not open.
 - The key is never in the state folder: the macOS login Keychain, a DPAPI-sealed file on Windows, a file 0600 in the

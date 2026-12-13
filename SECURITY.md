@@ -148,8 +148,9 @@ Be clear-eyed about these. If your threat needs one of them to hold, the hub is 
   shapes in tool calls and results are masked (`[masked]`), and `hub journal scrub` cleans archives an older hub wrote.
 - **A vault for passwords and keys (Settings → Secrets).** The values are sealed with AES-256-GCM; the key lives outside
   the hub's folder (the macOS Keychain, a DPAPI-sealed file on Windows, a file `0600` in the settings folder on Linux —
-  so a backup of your whole home on Linux carries both). An agent uses a value without getting it back: into a password
-  field on the sites you named (`hub secret fill`), or into a command's environment for secrets you allowed into
+  so a backup of your whole home on Linux carries both). An agent uses a value without getting it back: into the focused
+  field of the right type on any site in the agents' browser (`hub secret fill`; the journal records the site's origin,
+  like an agent signing in with its own browser), or into a command's environment for secrets you allowed into
   commands, with the value masked in the output (`hub secret exec`). The page shows no value in the list or in the edit
   form; its "Copy" hands the value to your browser (each copy is recorded in the journal, without the value), from this
   machine or through the tailnet only — through Cloudflare Access the page neither sends nor receives a value. Whoever

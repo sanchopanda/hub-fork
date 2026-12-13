@@ -468,15 +468,32 @@ class Fill(Case):
         self.assertEqual(self.store.asked, [])
 
     def test_no_place_for_the_value_the_vault_is_not_asked(self):
-        for page in (FakePage(url="https://www.npmjs.com.evil.example/login", origin="https://www.npmjs.com.evil.example"),
-                     FakePage(origin="https://evil.example"), FakePage(tag="IFRAME"), FakePage(tag="BODY"),
+        for page in (FakePage(origin="https://evil.example"), FakePage(tag="IFRAME"), FakePage(tag="BODY"),
                      FakePage(focused=False), FakePage(type="search")):
             self.make([page])
             code, _ = self.fill()
             self.assertEqual(code, 403, page.state)
             self.assertEqual((self.store.asked, page.typed), ([], []))
         self.make([])
-        self.assertEqual(self.fill()[1]["key"], "cli.secrets.no_tab")
+        self.assertEqual(self.fill()[1]["key"], "cli.secrets.no_page")
+
+    def test_any_site_of_the_agents_browser_takes_it_and_the_journal_names_it(self):
+        other = "https://accounts.example.org"
+        self.make([FakePage(url=other + "/signin", origin=other)])
+        code, out = self.fill()
+        self.assertEqual(code, 200, out)
+        self.assertEqual(self.pages[0].typed, [VALUE])
+        self.assertEqual([(k, d.get("origin")) for k, _, d in self.facts],
+                         [("secret.requested", other), ("secret.filled", other)])
+
+    def test_the_focused_tab_of_several_gets_it(self):
+        other = "https://accounts.example.org"
+        idle = FakePage(focused=False)
+        busy = FakePage(url=other + "/signin", origin=other)
+        busy.target = {**busy.target, "id": "p2", "webSocketDebuggerUrl": "ws://x/p2"}
+        self.make([idle, busy])
+        self.assertEqual(self.fill()[0], 200)
+        self.assertEqual((idle.typed, busy.typed), ([], [VALUE]))
 
     def test_a_focus_moved_by_the_site_after_the_check_gets_nothing(self):
         def moved(page):
@@ -495,15 +512,20 @@ class Fill(Case):
         self.assertEqual((code, out["key"]), (200, "cli.secrets.filled_changed"))
         self.assertTrue(self.facts[-1][2]["changed"])
 
-    def test_a_secret_without_sites_or_login(self):
+    def test_a_secret_without_sites_goes_into_fields_too(self):
         self.make(store=FakeStore({"tok": {"name": "tok", "sites": [], "login": False, "commands": True, "note": "",
                                            "value": True}}))
-        self.assertEqual(self.fill(item="tok")[1]["key"], "cli.secrets.no_sites")
+        self.assertEqual(self.fill(item="tok")[0], 200)
+        self.assertEqual(self.store.asked, [("tok", "password")])
+        self.make([FakePage(type="email")], store=FakeStore({"api": {"name": "api", "login": True, "commands": True,
+                                                                     "note": "", "value": True}}))
+        self.assertEqual(self.fill("username", item="api")[0], 200)   # a secret saved without the field at all
+
+    def test_a_secret_without_a_login_or_no_secret(self):
+        self.make(store=FakeStore({"tok": {"name": "tok", "sites": [], "login": False, "commands": True, "note": "",
+                                           "value": True}}))
         self.assertEqual(self.fill("username", item="tok")[1]["key"], "cli.secrets.no_login")
         self.assertEqual(self.fill(item="none")[1]["key"], "cli.secrets.not_listed")
-        self.make(store=FakeStore({"api": {"name": "api", "sites": [], "login": True, "commands": True, "note": "",
-                                           "value": True}}))
-        self.assertEqual(self.fill("username", item="api")[1]["key"], "cli.secrets.no_sites")
         self.assertEqual(self.store.asked, [])
 
     def test_a_vault_failure_is_a_502_without_a_value_and_nothing_is_typed(self):
@@ -613,13 +635,14 @@ class Cli(Folders):
         self.assertEqual(code, 2)
         self.assertIn("no tab", out)
 
-    def test_list_shows_names_sites_and_notes_but_no_values(self):
+    def test_list_shows_names_uses_and_notes_but_no_values_and_no_sites(self):
         self.put()
         self.put("tok", login="", sites=(), commands=True, note="API")
         code, out, sent, _ = self.run_cli(["list"])
         self.assertEqual((code, sent), (0, []))
-        self.assertIn("npm", out)
-        self.assertIn(ORIGIN, out)
+        self.assertIn("npm: " + cli.i18n.t("cli.secrets.what_login") + " — " + cli.i18n.t("cli.secrets.where_fields"), out)
+        self.assertIn("; " + cli.i18n.t("cli.secrets.where_commands"), out)
+        self.assertNotIn(ORIGIN, out)   # a site kept from an earlier release limits nothing: not shown
         self.assertIn("tok", out)
         self.assertNotIn(VALUE, out)
         self.assertNotIn(LOGIN, out)
@@ -663,7 +686,7 @@ class Cli(Folders):
         self.put()
         code, out, err, facts = self.exec_python("print('ran')", name="npm")
         self.assertEqual((code, out, facts), (2, b"", []))
-        self.assertIn(ORIGIN.encode(), err)
+        self.assertIn(cli.i18n.t("cli.secrets.not_for_commands", name="npm").encode(), err)
 
     def test_exec_gives_a_login_unmasked_it_is_no_secret(self):
         self.put("tok", login="ab", sites=(), commands=True)
@@ -743,13 +766,13 @@ class Add(Folders):
     def test_a_key_of_a_dotenv_file_goes_to_the_page_and_never_to_the_output(self):
         path = self.file(self.ENV)
         code, out, sent = self.run_add(["gitlab-token", "--from-file", path, "--key", "GITLAB_TOKEN", "--commands",
-                                        "--site", "gitlab.example.com", "--note", "API"])
+                                        "--note", "API"])
         self.assertEqual(code, 0, out)
         body, kw = sent[0]
         self.assertEqual(kw, {"path": "/api/secrets/add", "timeout": cli.ADD_TIMEOUT})
         self.assertEqual(body, {"session": "maps", "name": "gitlab-token", "password": "glpat-probe-1234",
                                 "source": os.path.realpath(path), "key": "GITLAB_TOKEN", "commands": True,
-                                "sites": ["gitlab.example.com"], "note": "API"})
+                                "note": "API"})
         self.assertIn("gitlab-token", out)
         self.assertNotIn("glpat-probe", out)
 
@@ -892,7 +915,8 @@ class Add(Folders):
     def test_wrong_lines_are_usage(self):
         path = self.file("tok-probe-5\n")
         for argv in ([], ["tok"], ["tok", "--from-file"], ["tok", "--key", "A"], ["tok", "--from-file", path, "--odd"],
-                     ["tok", "--from-file", path, "--login", "a", "--login-key", "B"], ["../x", "--from-file", path]):
+                     ["tok", "--from-file", path, "--login", "a", "--login-key", "B"], ["../x", "--from-file", path],
+                     ["tok", "--from-file", path, "--site", "gitlab.example.com"]):   # a secret has no sites
             code, out, sent = self.run_add(argv)
             self.assertEqual((code, sent), (2, []), argv)
 

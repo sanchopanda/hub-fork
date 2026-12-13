@@ -3,8 +3,9 @@ checks the field and writes the value into exactly that element -> fact.
 
 Runs in the long-lived page process, not in the session process: the value never reaches the session. The session is a
 thin client (`hub secret fill`). There is no owner confirmation: a card would not be a barrier (a session is the same OS
-user and can press it through the page's API); the limits are the ones the owner set when he put the secret in — its
-sites and the type of field. Every hand-out is a fact before the value leaves (`secret.requested`) and after it.
+user and can press it through the page's API). Like the agent's own browser it goes onto any site: the limits are the
+agents' Chrome, the focused field of the right type and the value never coming back. Every hand-out is a fact with the
+site's origin before the value leaves (`secret.requested`) and after it.
 
 The vault and Chrome are injected from outside in tests (`store`, `targets`, `connect`)."""
 import json
@@ -68,7 +69,7 @@ def deny_all(request):   # an earlier release's page server still in memory pass
 
 
 def origin_of(url):
-    """A tab's origin in the form the secret's sites are kept in (vault.origin_of: punycode, [IPv6], no default port)."""
+    """A tab's origin as the journal names it (vault.origin_of: punycode, [IPv6], no default port); "" — not a web page."""
     u = urllib.parse.urlparse(url or "")
     return vault.origin_of(url) if u.scheme in ("http", "https") and u.netloc else ""
 
@@ -178,18 +179,18 @@ class Engine:
         """The reason in a fact: the owner reads it (the page, Telegram) — in his language."""
         return i18n.tr(i18n.owner(), e.key, **e.params)
 
-    def place(self, cfg, sites, field):
-        """A tab with the cursor in a field of the right type on one of the secret's sites: (tab session, origin)."""
+    def place(self, cfg, field):
+        """The tab of the agents' Chrome with the cursor in a field of the right type: (tab session, origin)."""
         url = browser_url(cfg)
         if not url:
             raise Refused("cli.secrets.no_browser")
         try:
-            pages = [t for t in self.targets(url) if t.get("type") == "page" and origin_of(t.get("url")) in sites
+            pages = [t for t in self.targets(url) if t.get("type") == "page" and origin_of(t.get("url"))
                      and t.get("webSocketDebuggerUrl")]
         except (OSError, ValueError):
             raise Unavailable("cli.secrets.browser_down")
         if not pages:
-            raise Refused("cli.secrets.no_tab", origins=", ".join(sites))
+            raise Refused("cli.secrets.no_page")
         for t in pages:
             page = self.connect(t["webSocketDebuggerUrl"])
             try:
@@ -221,8 +222,6 @@ class Engine:
             refusal = Refused("cli.secrets.not_listed")
         elif field == "username" and not meta.get("login"):
             refusal = Refused("cli.secrets.no_login", name=item)
-        elif not meta.get("sites"):   # a login too goes only onto the secret's sites
-            refusal = Refused("cli.secrets.no_sites", name=item)
         if refusal:
             self.fact("secret.denied", who, item, field, why=self.why(refusal))
             return 403, answer(refusal.key, **refusal.params)
@@ -233,7 +232,7 @@ class Engine:
         page = None
         try:
             try:
-                page, origin = self.place(cfg, meta["sites"], field)
+                page, origin = self.place(cfg, field)
             except Refused as e:
                 self.fact("secret.denied", who, item, field, why=self.why(e))
                 return 403, answer(e.key, **e.params)
