@@ -16,9 +16,11 @@ The conversation continues across processes by `--conversation <id>`: a change o
 its level is the launch's --model) closes the process cleanly and starts the next one on the same conversation. The hub's
 instructions go in front of the first message of a new conversation. The ceiling of live processes is `agy.max_sessions` in
 hub.json (default 5). The bans of a hub session (pkill…) are the PreToolUse hook hooks/agy_hook.py, which the host puts into agy's
-hooks file (connect_hook). MCP are agy's own (global, workspace and plugin customizations), as in a terminal: a hub grant
-or a project's .mcp.json does not stop the launch, and the hub's grants do not reach this engine (agy has no
-session-local MCP override; core/tools.py refuses a new grant). Not here yet (later stages): quota groups, hand-over
+hooks file (connect_hook). MCP: agy's own (global, workspace and plugin customizations) stay as in a terminal; the hub's
+set (base, the hub's own, grants, a plugin's servers, the project's .mcp.json) goes to agy's documented place —
+`.agents/mcp_config.json` in a folder of the session given by `--add-dir` (mcp_workspace; agy 1.5.30 raises its servers
+on a new conversation and with `--conversation` alike). A grant or a revoke mid-session takes effect at the next launch
+(the core restarts the session after its turn, as with Codex). Not here yet (later stages): quota groups, hand-over
 from another engine.
 """
 import collections
@@ -32,7 +34,7 @@ import time
 
 import platforms
 from core import enginecatalog, engines, journal, perms
-from hosts import native
+from hosts import codex_set, native
 from hosts.common import existing_cwd
 from hosts.streamjson import OOM_SESSION, RELEASED, StreamHost, StreamProcess, _close
 
@@ -156,19 +158,34 @@ class AgyHost(StreamHost):
         own = cfg.get("max_sessions") if isinstance(cfg, dict) else None
         return own if isinstance(own, int) and not isinstance(own, bool) and own > 0 else self.max_sessions or MAX_SESSIONS
 
-    def argv(self, proc, resume_conv, log=None):
+    def argv(self, proc, resume_conv, log=None, workspace=None):
         cmd = self.agy() + ["-p=", "--input-format", "stream-json", "--output-format", "stream-json"]
         if resume_conv:
             cmd += ["--conversation", resume_conv]
+        if workspace:   # every launch, new or resumed: the session's MCP (mcp_workspace)
+            cmd += ["--add-dir", workspace]
         model = engines.agy_id(*proc.model) if isinstance(proc.model, tuple) else ""
         if model:
             cmd += ["--model", model]
         return cmd + MODES.get(proc.mode or "bypassPermissions", MODES["bypassPermissions"])
 
+    def mcp_workspace(self, name, flags, env):
+        """The session's own folder for agy's `--add-dir` with `.agents/mcp_config.json`: the MCP servers of the hub's
+        set (the catalog's --mcp-config files, as Codex reads them: codex_set.flag_servers), ${NAME} expanded from the
+        session's environment now (agy does not expand them). Written at every launch, an empty map without a grant: a
+        conversation of agy remembers the folders of its earlier turns and raises their servers again, so a revoke is
+        this same file rewritten. 0600: the servers' env may hold keys."""
+        from core import catalog
+        servers = codex_set.flag_servers(flags, env)
+        ws = os.path.join(self.state_dir, "sessions", name, "agy-ws")
+        os.makedirs(os.path.join(ws, ".agents"), exist_ok=True)
+        catalog.write_private(os.path.join(ws, ".agents", "mcp_config.json"), {"mcpServers": servers})
+        return ws
+
     def spawn(self, name, session_id, resume=False, cwd=None, mode=None, tools=(), project="all", kind="work",
               profile=None, about=None, agents=(), effort=None, model=None, executor_of=None, lang=None,
               minihub=False, uncommitted=None, bus=None, ui_lang=None, liaison=False, spec=None, spec_boss=False, project_rules=None, **_):
-        cwd = existing_cwd(cwd)   # MCP: agy's own, a hub grant does not stop the launch (the docstring above)
+        cwd = existing_cwd(cwd)
         if self.alive(name):
             return "already running"
         if name in self.procs:
@@ -190,8 +207,10 @@ class AgyHost(StreamHost):
         text = native.instructions(self, name, session_id, agent_file, NOTE, executor_of=executor_of, agents=agents,
                                    cwd=cwd, lang=lang, minihub=minihub, uncommitted=uncommitted, bus=bus,
                                    liaison=liaison, spec=spec, spec_boss=spec_boss, project_rules=project_rules)
+        flags = self.tool_flags(name=name, tools=tools, kind=kind, cwd=cwd, project=project, effort=effort, model=None)
+        workspace = self.mcp_workspace(name, flags, env)
         proc = AgyProcess(None, session_id, (choice.model, level), level, mode)
-        cmd = self.argv(proc, known)
+        cmd = self.argv(proc, known, workspace=workspace)
         popen = subprocess.Popen(platforms.current.below_hub(cmd), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                  stderr=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1, cwd=cwd, env=env,
                                  umask=perms.user_umask(), **platforms.current.background())

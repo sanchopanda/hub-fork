@@ -160,32 +160,75 @@ class Agy(unittest.TestCase):
                 self.spawn(h)
         self.assertIn("not installed", str(ctx.exception))
 
-    def test_a_granted_mcp_does_not_stop_the_launch_agy_keeps_its_own(self):
-        # The real resolver includes base tools, plugin MCP, aliases, and the session's grants.
+    NEUTRAL = {"kind": "mcp", "as": "neutral", "server": {
+        "command": sys.executable, "args": ["-c", "print('neutral')", "${HUB_SESSION}"],
+        "env": {"MARKER": "synthetic-value"}}}
+
+    def with_catalog(self, h, config=None, tools=None):
+        """The real resolver of the hub (core/catalog.launch_flags): base tools, the hub's own, grants, plugin MCP."""
         from core import catalog
-        neutral = {"kind": "mcp", "as": "neutral", "server": {
-            "command": sys.executable, "args": ["-c", "print('neutral')"], "env": {"MARKER": "synthetic-value"}}}
+        h.tool_flags = lambda **kw: catalog.launch_flags(cfg=config or {}, catalog=tools or {"test": self.NEUTRAL},
+                                                         state_dir=self.state, **kw)
+        return h
+
+    def workspace(self, name):
+        return os.path.join(self.state, "sessions", name, "agy-ws")
+
+    def servers(self, name):
+        path = os.path.join(self.workspace(name), ".agents", "mcp_config.json")
+        if os.name != "nt":
+            self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)   # server env may hold keys
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)["mcpServers"]
+
+    def test_granted_mcp_reaches_agy_through_the_sessions_own_folder(self):
         for n, (config, tools, kind) in enumerate((({}, ["test"], "work"), ({"base": ["test"]}, [], "work"),
                                                    ({"hub_tools": ["test"]}, [], "hub"))):
             with self.subTest(config=config):
-                h = self.host()
-                h.mcp_servers = lambda **kw: catalog.session_servers(cfg=config, catalog={"test": neutral}, **kw)
+                h = self.with_catalog(self.host(), config)
                 self.assertEqual(self.spawn(h, name=f"s{n}", tools=tools, kind=kind), "spawned")
+                self.assertEqual(self.servers(f"s{n}"), {"neutral": {
+                    "command": sys.executable, "args": ["-c", "print('neutral')", f"s{n}"],   # ${NAME} expanded here
+                    "env": {"MARKER": "synthetic-value"}}})
         argv = [x["argv"] for x in self.logged(want=3) if "argv" in x]
         self.assertEqual(len(argv), 3)
+        for n, a in enumerate(argv):
+            self.assertEqual(a[a.index("--add-dir") + 1], self.workspace(f"s{n}"))
         self.assertFalse(any("synthetic-value" in " ".join(a) or "--mcp-config" in a for a in argv))
 
-    def test_project_mcp_does_not_stop_the_launch_valid_or_not(self):
-        from core import catalog
+    def test_no_grant_is_an_empty_map_and_a_revoke_rewrites_the_same_folder(self):
+        # agy's conversation remembers the folders of its earlier turns: a revoke must empty the file, not drop the flag
+        h = self.with_catalog(self.host())
+        self.spawn(h, tools=["test"])
+        h.type("a", "[hub:m1] one", message="m1")
+        self.facts(h, lambda f: any(x[0] == "turn.result" for x in f))
+        h.release("a")
+        self.facts(h, lambda f: any(x[0] == "host.done" for x in f))
+        self.spawn(h, resume=True, tools=[])
+        argvs = [x["argv"] for x in self.logged(want=2) if "argv" in x]
+        self.assertIn("--conversation", argvs[1])
+        self.assertEqual([a[a.index("--add-dir") + 1] for a in argvs], [self.workspace("a")] * 2)
+        self.assertEqual(self.servers("a"), {})
+
+    def test_no_secret_in_facts_or_argv(self):
+        h = self.with_catalog(self.host())
+        self.spawn(h, tools=["test"])
+        got = self.facts(h, lambda f: any(x[0] == "session.info" for x in f))
+        self.assertNotIn("synthetic-value", json.dumps(got))
+        self.assertNotIn("synthetic-value", json.dumps([x for x in self.logged(want=1) if "argv" in x]))
+
+    def test_project_mcp_reaches_agy_and_an_unreadable_one_is_refused_as_with_codex(self):
         path = os.path.join(self.cwd, ".mcp.json")
-        for n, text in enumerate((json.dumps({"mcpServers": {"neutral": {"command": sys.executable}}}), "not json")):
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(text)
-            h = self.host()
-            h.tool_flags = lambda **kw: catalog.launch_flags(cfg={}, catalog={}, state_dir=self.state, **kw)
-            self.assertEqual(self.spawn(h, name=f"p{n}", project="all"), "spawned")
-            with open(path, encoding="utf-8") as f:
-                self.assertEqual(f.read(), text)   # left as it is
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"mcpServers": {"proj": {"command": sys.executable}}}, f)
+        h = self.with_catalog(self.host(), tools={})
+        self.assertEqual(self.spawn(h, name="p0", project="all"), "spawned")
+        self.assertEqual(self.servers("p0"), {"proj": {"command": sys.executable, "args": []}})
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("not json")
+        with self.assertRaisesRegex(RuntimeError, "addressed MCP configuration could not be read"):
+            self.spawn(self.with_catalog(self.host(), tools={}), name="p1", project="all")
+        self.assertEqual(len([x for x in self.logged(want=1) if "argv" in x]), 1)   # no process for the refused one
 
     def test_no_inherited_claude_live_mcp_control(self):
         h = self.host()
