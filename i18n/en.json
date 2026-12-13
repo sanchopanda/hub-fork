@@ -3158,6 +3158,7 @@
  "core.views.sys.revived": "woken up with the previous conversation",
  "core.views.sys.slept_hub": "fell asleep at the hub's word, without a handover; a message will wake it",
  "core.views.sys.slept_user": "fell asleep at the user's word, without a handover; a message will wake it",
+ "core.views.sys.spawn_refused": "the session did not start: {error}. The hub stopped trying; change the model or wake the session to try again",
  "core.views.sys.start_stuck": "the start hung — killing the process and bringing it back up",
  "core.views.sys.take": "manual mode (hub take): the hub does not touch it, messages pile up",
  "core.views.sys.wake": "woken up",

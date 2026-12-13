@@ -36,7 +36,9 @@ SESSION = {
         # through the ceilings and the queue of a new request, _raiser_wakes; it replaces the 2026-10-04 rule "raise
         # only by hand or ask the hub": a merge request review takes days, and the agent needs its own executor).
         # Any sleeping session likewise (guards.steers): not another working session - it writes to it (hub send)
-        "session.wake_requested": {s: ("starting", ["spawn"], "steers") for s in SLEEP},
+        "session.wake_requested": {**{s: ("starting", ["spawn"], "steers") for s in SLEEP},
+                                   # the host refused to start it (reducer, spawn_error): a wake tries once more
+                                   "failed": ("starting", ["spawn"], "wakes_refused")},
         # SessionStart: startup, resume, clear. The session is ready for input.
         "session.started": {s: ("idle", []) for s in LIVE},
         # UserPromptSubmit: a turn began (our message by its label, or human input).
@@ -74,6 +76,8 @@ SESSION = {
         # a handed-over one was woken by the owner or the hub with a message, or is no longer an executor (backlog,
         # role): just asleep
         "_unretire": {"retired": ("asleep", [])},
+        # the host refused to start it, and its model or level changed since (reducer._retry_refused): one more try
+        "_retry": {"failed": ("starting", [])},
         # stop an executor now (owner, hub or whoever raised it; owner decision 2026-10-04: stop all executors fast):
         # end the process at once (release_now: terminated, not stdin closed; its exit, then end_tree, then a spawn of the
         # same session — the host's background release) and put it to sleep without handing over work; messages no longer

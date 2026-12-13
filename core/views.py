@@ -1479,6 +1479,11 @@ def _items(st, ev):
         "session.ended": "core.views.sys.ended",
     }.get(kind)
     sys_text = i18n.t(sys_key, summary=data.get("summary")) if sys_key else None
+    refused = (st["sessions"].get(name) or {}).get("spawn_error") if kind == "session.exited" else None
+    if refused:   # the host refused to start it: no process was gone; the reason is said once, when the core gives up
+        if st["sessions"][name]["state"] != "failed":
+            return []
+        sys_text = i18n.t("core.views.sys.spawn_refused", error=refused.get("error") or "?")
     code = {"session.requested": "created", "session.close_requested": "handoff",
             "session.remove_requested": "removed"}.get(kind)
     if kind == "session.requested" and name in st["sessions"] and st["sessions"][name].get("ever_started"):

@@ -1431,7 +1431,9 @@ class Hub:
         if not hub.get("enabled"):
             return
         sess = self.state["sessions"].get(hub["name"])
-        if sess is None or sess["state"] in ("closed", "failed"):
+        # not one the host refused to start (reducer, spawn_error): a new conversation would drop the owner's model and
+        # the work; it waits, with the reason on its page, for a new model or a wake
+        if sess is None or sess["state"] == "closed" or sess["state"] == "failed" and not sess.get("spawn_error"):
             self.record("session.requested", hub["name"], {
                 # the mode is always bypassPermissions (hosts/streamjson.DEFAULT_MODE); hub.mode is not taken from hub.json
                 # (owner decision 2026-10-11: an install via Claude Code set another one "for safety"; no choice is needed)
@@ -3341,7 +3343,9 @@ class Hub:
             self.collect()  # SessionEnd from /exit may have arrived between taking the inbox and the process dying
             for name in gone:
                 if self.state["sessions"][name]["state"] in LIVE and not self.host.alive(name):
-                    self.record("session.exited", name, {"why": "process gone"}, src="observer")
+                    # after a spawn the host refused (reducer: spawn_error) there never was a process: said as such
+                    why = "spawn refused" if self.state["sessions"][name].get("spawn_error") else "process gone"
+                    self.record("session.exited", name, {"why": why}, src="observer")
 
     def registry(self, pid):
         try:

@@ -219,6 +219,14 @@ def steers(st, request):
     return why
 
 
+def wakes_refused(st, request):
+    """Wake a failed session: only one the host refused to start (reducer, spawn_error) — it may start now (the engine,
+    the folder changed); a crashed one is brought back by revive. Who may — as for a sleeping one (steers)."""
+    if not (st["sessions"].get(request.get("_name")) or {}).get("spawn_error"):
+        return T("core.machines.wake_gone", "the session is closed or crashed — the hub or the owner can open it anew")
+    return steers(st, request)
+
+
 def from_session(st, request):
     """A working session (not the hub) - its request goes to the hub. The refusal has the same reason as from_hub_or_owner:
     this variant comes after it, and the refused one (a plugin process) needs that reason, not "not from a session"."""
@@ -327,7 +335,7 @@ GUARDS = {"from_owner": from_owner, "from_owner_or_hub": from_owner_or_hub, "own
           "hub_asks_owner": hub_asks_owner,
           "held_by_owner": held_by_owner, "closable": closable, "parked_free": parked_free, "own_turn": own_turn, "not_timed_out": not_timed_out,
           "from_hub_or_owner": from_hub_or_owner, "from_hub_owner_or_raiser": from_hub_owner_or_raiser,
-          "steers": steers, "revives": revives, "asks_hub": asks_hub,
+          "steers": steers, "wakes_refused": wakes_refused, "revives": revives, "asks_hub": asks_hub,
           "answers_permission": answers_permission, "executor_done": executor_done, "from_session": from_session,
           "executor_gone": executor_gone, "spec_open": spec_open, "spec_closed": spec_closed,
           "spec_go_pending": spec_go_pending,

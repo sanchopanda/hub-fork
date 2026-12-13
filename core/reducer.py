@@ -186,6 +186,8 @@ def reduce(state, event, known=None):
                                                                                               reason=f.get("reason")))
         if f is None or f.get("mode") != "replace":
             _apply(new, event, actions)
+            if event.get("type") in RETRY_ON:
+                _retry_refused(new, event["ts"], actions)   # a new model or level: a start the host refused is tried again
             if (new.get("budget") or {}).get("card_due"):   # a request may wait on the mode by any path: run, wake, recount
                 budget.queued_card(new, event, {"notify": lambda e, text, **kw: _notify_hub(new, e, text, **kw)})
             if liaison.from_liaison(new, event.get("data") or {}):
@@ -2141,6 +2143,16 @@ def _apply(st, ev, actions):
             and st["sessions"][ev["entity"]]["state"] in LIVE and _engine(st, st["sessions"][ev["entity"]]) != "codex":
         # see reconnecting(); not Codex: it reloads a server without blocking its input (hosts/codex_mcp.py)
         _reconnect_sent(st, st["sessions"][ev["entity"]], data["server"], ev["ts"])
+    if kind == "host.error" and data.get("do") == "spawn" \
+            and (st["sessions"].get(ev.get("entity")) or {}).get("state") == "starting":
+        # the host refused to start it: no process ever existed. The observer still writes session.exited (nothing runs)
+        # and the session is raised again — but within MAX_RESTARTS, the hub's own too, and failed says why (_session_event)
+        sess = st["sessions"][ev["entity"]]
+        sess["spawn_error"] = {"error": str(data.get("error") or "")[:300], "ts": ev["ts"],
+                               "model": sess.get("model"), "effort": sess.get("effort")}
+    if kind == "host.done" and data.get("do") == "spawn" and data.get("result") in ("spawned", GATEWAY_BYPASSED) \
+            and ev.get("entity") in st["sessions"]:
+        st["sessions"][ev["entity"]].pop("spawn_error", None)   # a process is there: what follows is a crash, not a refusal
     if kind in ("host.done", "host.error") and data.get("do") in ("mcp_login", "mcp_callback"):
         mcpwatch.login_host(st, ev, data, actions)   # a sign-in from the page: no request on this host — the old way
     if kind in ("host.done", "host.error") and data.get("do") == "compact" and data.get("result") != "sent" \
@@ -2807,6 +2819,7 @@ def _session_event(st, ev, data, actions):
                 sess["profile"] = sess["session_id"]
         sess["ever_started"] = True
         sess["restarts"] = 0
+        sess.pop("spawn_error", None)
         tools.close_held(st, ev, [sess])   # a dangling request for what is already in the set (the catalog is written only on change)
         sess.pop("compacting", None)   # release+spawn and reload write no session.exited: new process, compaction interrupted
         parking.mcp_up(sess)   # /clear inside the same process: it already reads its input; a new one — its own wait below
@@ -3125,7 +3138,9 @@ def _session_event(st, ev, data, actions):
 
     if "respawn" in todo:
         sess["restarts"] += 1
-        if sess["restarts"] > MAX_RESTARTS and sess["kind"] != "hub":
+        # the hub's own session is raised without a limit after crashes, not after the host refused to start it: the same
+        # refusal would come back once a minute for ever, with the session down and no reason seen
+        if sess["restarts"] > MAX_RESTARTS and (sess["kind"] != "hub" or sess.get("spawn_error")):
             to, todo = "failed", [a for a in todo if a == "kill"]   # do not raise, but kill a hung process
     if kind in ("session.started", "session.exited") or (current in chain.BUSY and to not in chain.BUSY):
         # a new process or none: what the old one had in its stdin is gone with it; the turn ended (idle, or the process
@@ -4167,8 +4182,8 @@ def _pin_answered(st, data, name, sess):
 def _chooser(st, sess, data):
     """A session's model or level is chosen by the owner's word only (fork: design §8.6 rule 1): from his channel or from a
     session in a turn his own message began. Any other change, the hub's and the session's own included, is refused."""
-    if not sess or sess["state"] in ("removed", "closed", "failed"):
-        raise Rejected("unknown session")
+    if not sess or sess["state"] in ("removed", "closed") or sess["state"] == "failed" and not sess.get("spawn_error"):
+        raise Rejected("unknown session")   # one the host refused to start may: a new model is how it starts (_retry_refused)
     if not switch.may_choose(st, data):
         raise Rejected(MODEL_WHO)
 
@@ -4255,6 +4270,22 @@ def _spec_flag(st, data, raiser):
         raise Rejected(SPEC_FOLDER_TAKEN.format(folder=want, id=other) if other in st["delegations"] else
                        SPEC_FOLDER_QUEUED.format(folder=want, name=other))
     return want
+
+
+RETRY_ON = ("session.model_set", "session.effort_set", "session.switch_requested", "session.pin_answered",
+            "project.switch_requested", "cut.decided")
+
+
+def _retry_refused(st, ts, actions):
+    """A session the host refused to start (spawn_error) whose model or level changed since: the start is tried once
+    more (restarts stay past MAX_RESTARTS, so a second refusal fails it again at once). A choice reaches a whole
+    cascade, so every such session is looked at."""
+    for sess in st["sessions"].values():
+        why = sess.get("spawn_error")
+        if sess["state"] != "failed" or not why or (sess.get("model"), sess.get("effort")) == (why.get("model"), why.get("effort")):
+            continue
+        sess["state"], sess["since"] = step(SESSION, "failed", "_retry")[0], ts
+        actions.append(spawn_action(sess, st=st))
 
 
 def _respawn(sess):
