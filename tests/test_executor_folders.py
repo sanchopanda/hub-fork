@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import types
 import unittest
+from unittest import mock
 
 import platforms
 from core.daemon import Hub
@@ -238,8 +239,7 @@ class Folders(unittest.TestCase):
         from core import coretext, i18n, journal, reducer
         x = self.raise_("maps-x")
         path = x["worktree"]["path"]
-        with open(os.path.join(path, "wip.txt"), "w") as f:
-            f.write("wip\n")
+        git(self.tmp, "init", "-q", os.path.join(path, "inner"))   # a nested repo: its work can't be archived
         rec = self.h.record
         rec("session.started", "maps-x", {})
         rec("session.stop_requested", "maps-x", OWNER)
@@ -248,10 +248,59 @@ class Folders(unittest.TestCase):
         self.assertTrue(os.path.isdir(path))
         st = reducer.replay(journal.read(os.path.join(self.h.state_dir, "journal.jsonl")))
         (m,) = [m for m in st["messages"].values() if m["session"] == "hub" and "maps-x is kept" in m["text"]]
-        self.assertIn("has uncommitted changes", m["text"])
+        self.assertIn("holds a repository of its own", m["text"])
         ru = coretext.shown(m, "ru")
-        self.assertIn(i18n.tr("ru", "core.worktree.kept_dirty", path=path), ru)
-        self.assertNotIn("has uncommitted changes", ru)
+        self.assertIn(i18n.tr("ru", "core.worktree.kept_nested", path=path, inner="inner"), ru)
+        self.assertNotIn("holds a repository of its own", ru)
+
+    def test_a_removed_executors_uncommitted_work_goes_to_git_and_its_copy_goes(self):
+        # 13.12: dozens of removed executors' copies with uncommitted edits stayed on disk for weeks (the cleanup kept
+        # them for good). Now the edits go into refs/archive/<branch>/…, the copy goes, the hub gets no "kept" line; a
+        # replay of the journal gives the same state, and a second pass does nothing more
+        from core import journal, reducer
+        x = self.raise_("maps-x")
+        path, branch = x["worktree"]["path"], x["worktree"]["branch"]
+        with open(os.path.join(path, "a.txt"), "w") as f:
+            f.write("edited\n")
+        with open(os.path.join(path, "wip.txt"), "w") as f:
+            f.write("wip\n")
+        rec = self.h.record
+        rec("session.started", "maps-x", {})
+        rec("session.stop_requested", "maps-x", OWNER)
+        rec("session.remove_requested", "maps-x", OWNER)
+        self.clean()
+        self.assertFalse(os.path.exists(path))
+        (ref,) = git(self.repo, "for-each-ref", "--format=%(refname)", "refs/archive/").split()
+        self.assertTrue(ref.startswith(f"refs/archive/{branch}/"), ref)
+        self.assertEqual(git(self.repo, "show", f"{ref}:a.txt"), "edited")
+        self.assertEqual(git(self.repo, "show", f"{ref}:wip.txt"), "wip")
+        self.assertEqual(git(self.repo, "show", "main:a.txt"), "a")
+        wt = self.h.state["sessions"]["maps-x"]["worktree"]
+        self.assertTrue(wt["cleaned"])
+        self.assertIn(ref, wt["cleanup"])
+        self.assertFalse([m for m in self.h.state["messages"].values() if "maps-x is kept" in m["text"]])
+        self.clean()
+        self.assertEqual(len(git(self.repo, "for-each-ref", "refs/archive/").splitlines()), 1)
+        st = reducer.replay(journal.read(os.path.join(self.h.state_dir, "journal.jsonl")))
+        self.assertEqual(st["sessions"]["maps-x"]["worktree"], wt)
+
+    def test_a_program_in_a_removed_executors_copy_keeps_it_and_its_work(self):
+        x = self.raise_("maps-x")
+        path = x["worktree"]["path"]
+        with open(os.path.join(path, "wip.txt"), "w") as f:
+            f.write("wip\n")
+        rec = self.h.record
+        rec("session.started", "maps-x", {})
+        rec("session.stop_requested", "maps-x", OWNER)
+        rec("session.remove_requested", "maps-x", OWNER)
+        with mock.patch.object(worktree, "cwd_folders", lambda: {path}):
+            self.clean()
+        self.assertTrue(os.path.isfile(os.path.join(path, "wip.txt")))
+        self.assertFalse(git(self.repo, "for-each-ref", "refs/archive/"))
+        self.assertFalse(self.h.state["sessions"]["maps-x"]["worktree"].get("cleaned"))   # tried again later
+        self.h.clean_retry.clear()   # the next try is due (CLEAN_RETRY) and the program is gone
+        self.clean()
+        self.assertFalse(os.path.exists(path))
 
 
 if __name__ == "__main__":

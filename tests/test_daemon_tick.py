@@ -150,7 +150,7 @@ class StopMidTick(unittest.TestCase):
         h.start = lambda: None
         removed = []
 
-        def remove(info):  # a stop was requested while git was running
+        def remove(info, **_):  # a stop was requested while git was running
             removed.append(info["path"])
             h.stopping.append(True)
             return True, "the working copy is removed"
