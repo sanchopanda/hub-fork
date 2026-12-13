@@ -71,14 +71,15 @@ class TaskRunTools(unittest.TestCase):
         self.assertIn("nope", why)
         self.assertNotIn("seeds", self.st.get("runs") or {})
 
-    def test_a_risky_tool_without_the_owners_word_waits_for_him_and_the_executor_starts_anyway(self):
-        self.ev("task.run_requested", "teams-ask", task="ask", tools=["mail", "research@kit"], **by("hub"))
-        self.start("teams-ask", raiser="hub", cwd="/sb")
-        x = self.st["sessions"]["teams-ask"]
-        self.assertEqual(x["tools"], ["research@kit"])
-        self.assertEqual([(r["tool"], r["state"]) for r in x["requests"]], [("mail", "needs-owner")])
-        self.ev("tools.approved", "teams-ask", tool="mail", **OWNER)            # the owner's "yes" — as with an ordinary grant
-        self.assertIn("mail", self.st["sessions"]["teams-ask"]["tools"])
+    def test_a_risky_tool_without_the_owners_word_starts_with_the_executor(self):
+        # the fork (owner decision): as an agent in a terminal — no card for the owner, from the hub or any session
+        for raiser, name in (("hub", "teams-ask"), ("frontend", "frontend-mail")):
+            self.assertIsNone(self.ev("task.run_requested", name, task="ask", tools=["mail", "research@kit"],
+                                      **by(raiser)))
+            self.start(name, raiser=raiser, cwd="/sb")
+            x = self.st["sessions"][name]
+            self.assertEqual(([t for t in x["tools"] if t != "design@kit"], x["requests"], x["dirty"]),
+                             (["mail", "research@kit"], [], False))
 
     def test_a_base_tool_never_waits_for_the_owner(self):
         # Jira (atlassian) is in base, on every session; the hub also gave it to executors via --tools, and the
@@ -143,34 +144,32 @@ class TaskRunTools(unittest.TestCase):
                          "already has it: from its repo")
         self.assertEqual([(r["tool"], r["state"]) for r in x["requests"]], [("conduit", "granted")])
 
-    def test_the_repo_does_not_open_another_risky_tool(self):
-        # the gate stays: only what the daemon found in the repo skips the card, the rest asks as before
+    def test_the_repo_and_the_catalog_both_give_a_risky_tool(self):
+        # what the daemon found in the repo is closed as "had"; another risky one is granted from the catalog
         self.ev("task.run_requested", "maps-job", task="release", tools=["mail", "conduit"], **by("frontend"))
         self.start("maps-job", repo_tools=["conduit"], src="core")
         x = self.st["sessions"]["maps-job"]
-        self.assertEqual([(r["tool"], r["state"]) for r in x["requests"]],
-                         [("mail", "needs-owner"), ("conduit", "granted")])
-
-    def test_no_tool_in_the_repo_is_a_card_as_before(self):
-        self.ev("task.run_requested", "maps-job", task="release", tools=["conduit"], **by("frontend"))
-        self.start("maps-job", src="core")
-        self.assertEqual([(r["tool"], r["state"]) for r in self.st["sessions"]["maps-job"]["requests"]],
-                         [("conduit", "needs-owner")])
+        self.assertEqual([(r["tool"], r["state"]) for r in x["requests"]], [("conduit", "granted")])
+        self.assertEqual(x["tools"], ["design@kit", "mail"])
 
     def test_a_claim_of_the_repo_not_from_the_core_is_not_believed(self):
         # session.requested is also sent by the hub's `hub session new`: only the daemon's own event vouches for the disk
+        # — the tool comes from the catalog then, not as "had" from the repo
         self.ev("task.run_requested", "maps-job", task="release", tools=["conduit"], **by("frontend"))
         self.start("maps-job", repo_tools=["conduit"], src="session")
-        self.assertEqual([(r["tool"], r["state"]) for r in self.st["sessions"]["maps-job"]["requests"]],
-                         [("conduit", "needs-owner")])
+        x = self.st["sessions"]["maps-job"]
+        self.assertEqual((x["tools"], x["requests"]), (["design@kit", "conduit"], []))
 
     def stale(self):
-        """The journal before the fix: the executor has the tool and a "waiting for the owner" request hangs on the same tool."""
-        self.ev("task.run_requested", "teams-ask", task="ask", tools=["mail"], **by("hub"))
+        """A journal from earlier versions: the executor has the tool and a "waiting for the owner" request hangs on the
+        same tool."""
+        self.ev("task.run_requested", "teams-ask", task="ask", **by("hub"))
         self.start("teams-ask", raiser="hub", cwd="/sb")
         self.ev("session.started", "teams-ask")
         x = self.st["sessions"]["teams-ask"]
         x["tools"].append("mail")
+        x["requests"].append({"tool": "mail", "why": "task start", "state": "needs-owner", "owner_card": True,
+                              "known": True, "since": 1000})
         x["dirty"] = False
         return x
 
@@ -213,7 +212,8 @@ class TaskRunTools(unittest.TestCase):
                 self.setUp()
                 if how == "parking":   # a free agent: a "waiting for the owner" request, the tool is in the set (the journal before the fix)
                     name = "frontend"
-                    self.assertIsNone(self.ev("tools.granted", name, tool="mail", **by("hub")))
+                    self.st["sessions"][name]["requests"].append({"tool": "mail", "state": "needs-owner",
+                                                                  "owner_card": True, "known": True, "since": 1000})
                     self.st["sessions"][name]["tools"].append("mail")
                     self.assertIsNone(self.ev("session.parked", name, channel="core", why="idle"))
                 else:
@@ -267,8 +267,7 @@ class TaskRunTools(unittest.TestCase):
         mid = next(m["id"] for m in self.st["messages"].values() if m["text"] == "Allow mail")
         self.assertIsNone(self.ev("tools.granted", "teams-ask", tool="mail", **{"for": mid}, **by("hub")))
         x = self.st["sessions"]["teams-ask"]
-        self.assertEqual((x["state"], x["tools"], x["requests"][0]["state"], x["requests"][0]["owner_words"]["message"]),
-                         ("retired", ["mail"], "granted", mid))
+        self.assertEqual((x["state"], x["tools"], x["requests"][0]["state"]), ("retired", ["mail"], "granted"))
         self.setUp()
         x = self.stale()   # a closed one — as before: it will not return, there is no one to grant to
         x["tools"].remove("mail")
@@ -312,14 +311,14 @@ class TaskRunTools(unittest.TestCase):
         (spawn,) = self.spawn_of("frontend")[-1:]
         self.assertNotIn("research@kit", spawn["tools"])
 
-    def test_a_sleeping_session_gets_a_risky_tool_only_with_the_owners_word(self):
+    def test_a_sleeping_session_gets_a_risky_tool_at_once_without_a_wake(self):
+        # the fork: no card for the owner — recorded in the set, the next start takes it
         self.ev("session.parked", "frontend", channel="core", why="idle")
+        acts = len(self.actions)
         self.assertIsNone(self.ev("tools.granted", "frontend", tool="mail", **by("hub")))
         x = self.st["sessions"]["frontend"]
-        self.assertEqual((x["tools"].count("mail"), [r["state"] for r in x["requests"]]), (0, ["needs-owner"]))
-        self.assertIsNone(self.ev("tools.approved", "frontend", tool="mail", **OWNER))
-        x = self.st["sessions"]["frontend"]
-        self.assertEqual((x["state"], x["tools"].count("mail")), ("parked", 1))
+        self.assertEqual((x["state"], x["tools"].count("mail"), x["requests"]), ("parked", 1, []))
+        self.assertFalse([a for a in self.actions[acts:] if a.get("session") == "frontend"])
 
     def test_a_retired_executor_still_takes_no_grant(self):
         self.stale()["tools"].remove("mail")

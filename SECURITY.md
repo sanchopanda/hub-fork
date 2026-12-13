@@ -9,7 +9,7 @@ The hub starts Claude Code sessions and, by design, runs them in `bypassPermissi
 files, run commands and use every tool and MCP server you gave it, without asking for each action. Whatever a session can
 do, the person running the hub can do, so **treat the hub like a shell on your machine**.
 
-The hub adds gates (risky tools need your approval, only your words count as the operator's, and so on). They make
+The hub adds gates (only your words count as the operator's, and so on). They make
 mistakes and manipulation less likely. They are **not a sandbox**. The sections below say exactly where the line is.
 
 ## Threat model, in plain words
@@ -172,10 +172,10 @@ Be clear-eyed about these. If your threat needs one of them to hold, the hub is 
   decision "from the operator" needs the operator's actual words: the page, the paired Telegram chat or an admin of the
   bound group, your terminal; on a hub in `hub bus mode remote`, a linked hub also gives tasks as you would (see "The
   hub bus").
-- **Gates on risky tools.** Tools in the catalog carry a risk label (money, production, your data, outgoing messages);
-  a session asks for one, and the risky ones connect only after your yes. A plugin is also risky when it runs code —
-  a hook, an MCP or LSP server, a monitor, a program in `bin/` or in a skill, a ChatGPT app: the hub reads that from
-  its files, not from its author's words, and your card names what will run.
+- **Risk labels on tools.** Tools in the catalog carry a risk label (money, production, your data, outgoing messages).
+  A plugin is also risky when it runs code — a hook, an MCP or LSP server, a monitor, a program in `bin/` or in a
+  skill, a ChatGPT app: the hub reads that from its files, not from its author's words. In this fork the label only
+  describes the tool: a session connects any tool at once, as an agent in a terminal adds any server itself.
 - **Telegram (off by default): your private chat, or one group.** The bot obeys only the account that paired with it,
   and only in its private chat with the bot. Pairing: `/start` to the bot gives a code that lives 10 minutes, and
   `hub-telegram pair <code>` in a terminal on the hub's machine binds the one who asked for it and names them;
@@ -203,8 +203,7 @@ Be clear-eyed about these. If your threat needs one of them to hold, the hub is 
   session or answers, and the core checks every outgoing text for key-like secrets and its size. What goes out is the
   liaison's judgement under your rules (`hub bus rule`): a liaison steered by text it read can send another hub what it
   can read. On a hub nobody sits at, `hub bus mode remote` (yours alone to set) makes the linked hubs whose pair code
-  was checked give the hub session tasks as you would; the gates that need your own word (risky tools, installs, the bus
-  settings) stay closed to them.
+  was checked give the hub session tasks as you would; the gates that need your own word (installs, the bus settings) stay closed to them.
 - **Off by default.** Telegram, voice, the hub bus, Tailscale access, Cloudflare remote access and usage statistics are
   off until you turn them on. On from the start: the update check and the daily refresh of the plugin catalogs from
   GitHub (see "A catalog pins code" below; `hub marketplace remove <name>` takes one off for good).

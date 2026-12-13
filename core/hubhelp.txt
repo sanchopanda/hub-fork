@@ -418,8 +418,8 @@ hub contacts deputy "<person>" --off [--for mN|qN] | hub contacts deputies
 --for mN|qN  (deputy, hub) the owner's message to you or his answer to a card — the area is quoted from it
 --all  (deputy) they decide everything in the area, acting for the owner: the owner's own cards too (prod, money,
   merges, publishing, the liaison's forms; not his personal data, correspondence or texts in his name), and their
-  decision recorded on a card (hub decided --card qN) is --for qN for the core's gates (tools grant — not a tool with
-  his own data —, task run/go, spec accept, an agent's role) — only when his words say so; set again without it to
+  decision recorded on a card (hub decided --card qN) is --for qN for the core's gates (task run/go, spec accept, an
+  agent's role) — only when his words say so; set again without it to
   take it off
 --off  (deputy) no longer a deputy
 --telegram @user:id  Telegram: @username and id
@@ -785,18 +785,18 @@ $ hub tools request browser:mac "check the layout on stage"
 ! a missing skill, MCP or access — request it this way, do not work around it
 
 hub tools grant <session> <id> [--for mN|qN]
-: connect to a session; risky (runs code) — on the owner's word
-  Risky: the catalog's risk or a hook, MCP, LSP, bin/, a script in a skill. <entry>@<catalog> of a connected catalog not installed yet — installs it first (hub marketplace search).
---for mN|qN  the owner's words that name it: their "yes" to you in the chat (label [hub:mN from user]) or an answer to a card whose question names it
-@ anyone — risky: hub, agent-dev with --for; anyone else — the owner gets a card
-$ hub tools grant maps browser:mac --for m90
+: connect to a session at once, risky or not: no card for the owner
+  A risk (the catalog's words, a hook, MCP, LSP, bin/, a script in a skill) only describes the tool. <entry>@<catalog> of a connected catalog not installed yet — installs it first (hub marketplace search).
+--for mN|qN  not needed: kept for old scripts
+@ anyone
+$ hub tools grant maps browser:mac
 
 hub tools deny <session> <id> [reason]
 : refuse a request
 @ hub, owner
 
 hub tools approve <session> <id>
-: (owner) "yes" to a risky tool
+: (owner) "yes" to a tool request that waits for them from an earlier version
 @ owner
 
 hub tools revoke <session> <id>
@@ -811,7 +811,7 @@ hub tools import set|skill <name> [--risk r1,r2]
 hub tools import mcp <name> --about "…" [--risk r1,r2]
 : add to the hub's catalog
 --about "…"  what it can do (MCP)
---risk r1,r2  risks (code, prod, money, external, owner-data); a set's go to every plugin of it; from a session a risk already set stays, and an MCP without one gets owner-data
+--risk r1,r2  risks (code, prod, money, external, owner-data); a set's go to every plugin of it; from a session a risk already set stays; none given — none added
 @ session, hub, owner
 
 hub tools remove <id>

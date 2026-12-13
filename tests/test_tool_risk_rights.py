@@ -109,43 +109,33 @@ class RiskFromRights(unittest.TestCase):
         return [("session.requested", name, {"cwd": "/w", "session_id": name, "tools": list(tools)}),
                 ("session.started", name, {})]
 
-    def test_a_session_grant_of_what_runs_waits_for_the_owner(self):
+    def test_a_session_grants_what_runs_at_once_without_a_card(self):
+        # the fork (owner decision): an agent in a terminal adds any server itself — a risky tool waits for no card,
+        # with or without --for, whatever words the --for names
         by = {"channel": "session", "owner": False, "sender": "agent-dev"}
         st = self.fold([("catalog.loaded", None, {"tools": self.public()})] + self.start("agent-dev") + self.start("maps")
-                       + [("tools.granted", "maps", {"tool": "tiles@geo", **by}),
-                          ("tools.granted", "maps", {"tool": "atlas@geo", **by})])
+                       + [("message.received", None, {"to": "agent-dev", "text": "find skills for maps",
+                                                      "channel": "web", "owner": True}),
+                          ("tools.granted", "maps", {"tool": "tiles@geo", **by}),
+                          ("tools.granted", "maps", {"tool": "atlas@geo", **by}),
+                          ("tools.granted", "maps", {"tool": "billing@geo", "for": "m4", **by}),
+                          ("tools.granted", "maps", {"tool": "pay@geo", "for": "m99", **by})])
         maps = st["sessions"]["maps"]
-        self.assertIn("tiles@geo", maps["tools"])
-        self.assertNotIn("atlas@geo", maps["tools"])
-        self.assertEqual([(r["tool"], r["state"]) for r in maps["requests"]], [("atlas@geo", "needs-owner")])
+        self.assertEqual([t for t in maps["tools"] if t.endswith("@geo")], ["tiles@geo", "atlas@geo", "billing@geo",
+                                                                            "pay@geo"], self.last)
+        self.assertFalse([r for r in maps["requests"] if r["state"] == "needs-owner"])
 
-    def test_agent_devs_for_counts_only_with_the_owners_words_to_it_that_name_the_plugin(self):
-        def grant(sender, ref):
-            st = self.fold([("catalog.loaded", None, {"tools": self.public()}),
-                            ("agents.system", None, {"names": ["hub-dev", "agent-dev"], "trainer": "agent-dev",
-                                                     "channel": "core"})]
-                           + self.start("agent-dev") + self.start("maps")
-                           + [("message.received", None, {"to": "agent-dev", "text": "put atlas on maps",
-                                                          "channel": "web", "owner": True}),
-                              ("message.received", None, {"to": "agent-dev", "text": "find skills for maps",
-                                                          "channel": "web", "owner": True}),
-                              ("message.received", None, {"to": "maps", "text": "take atlas", "channel": "web",
-                                                          "owner": True}),
-                              ("tools.granted", "maps", {"tool": "atlas@geo", "for": ref, "channel": "session",
-                                                         "owner": False, "sender": sender})])
-            return st["sessions"]["maps"], self.last
-        named, why = grant("agent-dev", "m7")
-        self.assertIn("atlas@geo", named["tools"], why)
-        self.assertEqual(named["requests"][-1]["owner_words"]["message"], "m7")
-        general, why = grant("agent-dev", "m8")
-        self.assertNotIn("atlas@geo", general["tools"])
-        self.assertIn("do not name atlas@geo", why or "")
-        elsewhere, why = grant("agent-dev", "m9")                     # written to maps, not to agent-dev
-        self.assertNotIn("atlas@geo", elsewhere["tools"])
-        self.assertIn("m9", why or "")
-        theirs, why = grant("maps", "m9")                             # maps cites the owner's words to itself
-        self.assertNotIn("atlas@geo", theirs["tools"])
-        self.assertTrue(why)
+    def test_a_card_left_from_before_closes_on_a_sessions_grant(self):
+        # a request that waits for the owner from an earlier version: the hub's grant gives the tool and closes it
+        by = {"channel": "session", "owner": False, "sender": "hub-dev"}
+        st = self.fold([("catalog.loaded", None, {"tools": self.public()})] + self.start("hub-dev") + self.start("maps"))
+        st["sessions"]["maps"]["requests"].append({"tool": "atlas@geo", "why": "maps", "state": "needs-owner",
+                                                   "known": True, "since": 50, "owner_card": True})
+        st, _, why = reducer.reduce(st, {"seq": 90, "ts": 190, "src": "session", "type": "tools.granted",
+                                         "entity": "maps", "data": {"tool": "atlas@geo", **by}})
+        maps = st["sessions"]["maps"]
+        self.assertIn("atlas@geo", maps["tools"], why)
+        self.assertEqual([(r["tool"], r["state"]) for r in maps["requests"]], [("atlas@geo", "granted")])
 
     def test_a_session_that_has_it_keeps_it_when_the_risk_appears(self):
         old = {tid: {**t, "risk": [], **{"runs": None}} for tid, t in self.public().items()}

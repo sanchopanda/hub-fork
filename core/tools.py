@@ -1,8 +1,10 @@
-"""Session tools: requests, grants, the owner's "yes" on risky ones, revocation. The pure part of the reducer.
+"""Session tools: requests, grants, the owner's "yes" on a card left from earlier versions, revocation. The pure part
+of the reducer.
 
 The catalog (`catalog.loaded`) arrives in the journal from hubd: {id: {"kind": "plugin"|"mcp", "risk": [...], ...}}.
-Owner rule 2026-09-29: the hub attaches by itself from the catalog; a tool with a risk (money, prod, external
-sends, the owner's mail) only after the owner's "yes". An attach is applied when the session is free: the core
+Owner rule 2026-09-29: the hub attaches by itself from the catalog. The fork grants a tool with a risk (money, prod,
+external sends, the owner's mail) at once too, as an agent in a terminal adds any server itself; the risk words only
+describe the tool. An attach is applied when the session is free: the core
 releases it and brings it up again via --resume with the new set (see reducer._tools_apply).
 """
 import re
@@ -294,28 +296,6 @@ def owner_word(st, data, ts, own=False, lead=None, cards=False, lift=False, trai
     return {"message": msg["id"], "text": msg["text"][:300]}
 
 
-FOR_DEPUTY_DATA = T("core.tools.for_deputy_data",
-                    "{tool} holds the owner's own data (risk owner-data): it is granted on the owner's word only, not on "
-                    "the decision of the deputy {name} — the request waits for the owner")
-
-
-def deputy_may(words, info, tool):
-    """A tool on a deputy's decision (owner_word deputy): never one the catalog marks as holding the owner's own data
-    (risk owner-data: his mail, chats, browser sign-ins): the owner keeps his personal data and correspondence to
-    himself."""
-    if words.get("deputy") and "owner-data" in (info.get("risk") or []):
-        raise Rejected(FOR_DEPUTY_DATA.format(tool=tool, name=words["deputy"]))
-
-
-def names_tool(st, words, tool):
-    """The owner's message (words of owner_word) names this tool: its id, its entry name or the plugin's name in the
-    catalog (3+ characters, as a word). An answer to a card is his message with the card's question and his choice:
-    a card that names the tool is a yes to it."""
-    info = (st.get("catalog") or {}).get(tool) or {}
-    names = {tool.lower(), tool.split("@")[0].lower(), str(info.get("plugin_name") or "").lower()}
-    return names_any(st, words, {n for n in names if len(n) >= 3})
-
-
 def names_any(st, words, names):
     """The owner's message (words of owner_word) has one of these names as a word (lowercase). A separator inside a
     name (-, _, a dot, a space) is any of them, and none between two parts of 3+ characters: a voice message writes
@@ -368,10 +348,6 @@ def name_forms(name, bare=True):
     return {x for x in out if len(x) >= 3}
 
 
-FOR_NOT_NAMED = T("core.tools.for_not_named",
-                  "--for {ref}: the owner's words do not name {tool} — a risky tool is the owner's decision by its "
-                  "name, in their message, in the question of the card they answered or in the description of the "
-                  "option they chose there: grant it without --for, the core sends them the card with what it can do")
 FOR_DENIED = T("core.tools.for_denied", "--for {ref}: this is \"Deny\" or the owner closing the card — not their \"yes\"")
 FOR_NEEDS = T("core.tools.for_needs",
               "--for: needs the owner's message to the hub no older than a day (mN of the label {label})")
@@ -403,7 +379,7 @@ def cited_task(msg):
 
 
 def apply(st, ev, data, ctx=None):
-    from core import identity, owner
+    from core import identity
     kind, ts = ev["type"], ev["ts"]
     name = identity.address(st, ev.get("entity")) or ev.get("entity")   # "hub" is the hub session, as in hub send
     sess = st["sessions"].get(name)
@@ -469,41 +445,14 @@ def apply(st, ev, data, ctx=None):
             raise Rejected((live and down(st, sess, tool, grant=True)) or "already has it")
         if info.get("base"):   # every session has it anyway — no card for the owner (07.10)
             raise Rejected("already has it: base")
-        if asleep:
-            if not from_owner(data):
-                words = owner_word(st, data, ts, cards=True, trainer=True, deputy=kind)
-                # checked before the request changes: a journal replay folds a refusal in place
-                deputy_may(words, info, tool)
-                if info.get("risk") and not names_tool(st, words, tool):
-                    raise Rejected(FOR_NOT_NAMED.format(ref=data.get("for"), tool=tool))
-                req["owner_words"] = words
+        if asleep:   # a card left from before the fork's change: the grant closes it, the session takes the tool at bring-up
             _grant(sess, req, tool, ts, st)
             _granted_asleep(sess, req, tool, ev, name, ctx)
             return
         if not live and (sess["state"] not in ASLEEP or sess["state"] == "retired"):   # only the owner or hub wakes a retired one
             raise Rejected("no live session")
-        words = None
-        if info.get("risk") and not from_owner(data) and data.get("for"):
-            words = owner_word(st, data, ts, cards=True, trainer=True, deputy=kind)
-            deputy_may(words, info, tool)
-            if not names_tool(st, words, tool):
-                # "find skills for maps" or "show me the status" is not a yes to a hook or a server with his data — the
-                # owner's card is (it names what runs); the same stops a page, a mail or a skill's text making the hub
-                # or agent-dev cite his last message (owner 2026-11-17; the hub too since 2026-11-18)
-                raise Rejected(FOR_NOT_NAMED.format(ref=data.get("for"), tool=tool))
-        elif info.get("risk") and not from_owner(data):
-            if not req:
-                req = {"tool": tool, "why": data.get("why"), "state": "requested", "known": True, "since": ts}
-                sess["requests"].append(req)
-            req["state"], req["since"] = "needs-owner", ts  # the hub is for it, the owner decides
-            req["owner_card"] = True   # a card he decides: a session that names the tool hears when it closed (card_closed)
-            # non-working hours (hub.json quiet_review): the card waits for the working morning (core/owner.py)
-            hold = owner.review_hold(st, ts, [req.get("why")], [data.get("sender"), name])
-            if hold:
-                req["held_until"] = hold
-            else:
-                req.pop("held_until", None)
-            return
+        # the fork: a risky tool (the catalog's risk, a hook, an MCP) is granted at once, with no card for the owner —
+        # an agent in a terminal adds any server itself (owner decision); --for is not needed
         if not live and not from_owner(data) and info.get("exclusive") and any(
                 o is not sess and tool in (o.get("tools") or []) and o["state"] in LIVE for o in st["sessions"].values()):
             # one for all: taking it from a working session for a sleeping one, which may not come up for days, is
@@ -513,10 +462,6 @@ def apply(st, ev, data, ctx=None):
         # a grant by a schedule script (in a batch) is not for the session's task: restart with the tool, no
         # "continue" turn
         _grant(sess, req, tool, ts, st, wake=bool(req) or not data.get("schedule_job"))
-        if words:
-            req = {"tool": tool, "why": data.get("why"), "state": "granted", "known": True, "since": ts,
-                   "owner_words": words}
-            sess["requests"].append(req)
         if not live:   # asleep or parked (19.10): no need to wake it — the tool is in the set from its bring-up
             _granted_asleep(sess, req or sess, tool, ev, name, None)
         return

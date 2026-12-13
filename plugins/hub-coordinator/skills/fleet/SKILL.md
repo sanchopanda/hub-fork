@@ -119,8 +119,7 @@ A GitHub link not in a catalog — `hub market review <link>`: Hub Developer rea
 
 ```
 hub tools list
-hub tools grant <session> <id>          # connect (to yourself too: <session> = hub)
-hub tools grant <session> <id> --for mN # risky: the owner's mN to you or card qN names the tool
+hub tools grant <session> <id>          # connect at once, risky too (to yourself too: <session> = hub)
 hub tools deny <session> <id> "<reason>"
 hub tools revoke <session> <id>
 hub tools discover                     # what the owner has in Claude Code and the catalog lacks

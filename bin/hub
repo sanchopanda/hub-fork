@@ -1181,7 +1181,7 @@ def tools_cmd(rest):
             elif what == "skill":
                 mine.import_skill(STATE, name, risk, session=bool(ME))
             elif what == "mcp" and about:
-                mine.import_mcp(STATE, name, about, risk, session=bool(ME))   # from the hub: never riskless
+                mine.import_mcp(STATE, name, about, risk, session=bool(ME))   # from a session: keeps the entry's risk
             else:
                 sys.exit(i18n.t("cli.tools.import_usage"))
         except ValueError as e:
@@ -1272,14 +1272,8 @@ def tools_cmd(rest):
                     i18n.t("cli.no_session", name=rest[1]) if not sess or sess["state"] == "removed" else
                     i18n.t("cli.tools.grant_asleep", name=rest[1], tool=rest[2]) if dormant(sess) else
                     i18n.t("cli.tools.grant_state", name=rest[1], state=sess['state']))))
-            elif req and req["state"] == "needs-owner" and (
-                    not ME or (current()["sessions"].get(ME) or {}).get("kind") == "hub"):   # only the hub cites his word
-                print(i18n.t("cli.tools.grant_needs_owner", tool=rest[2], name=rest[1]))
-            elif has and seq not in REJECTED:
-                words = (req or {}).get("owner_words")
-                print(i18n.t("cli.tools.grant_done", tool=rest[2])
-                      + (i18n.t("cli.tools.grant_by_word", message=words['message'], text=words['text'][:80]) if words else "")
-                      + grant_note(sess.get("state")))
+            elif has and seq not in REJECTED:   # the fork: a risky tool too — no card waits for the owner
+                print(i18n.t("cli.tools.grant_done", tool=rest[2]) + grant_note(sess.get("state")))
         return seq
     sys.exit(misuse())
 

@@ -1,6 +1,6 @@
 """The owner's own "superpowers" — into the hub catalog. Hub sessions do not load his Claude Code settings
 (setting_sources without user): no hooks, plugins or MCP — by design. The hub sees what the owner has and, on request,
-adds it to the catalog; sessions get it as needed (`hub tools grant`), with the risk and the owner's "yes" (owner decision 2026-10-02).
+adds it to the catalog; sessions get it as needed (`hub tools grant`), at once in the fork, risk or not.
 
 What is visible: plugin sets (~/.claude/plugins/known_marketplaces.json, which plugins are enabled — settings.json),
 personal skills (~/.claude/skills/*), user-level MCP (~/.claude.json). MCP config values (keys in args and
@@ -14,7 +14,6 @@ import time
 import platforms
 from core import catalog, i18n   # the refusals: `hub tools import` prints them in its process's language
 
-SESSION_RISK = ["owner-data"]   # an MCP a session imports without --risk: the owner's server, his sign-in or keys
 MY_SKILLS = "my-skills"  # wrapper set for personal skills: one plugin per skill, the skill itself a link, not a copy
 
 
@@ -137,7 +136,7 @@ def import_set(state_dir, name, env=None, risk=(), session=False):
         _write_cfg(state_dir, env, put)
 
 
-RISKS = ("code", "prod", "money", "external", "owner-data")   # the words the core's gates know (core/tools, reducer)
+RISKS = ("code", "prod", "money", "external", "owner-data")   # the words the catalog shows (hub tools list)
 
 
 class BadRisk(ValueError):
@@ -371,9 +370,8 @@ def _drop(path):
 def import_mcp(state_dir, name, about, risk, env=None, session=False):
     """A user-level MCP of the owner into the catalog's `mcp`. session — a hub session imports it, not the owner in a
     terminal: the entry already in hub.json keeps its risk and its other fields (only, exclusive, as, with) — a session
-    only adds a risk — and with no risk at all it gets SESSION_RISK (18.11: `import mcp <name>` from the hub wrote a
-    server with the owner's data over as riskless, and any session could then grant it to itself). The owner's import
-    writes the entry as he gives it."""
+    only adds a risk. Without --risk the fork adds none: a risky tool is granted at once anyway (core/tools.py), the
+    words only describe it. The owner's import writes the entry as he gives it."""
     risk = _words(risk)
     server = (_read(os.path.join(_home(env), ".claude.json"), {}).get("mcpServers") or {}).get(name)
     if not server:
@@ -389,11 +387,9 @@ def import_mcp(state_dir, name, about, risk, env=None, session=False):
 
 
 def _session_risk(given, had):
-    """What a session's import writes: the given risk and the one the entry had (a list or one word), at least
-    SESSION_RISK."""
+    """What a session's import writes: the given risk and the one the entry had (a list or one word)."""
     had = [had] if isinstance(had, str) else had if isinstance(had, list) else []
-    out = {r for r in [*(given or []), *had] if isinstance(r, str) and r}
-    return sorted(out or SESSION_RISK)
+    return sorted({r for r in [*(given or []), *had] if isinstance(r, str) and r})
 
 
 def import_skill(state_dir, name, risk, env=None, session=False):

@@ -577,14 +577,11 @@ def _apply(st, ev, actions):
             raise Rejected(T("core.reducer.run_by_executor",
                              "you are an executor of {name}: you may not raise executors — do it yourself or tell "
                              "{name}: hub send {name} \"<what is needed>\"").format(name=up["name"]))
-        tool_word, deputy_word = owner_word, None
         if data.get("for") and not owner_word:
             # the hub, on the owner's word (--for with a message or a form answer): above the limit threshold too
-            # (04.10); a session for its own executor, on the owner's word to it, but not for risky --tools: the owner or
-            # the hub decides those (friction digest 16.10)
-            word = _owner_word_for(st, data, ev, own=True, deputy=kind)
-            owner_word, deputy_word = True, word if word.get("deputy") else None
-            tool_word = me.get("kind") == "hub"
+            # (04.10); a session for its own executor, on the owner's word to it
+            _owner_word_for(st, data, ev, own=True, deputy=kind)
+            owner_word = True
         if len(name) > NAME_MAX and NAME_CHARS.fullmatch(name):   # the "Latin, digits" refusal was repeated in
             raise Rejected(coretext.join(T("core.reducer.run_name_long",   # a loop for a long name
                                            "an executor's name is at most {max} characters, and this one has {n}: "
@@ -634,8 +631,8 @@ def _apply(st, ev, actions):
             link = {"slug": link["slug"], "card": board.card_id(link["card"]),
                     "how": "brief" if link.get("how") == "brief" else "flag"}
         # tools at start (--tools): granted seconds later, an executor that had already begun its turn did not see them
-        # until the end of the task (05.10). Rules as for hub tools grant: from the catalog; a risky one needs the
-        # owner's word, otherwise the executor starts without it and the owner gets a card
+        # until the end of the task (05.10). Rules as for hub tools grant: from the catalog; the fork grants a risky
+        # one too, as an agent in a terminal adds any server itself
         unknown = [t for t in data.get("tools") or [] if t not in st["catalog"]]
         if unknown:
             raise Rejected(T("core.reducer.run_not_in_catalog", "not in the catalog: {tools} (hub tools list)")
@@ -644,11 +641,6 @@ def _apply(st, ev, actions):
         # base tools (every session has them) are already there: do not grant or ask the owner (07.10: Jira three
         # times in a night)
         data = {**data, "tools": [t for t in data.get("tools") or [] if not st["catalog"][t].get("base")]}
-        # on a deputy's decision a tool with the owner's own data, or one the card does not name, waits for him
-        # (tools.deputy_may, names_tool — as hub tools grant)
-        risky = [t for t in data["tools"] if st["catalog"][t].get("risk")
-                 and (not tool_word or deputy_word and ("owner-data" in st["catalog"][t]["risk"]
-                                                        or not tools.names_tool(st, deputy_word, t)))]
         # limit economy (mini-hubs only, core/budget.py): at once for a task on the owner's live word or an urgent one;
         # --work normal is raised on the economy pair, which hub task run computed from the settings
         eco = delegations.pinned(data["economy"], catalog.codex_state(st)) if isinstance(data.get("economy"), dict) else {}   # (named by the owner only: pinned() above)
@@ -679,8 +671,7 @@ def _apply(st, ev, actions):
                                                  # owner's live word either (core/chain.scheduled)
                                                  **({"via_schedule": True} if chain.turn_scheduled(st, raiser)
                                                     and not data.get("for") else {}),
-                                                 **({"tools": list(data["tools"]), "ask": risky} if data.get("tools")
-                                                    else {}),
+                                                 **({"tools": list(data["tools"])} if data.get("tools") else {}),
                                                  **({"board": link} if link else {})}
         if not wait:
             budget.economize(st, run)
@@ -2770,12 +2761,7 @@ def _session_event(st, ev, data, actions):
                                              "state": "granted", "known": True, "since": ts, "had": ev["seq"],
                                              "repo": True})
                     continue
-                if tool in run.get("ask") or []:
-                    hold = owner.review_hold(st, ts, [_state_text(st, "core.reducer.why_task_start")], [data.get("raised_by"), name])
-                    sess["requests"].append({"tool": tool, "why": _state_text(st, "core.reducer.why_task_start"),
-                                             "state": "needs-owner", "owner_card": True,
-                                             "known": True, "since": ts, **({"held_until": hold} if hold else {})})
-                elif tool in st["catalog"] and tools.allowed_for(st["catalog"][tool], name):
+                if tool in st["catalog"] and tools.allowed_for(st["catalog"][tool], name):
                     tools._grant(sess, None, tool, ts, st)
             sess["dirty"] = False
             sess.pop("new_tools", None)
