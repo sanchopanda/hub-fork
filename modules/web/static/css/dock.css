@@ -353,6 +353,9 @@ html:not(.th-clean) .composer.rec:has(> .attach):not(:has(> .to-line, > .reply-b
 @container status (max-width: 520px) { .mod-long { display: none; } .mod-short { display: inline; }
   .stat-mod > .menu-btn::after { display: none; } .status > .stat-eff, .status > .stat-par + .stat-mod { display: none; }
   .stat-mod .mod-eff { display: block; }
+  /* the model keeps its version ("Sonnet 5.5"), so the folder, the only part that shrinks, needs the room: the gaps
+     around the limits narrow to the one after the model (the container's own gap is set outside, hence the margin) */
+  .status > .limline { margin-inline-start: calc(var(--space-2) - var(--space-4)); column-gap: var(--space-2); }
   .status > .stat-mod:has(+ .stat-eff)::after { content: none; }   /* the level is not visible: "·" only before a visible part */
   .status > .stat-mod:has(+ .stat-eff + .stat-left > :is(.stat-dir, .stat-ctx, .stat-main:not(:empty)))::after { content: "·"; } }
 .par-input { display: block; width: 8em; margin-top: var(--space-3); }
