@@ -188,7 +188,7 @@ class HubModel(unittest.TestCase):
             r = EngineRouter({"stream": h, "agy": StreamHost(state)}, "stream", alias={"claude": "stream"})
             hub = Hub(state, r, registry_dir=os.path.join(state, "registry"), dark=lambda: False)
             cfg = catalog.load_config(state)
-            for model, style in (("agy/gemini-test", "unsupported"), ("opus", "config-file")):
+            for model, style in (("agy/gemini-test", "add-dir"), ("opus", "config-file")):
                 with mock.patch.object(hub, "read_config", return_value={**cfg, "model": model}):
                     hub.load_catalog()
                 self.assertEqual(hub.state["engine_routing"], r.routing())

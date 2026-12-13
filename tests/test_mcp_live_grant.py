@@ -109,20 +109,28 @@ class Fold(unittest.TestCase):
         self.assertEqual(self.done("mcp_set"), [])
         self.assertTrue(self.st["sessions"]["a"].get("dirty"))
 
-    def test_native_engines_refuse_an_addressed_grant(self):
-        for model in ("agy/gemini-test", "opencode/vendor/model"):
-            self.ev("session.model_set", "a", model=model, **OWNER)
-            self.ev("session.started", "a")
-            self.busy()
-            self.assertIn("MCP", self.ev("tools.granted", "a", tool="maps", **HUB) or "")
-            self.assertNotIn("maps", self.st["sessions"]["a"]["tools"])
-            self.assertEqual(self.done("mcp_set"), [])
-            self.ev("turn.result", "a", text="ok")
+    def test_opencode_refuses_an_addressed_grant(self):
+        self.ev("session.model_set", "a", model="opencode/vendor/model", **OWNER)
+        self.ev("session.started", "a")
+        self.busy()
+        self.assertIn("MCP", self.ev("tools.granted", "a", tool="maps", **HUB) or "")
+        self.assertNotIn("maps", self.st["sessions"]["a"]["tools"])
+        self.assertEqual(self.done("mcp_set"), [])
+
+    def test_agy_takes_a_grant_at_its_next_launch_not_in_place(self):
+        # hosts/agy.py writes the set into the session's --add-dir folder at every launch: a restart after the turn
+        self.ev("session.model_set", "a", model="agy/gemini-test", **OWNER)
+        self.ev("session.started", "a")
+        self.busy()
+        self.assertIsNone(self.ev("tools.granted", "a", tool="maps", **HUB))
+        self.assertIn("maps", self.st["sessions"]["a"]["tools"])
+        self.assertEqual(self.done("mcp_set"), [])
+        self.assertTrue(self.st["sessions"]["a"].get("dirty"))
 
     def test_default_provider_is_used_even_without_session_info(self):
         self.ev("catalog.loaded", tools=self.st["catalog"], routing={
-            "default": "stream", "hosts": ["stream", "agy"],
-            "alias": {"claude": "stream"}, "model": "agy/gemini-test"})
+            "default": "stream", "hosts": ["stream", "opencode"],
+            "alias": {"claude": "stream"}, "model": "opencode/vendor/model"})
         self.busy()
         self.assertIn("MCP", self.ev("tools.granted", "a", tool="maps", **HUB) or "")
         self.assertNotIn("maps", self.st["sessions"]["a"]["tools"])
@@ -134,7 +142,7 @@ class Fold(unittest.TestCase):
             "restricted": {"kind": "mcp", "only": ["b"]},
             "skill-only": {"kind": "plugin", "path": "/neutral", "with": ["restricted"]},
         })
-        self.ev("session.model_set", "a", model="agy/gemini-test", **OWNER)
+        self.ev("session.model_set", "a", model="opencode/vendor/model", **OWNER)
         self.ev("session.started", "a")
         self.busy()
         for tool in ("plugin-mcp", "bundle"):

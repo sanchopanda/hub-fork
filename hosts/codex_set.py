@@ -123,6 +123,37 @@ def setting_sources(flags):
     return ("project", "local")
 
 
+def flag_servers(flags, env):
+    """The MCP servers of every --mcp-config file in claude's flags, later files over earlier ones, in Claude Code's
+    shape with ${NAME} / ${NAME:-default} expanded from env: name -> {command, args, env?} or {url, headers?}. A file
+    that cannot be read or a server of another type (sse) is a refusal of the launch: the session would silently lack
+    its grant. One reading for every engine that is not Claude Code (Codex here, agy in hosts/agy.py)."""
+    x = lambda v: expand_refs(v, env)  # noqa: E731
+    out = {}
+    for i, f in enumerate(flags[:-1]):
+        if f != "--mcp-config":
+            continue
+        try:
+            with open(flags[i + 1], encoding="utf-8") as fh:
+                servers = json.load(fh).get("mcpServers")
+            if not isinstance(servers, dict):
+                raise ValueError("expected MCP server map")
+        except (OSError, ValueError, AttributeError):
+            raise RuntimeError("addressed MCP configuration could not be read") from None
+        for sname, s in servers.items():
+            if not isinstance(s, dict) or s.get("type") not in (None, "", "stdio", "http"):
+                raise RuntimeError("unsupported MCP server configuration")
+            if s.get("command"):
+                own = s.get("env") if isinstance(s.get("env"), dict) else {}
+                out[sname] = {"command": x(s["command"]), "args": x(list(s.get("args") or [])),
+                              **({"env": x(own)} if own else {})}
+            elif s.get("url"):
+                out[sname] = {"url": x(s["url"]), **({"headers": x(s["headers"])} if s.get("headers") else {})}
+            else:
+                raise RuntimeError("unsupported MCP server configuration")
+    return out
+
+
 def collect(flags, skill_roots, mcp, env=None, cwd=None, trust_at=None):
     """The session's set from claude's flags (the catalog) and its folder: plugins -> Codex skill roots, --mcp-config ->
     mcp_servers, the repo's .claude/skills -> skill roots; the result is `extra` for thread_config (hooks, skills off).
@@ -132,33 +163,17 @@ def collect(flags, skill_roots, mcp, env=None, cwd=None, trust_at=None):
     PATH, USER and a few more plus its env: hub-browser lost HUB_STATE_DIR and took the default hub's browsers).
     trust_at — the path the hooks' trust keys start with (hook_trust); cwd=None — no repo."""
     env = {} if env is None else env
-    x = lambda v: expand_refs(v, env)  # noqa: E731
     plugins, sources = [], setting_sources(flags)
     for i, f in enumerate(flags[:-1]):
         if f == "--plugin-dir":
             plugins.append(flags[i + 1])
             if os.path.isdir(os.path.join(flags[i + 1], "skills")):
                 skill_roots.append(os.path.join(flags[i + 1], "skills"))
-        elif f == "--mcp-config":
-            try:
-                with open(flags[i + 1], encoding="utf-8") as fh:
-                    servers = json.load(fh).get("mcpServers")
-                if not isinstance(servers, dict):
-                    raise ValueError("expected MCP server map")
-            except (OSError, ValueError, AttributeError):
-                raise RuntimeError("addressed MCP configuration could not be read") from None
-            for sname, s in servers.items():
-                if not isinstance(s, dict) or s.get("type") not in (None, "", "stdio", "http"):
-                    raise RuntimeError("unsupported MCP server configuration")
-                if s.get("command"):
-                    own = s.get("env") if isinstance(s.get("env"), dict) else {}
-                    mcp[sname] = {"command": x(s["command"]), "args": x(list(s.get("args") or [])),
-                                  **({"env": x(own)} if own else {}),
-                                  **({"env_vars": sorted(n for n in env if n not in own)} if env else {})}
-                elif s.get("url"):
-                    mcp[sname] = {"url": x(s["url"]), **({"http_headers": x(s["headers"])} if s.get("headers") else {})}
-                else:
-                    raise RuntimeError("unsupported MCP server configuration")
+    for sname, s in flag_servers(flags, env).items():
+        if "command" in s:
+            mcp[sname] = {**s, **({"env_vars": sorted(n for n in env if n not in s.get("env", {}))} if env else {})}
+        else:
+            mcp[sname] = {"url": s["url"], **({"http_headers": s["headers"]} if "headers" in s else {})}
     home = env.get("HOME") or env.get("USERPROFILE")
     repo = repo_skill_roots(cwd, home) if cwd and "project" in sources else []
     skill_roots[:] = list(dict.fromkeys(skill_roots + repo))   # the catalog gives hub-base too
