@@ -78,6 +78,12 @@ ALREADY_GONE = T("core.worktree.already_gone", "the working copy is already gone
 NO_DOT_GIT = T("core.worktree.no_dot_git", "{path} has no .git — leaving it alone: check the work in it yourselves")
 NOT_A_COPY = T("core.worktree.not_a_copy", "not a git working copy — leaving it alone")
 KEPT_DIRTY = T("core.worktree.kept_dirty", "{path} has uncommitted changes — keeping the copy")
+# a removed session's uncommitted work goes into a commit under refs/archive/ before its copy goes (archive)
+ARCHIVED = T("core.worktree.archived", "uncommitted work and loose commits saved to {ref}")
+KEPT_NESTED = T("core.worktree.kept_nested", "{path} holds a repository of its own ({inner}) — keeping the copy: "
+                "its work can't be saved from the parent")
+KEPT_BIG = T("core.worktree.kept_big", "{path} holds {size} MB of untracked files ({file} the biggest) — keeping the "
+             "copy: too much to save in git")
 KEPT_JUNCTION = T("core.worktree.kept_junction", "a junction in {path} cannot be cut ({error}) — keeping the copy: git would "
                   "walk through it and erase what it leads to")
 NOT_WIPED = T("core.worktree.not_wiped", "did not remove {path} completely ({error})")
@@ -222,7 +228,7 @@ def slug(path):
     return re.sub(r"[^A-Za-z0-9]", "-", os.path.realpath(path))
 
 
-def _git(cwd, *args, raw=False, timeout=30, english=False, group=False):
+def _git(cwd, *args, raw=False, timeout=30, english=False, group=False, env=None):
     # git output is UTF-8 (paths, branch names): the system encoding (Windows cp1251) broke parsing on a Cyrillic letter
     # in a path; raw is the output as is (`status -z`). GIT_OPTIONAL_LOCKS=0: the core's status does not rewrite the
     # index, otherwise it holds index.lock, and a stash, merge or commit in the same folder at that moment fails with
@@ -230,7 +236,7 @@ def _git(cwd, *args, raw=False, timeout=30, english=False, group=False):
     # inherit it too, and they should get the owner's locale). group: a timeout stops git's children too (POSIX: its
     # own group; Windows stops the tree anyway)
     # the user's repo: working copy files get the user's umask, not the hub's closed one (core/perms.py)
-    env = {**os.environ, "GIT_OPTIONAL_LOCKS": "0", **({"LC_ALL": "C"} if english else {})}
+    env = {**os.environ, "GIT_OPTIONAL_LOCKS": "0", **({"LC_ALL": "C"} if english else {}), **(env or {})}
     r = platforms.current.run(["git", "-c", "core.longpaths=true", "-C", cwd, *args], timeout, capture_output=True,
                               text=True, encoding="utf-8", errors="replace", env=env, umask=perms.user_umask(),
                               **(platforms.current.no_terminal() if group else {}))
@@ -1057,13 +1063,19 @@ def restore(info, owner=None, foreign=None):
     return True, RESTORED_NEW.format(base=FROM_MAIN if info.get("from_main") else FROM_HEAD, branch=branch)
 
 
-def remove(info, owner=None, foreign=None):
+def remove(info, owner=None, foreign=None, cwds=frozenset(), archive=False):
     """Remove the working copy of a deleted session (2026-10-01: worktree cleanup on deletion was done by hand).
     We do not lose work: with uncommitted changes the copy is left alone; a branch with commits merged nowhere stays
     (`git branch -d` refuses by itself). Several hubs on one machine: a copy marked by another hub, or one a live
     session of another hub works in (owner, foreign — as in prepare), is left alone. -> (whether it is removed, what
     was done); None instead of the answer: the copy is an empty shell whose folder cannot be removed right now (a program
-    stands in it) or git status did not answer in time, nothing is lost, the caller asks again later."""
+    stands in it), a program works in the copy (cwds — the processes' working folders, cwd_folders; None — unknown) or
+    git status did not answer in time, nothing is lost, the caller asks again later.
+    archive (the cleanup of removed sessions, hubd): uncommitted work (anything but compiled bytecode) and a HEAD whose commits no branch, tag or remote holds go into a
+    commit under refs/archive/<branch>/<time> (archive) and then the copy goes: the work is kept in git, not on disk
+    (13.12: dozens of removed executors' copies with uncommitted edits piled up for weeks). A nested repository among
+    the untracked files, or more of them than ARCHIVE_MAX, keeps the copy as before. Without archive (uninstall of an
+    instance) a copy with uncommitted changes stays, as it did."""
     path, repo, branch = info.get("path"), info.get("repo"), info.get("branch")
     if not path or not repo:
         return True, ALREADY_GONE
@@ -1089,6 +1101,10 @@ def remove(info, owner=None, foreign=None):
     why, hub = _foreign(path, owner, foreign)
     if why:
         return False, FOREIGN_KEPT.format(path=path, hub=hub)
+    if cwds is None:   # a stand the session left running may still work in it: not now, the caller asks again later
+        return None, DROP_UNKNOWN.format(path=path)
+    if _in_use(path, cwds):
+        return None, DROP_IN_USE.format(path=path)
     _unlock_own(repo, path)   # the session is gone: its lock goes with it, whatever becomes of the copy below
     if not os.path.exists(os.path.join(path, ".git")):
         stuck = []
@@ -1112,9 +1128,15 @@ def remove(info, owner=None, foreign=None):
     if code != 0:
         return False, NOT_A_COPY
     junk = _bytecode_junk(path, dirty)
-    if junk is None:
+    if junk is None and not archive:
         return False, KEPT_DIRTY.format(path=path)
-    for name in junk:   # git worktree remove refuses untracked files; only compiled bytecode is deleted here
+    if not archive or _lock_reason(repo, path) is not None:   # someone else's lock (ours went above): git refuses below, nothing archived
+        ref, why = "", None
+    else:
+        ref, why = _archive(repo, path, info, junk is None)
+    if why:
+        return False, why
+    for name in junk or ():   # git worktree remove refuses untracked files; only compiled bytecode is deleted here
         try:
             os.remove(platforms.current.long_path(name))
         except OSError:
@@ -1126,8 +1148,9 @@ def remove(info, owner=None, foreign=None):
         return False, KEPT_JUNCTION.format(path=path, error=e)
     # a big copy (node_modules, Windows) takes minutes to delete: git killed halfway leaves it half deleted and without
     # .git, and then it can't be told from a session's work. Cleanliness was just checked: finishing without git is safe
-    try:
-        code, _, err = _git(repo, "worktree", "remove", path, english=True, timeout=COPY_TIMEOUT)
+    try:   # archived: the edits are saved, git may drop them with the copy
+        code, _, err = _git(repo, "worktree", "remove", *(["--force"] if junk is None else []), path, english=True,
+                            timeout=COPY_TIMEOUT)
     except subprocess.TimeoutExpired:
         code, err = 1, "timed out"
     gone = not os.path.exists(os.path.join(path, ".git"))   # git managed to cut the link and dropped the rest
@@ -1146,8 +1169,90 @@ def remove(info, owner=None, foreign=None):
         else:
             code, err = 1, NOT_WIPED.format(path=path, error=err)
     if code != 0:
-        return False, "git worktree remove: " + err   # the whole reason: it names what git could not delete
-    return _drop_branch(info, into_base)
+        return False, coretext.join(*((ARCHIVED.format(ref=ref), "; ") if ref else ()), "git worktree remove: " + err)
+    ok, why = _drop_branch(info, into_base)
+    return ok, coretext.join(ARCHIVED.format(ref=ref), "; ", why) if ref else why
+
+
+ARCHIVE_MAX = 100 << 20   # bytes of untracked files an archive commit takes; more keeps the copy (build output, media)
+ARCHIVE_AUTHOR = {"GIT_AUTHOR_NAME": "hub", "GIT_AUTHOR_EMAIL": "hub@localhost", "GIT_COMMITTER_NAME": "hub",
+                  "GIT_COMMITTER_EMAIL": "hub@localhost"}
+
+
+def _in_use(path, cwds):
+    top = os.path.realpath(path)
+    return any(os.path.realpath(c) == top or os.path.realpath(c).startswith(top + os.sep) for c in cwds or ())
+
+
+def _archive(repo, path, info, dirty):
+    """Save what the copy holds that git keeps nowhere else before the copy goes: dirty — a commit of its whole working
+    tree (tracked edits and untracked files the repo does not ignore) on top of HEAD, made in a temporary index (the
+    copy's own index and files stay as they are); clean — HEAD itself when no branch, tag or remote holds its commits
+    (a detached HEAD with commits on top). The commit gets refs/archive/<the copy's branch>/<time>: refs/archive is not
+    pushed by `git push` and is not a branch. -> (the ref or "", the reason the copy stays or None)."""
+    code, head, _ = _git(path, "rev-parse", "--verify", "--quiet", "HEAD")
+    head = head if code == 0 else ""
+    if dirty:
+        code, out, err = _git(path, "ls-files", "--others", "--exclude-standard", "-z", raw=True, timeout=COPY_TIMEOUT)
+        if code != 0:
+            return "", DROP_GIT.format(error=err[:200])
+        total, biggest = 0, (0, "")
+        for rel in filter(None, out.split("\0")):
+            if rel.endswith("/"):   # git does not enter a repository of its own: only a link to it would be saved
+                return "", KEPT_NESTED.format(path=path, inner=rel.rstrip("/"))
+            try:
+                size = os.lstat(os.path.join(path, rel)).st_size
+            except OSError:
+                continue
+            total += size
+            biggest = max(biggest, (size, rel))
+        if total > ARCHIVE_MAX:
+            return "", KEPT_BIG.format(path=path, size=total >> 20, file=biggest[1])
+        sha, err = _archive_commit(path, head)
+        if not sha:
+            return "", DROP_GIT.format(error=err[:200])
+    elif head and _git(path, "rev-list", "-n", "1", head, "--not", "--branches", "--tags", "--remotes")[1]:
+        sha = head
+    else:
+        return "", None
+    label = info.get("branch") or os.path.basename(path)
+    base = f"refs/archive/{label}/{time.strftime('%Y%m%d-%H%M%S')}"
+    if _git(repo, "check-ref-format", base)[0] != 0:
+        base = "refs/archive/copy/" + re.sub(r"[^A-Za-z0-9._-]+", "-", os.path.basename(path)).strip(".-") \
+            + time.strftime("/%Y%m%d-%H%M%S")
+    ref, n = base, 1
+    while _git(repo, "rev-parse", "--verify", "--quiet", ref)[0] == 0:
+        n += 1
+        ref = f"{base}-{n}"
+    code, _, err = _git(repo, "update-ref", ref, sha, "")   # "" — only if it does not exist yet
+    if code != 0:
+        return "", DROP_GIT.format(error=err[:200])
+    return ref, None
+
+
+def _archive_commit(path, head):
+    """A commit of the copy's working tree on top of head, through a copy of its index (git's stat cache: no rehash of
+    every file) -> (sha, error)."""
+    tmp = tempfile.mkdtemp(prefix="hub-archive-")
+    try:
+        index = os.path.join(tmp, "index")
+        own = _git(path, "rev-parse", "--path-format=absolute", "--git-path", "index")[1]
+        if own and os.path.isfile(own):
+            shutil.copyfile(own, index)
+        env = {"GIT_INDEX_FILE": index, **ARCHIVE_AUTHOR}
+        steps = ([] if os.path.isfile(index) or not head else [("read-tree", head)]) + [("add", "-A", "--", ".")]
+        for step in steps:
+            code, _, err = _git(path, *step, env=env, timeout=COPY_TIMEOUT)
+            if code != 0:
+                return "", err or " ".join(step)
+        code, tree, err = _git(path, "write-tree", env=env)
+        if code != 0:
+            return "", err or "write-tree"
+        message = f"archive: uncommitted work of the copy {os.path.basename(path)}"
+        code, sha, err = _git(path, "commit-tree", tree, *(["-p", head] if head else []), "-m", message, env=env)
+        return (sha, "") if code == 0 else ("", err or "commit-tree")
+    finally:
+        platforms.current.rmtree(tmp)
 
 
 # build junk: what a finished copy may hold besides its commits (a dropped copy loses it; an install brings it back)

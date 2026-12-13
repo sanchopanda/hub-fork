@@ -312,24 +312,108 @@ class Prepare(unittest.TestCase):
     def test_removed_session_takes_its_worktree_but_never_loses_work(self):
         # 01.10: missing feature at the time: worktree cleanup on removal, done by hand until then
         _, info, _ = worktree.prepare(self.repo, "a-2")
-        self.assertEqual(worktree.remove(info), (True, "the working copy and the branch were removed"))
+        self.assertEqual(worktree.remove(info, archive=True), (True, "the working copy and the branch were removed"))
         self.assertFalse(os.path.exists(info["path"]))
         self.assertNotIn("task/a-2", git(self.repo, "branch"))
-        # edits are not committed: leave the copy alone
+        # edits are not committed: they go into an archive commit (refs/archive/…), then the copy goes (13.12: dozens of
+        # removed executors' copies with uncommitted edits piled up for weeks — the work is kept in git, not on disk)
         _, info, _ = worktree.prepare(self.repo, "a-3")
         with open(os.path.join(info["path"], "draft.txt"), "w") as f:
             f.write("uncommitted")
-        ok, why = worktree.remove(info)
-        self.assertFalse(ok)
-        self.assertIn("uncommitted", why)
-        self.assertTrue(os.path.exists(os.path.join(info["path"], "draft.txt")))
+        ok, why = worktree.remove(info, archive=True)
+        self.assertTrue(ok, why)
+        self.assertIn("refs/archive/task/a-3/", why)
+        self.assertFalse(os.path.exists(info["path"]))
+        (ref,) = git(self.repo, "for-each-ref", "--format=%(refname)", "refs/archive/").split()
+        self.assertEqual(git(self.repo, "show", f"{ref}:draft.txt"), "uncommitted")
         # commits on the branch not merged anywhere: remove the copy, keep the branch
         _, info, _ = worktree.prepare(self.repo, "a-4")
         git(info["path"], "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "work")
-        ok, why = worktree.remove(info)
+        ok, why = worktree.remove(info, archive=True)
         self.assertTrue(ok)
         self.assertIn("the branch task/a-4 kept", why)
         self.assertIn("task/a-4", git(self.repo, "branch"))
+
+    def archives(self):
+        return git(self.repo, "for-each-ref", "--format=%(refname)", "refs/archive/").split()
+
+    def test_uncommitted_edits_and_commits_both_survive_the_cleanup(self):
+        # a tracked edit, a new file and an unmerged commit: the branch keeps the commit, the archive commit (its parent —
+        # the copy's HEAD) keeps the edits; the copy's own index and files are not touched before git removes it
+        with open(os.path.join(self.repo, "a.txt"), "w") as f:
+            f.write("base\n")
+        git(self.repo, "add", "a.txt")
+        git(self.repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "a")
+        _, info, _ = worktree.prepare(self.repo, "arch-1")
+        git(info["path"], "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "work")
+        head = git(info["path"], "rev-parse", "HEAD").strip()
+        with open(os.path.join(info["path"], "a.txt"), "w") as f:
+            f.write("edited\n")
+        os.makedirs(os.path.join(info["path"], "docs"))
+        with open(os.path.join(info["path"], "docs", "new.md"), "w") as f:
+            f.write("new\n")
+        ok, why = worktree.remove(info, archive=True)
+        self.assertTrue(ok, why)
+        self.assertIn("the branch task/arch-1 kept", why)
+        self.assertFalse(os.path.exists(info["path"]))
+        self.assertEqual(git(self.repo, "rev-parse", "task/arch-1").strip(), head)
+        (ref,) = self.archives()
+        self.assertTrue(ref.startswith("refs/archive/task/arch-1/"), ref)
+        self.assertEqual(git(self.repo, "rev-parse", f"{ref}^").strip(), head)
+        self.assertEqual(git(self.repo, "show", f"{ref}:a.txt"), "edited\n")
+        self.assertEqual(git(self.repo, "show", f"{ref}:docs/new.md"), "new\n")
+        self.assertEqual(git(self.repo, "show", "HEAD:a.txt"), "base\n")   # the main copy is untouched
+
+    def test_a_detached_head_with_commits_nowhere_is_archived(self):
+        # a clean copy whose HEAD left its branch (detached, a commit on top): git worktree remove would drop the only
+        # name of that commit with the copy's reflog
+        _, info, _ = worktree.prepare(self.repo, "arch-2")
+        git(info["path"], "switch", "-q", "--detach")
+        git(info["path"], "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "loose")
+        loose = git(info["path"], "rev-parse", "HEAD").strip()
+        ok, why = worktree.remove(info, archive=True)
+        self.assertTrue(ok, why)
+        self.assertFalse(os.path.exists(info["path"]))
+        (ref,) = self.archives()
+        self.assertEqual(git(self.repo, "rev-parse", ref).strip(), loose)
+
+    def test_a_merged_clean_copy_leaves_no_archive(self):
+        _, info, _ = worktree.prepare(self.repo, "arch-3")
+        self.assertEqual(worktree.remove(info, archive=True), (True, "the working copy and the branch were removed"))
+        self.assertEqual(self.archives(), [])
+
+    def test_a_nested_repo_or_a_program_inside_keeps_the_copy(self):
+        # a nested repository is not archived by the parent (git would store a bare link to it): its work is unseen
+        _, info, _ = worktree.prepare(self.repo, "arch-4")
+        git(self.tmp, "init", "-q", os.path.join(info["path"], "inner"))
+        with open(os.path.join(info["path"], "inner", "work.txt"), "w") as f:
+            f.write("w")
+        ok, why = worktree.remove(info, archive=True)
+        self.assertFalse(ok)
+        self.assertIn("inner", why)
+        self.assertTrue(os.path.exists(os.path.join(info["path"], "inner", "work.txt")))
+        self.assertEqual(self.archives(), [])
+        # a program stands in the copy (a stand left running): nothing is archived or removed — a later pass tries again
+        _, info, _ = worktree.prepare(self.repo, "arch-5")
+        with open(os.path.join(info["path"], "draft.txt"), "w") as f:
+            f.write("d")
+        got = worktree.remove(info, archive=True, cwds={os.path.join(info["path"], "sub")})
+        self.assertEqual(got, (None, worktree.DROP_IN_USE.format(path=info["path"])))
+        self.assertTrue(os.path.exists(os.path.join(info["path"], "draft.txt")))
+        self.assertEqual(worktree.remove(info, archive=True, cwds=None)[0], None)   # unknown: kept as well
+        self.assertEqual(self.archives(), [])
+        self.assertTrue(worktree.remove(info, archive=True, cwds=set())[0])
+
+    def test_untracked_beyond_the_ceiling_keeps_the_copy(self):
+        _, info, _ = worktree.prepare(self.repo, "arch-6")
+        with open(os.path.join(info["path"], "big.bin"), "wb") as f:
+            f.write(b"x" * 2048)
+        with mock.patch.object(worktree, "ARCHIVE_MAX", 1024):
+            ok, why = worktree.remove(info, archive=True)
+        self.assertFalse(ok)
+        self.assertIn("big.bin", why)
+        self.assertTrue(os.path.exists(os.path.join(info["path"], "big.bin")))
+        self.assertEqual(self.archives(), [])
 
     def test_only_compiled_bytecode_untracked_does_not_hold_the_copy(self):
         # 05.11: a copy with an untracked tools/__pycache__/ (a test run, no .gitignore entry) was never removed
@@ -343,19 +427,18 @@ class Prepare(unittest.TestCase):
             return info
 
         info = untracked("py-1", ["tools/__pycache__/x.cpython-312.pyc", "__pycache__/y.pyc"])
-        self.assertEqual(worktree.remove(info), (True, "the working copy and the branch were removed"))
+        self.assertEqual(worktree.remove(info, archive=True), (True, "the working copy and the branch were removed"))
         self.assertFalse(os.path.exists(info["path"]))
         for keep in (["tools/__pycache__/x.py"], ["notes.txt"], ["tools/__pycache__/x.pyc", "notes.txt"],
                      ["tools/__pycache__/sub/x.pyc"], ["tools/x.pyc"]):
             info = untracked("py-2", keep)
-            ok, why = worktree.remove(info)
-            self.assertFalse(ok, keep)
-            self.assertIn("uncommitted", why)
+            ok, why = worktree.remove(info, archive=True)   # anything but bytecode is work: archived first (refs/archive/…)
+            self.assertTrue(ok, keep)
+            self.assertIn("refs/archive/task/py-2/", why)
+            ref = why.split("refs/archive/", 1)[1].split()[0].rstrip(";,")
             for rel in keep:
-                self.assertTrue(os.path.exists(os.path.join(info["path"], rel)), keep)
-            platforms.current.rmtree(info["path"])
-            git(self.repo, "worktree", "prune")
-            git(self.repo, "branch", "-D", "task/py-2")
+                self.assertEqual(git(self.repo, "show", f"refs/archive/{ref}:{rel}"), "x", keep)
+            self.assertFalse(os.path.exists(info["path"]), keep)
 
     def test_a_link_among_the_bytecode_keeps_the_copy(self):
         # review of PR #458: os.walk does not enter a linked folder, so a link next to the .pyc files was counted as nothing
@@ -366,13 +449,13 @@ class Prepare(unittest.TestCase):
             f.write("x")
         if not winsafe.try_symlink(self.repo, os.path.join(info["path"], "tools", "outside"), target_is_directory=True):
             self.skipTest(winsafe.NO_LINKS)
-        ok, why = worktree.remove(info)
-        self.assertFalse(ok)
-        self.assertIn("uncommitted", why)
-        self.assertTrue(os.path.exists(os.path.join(cache, "x.cpython-312.pyc")))   # nothing was deleted
-        platforms.current.rmtree(info["path"])
-        git(self.repo, "worktree", "prune")
-        git(self.repo, "branch", "-D", "task/py-3")
+        marker = os.path.join(self.repo, "marker.txt")
+        with open(marker, "w") as f:
+            f.write("m")
+        ok, why = worktree.remove(info, archive=True)   # the link is work: archived as a link, its target is never entered
+        self.assertTrue(ok, why)
+        self.assertIn("refs/archive/task/py-3/", why)
+        self.assertTrue(os.path.exists(marker))
 
     def removed_copy_with_link(self, junction):
         # 2026-11-09: node_modules of a copy was a junction to the main checkout's; `git worktree remove` (2.33, Windows)
@@ -561,19 +644,22 @@ class Prepare(unittest.TestCase):
 
     def test_a_kept_copy_of_a_gone_session_carries_no_lock_and_someone_elses_lock_is_left(self):
         _, info, _ = worktree.prepare(self.repo, "a-10")
-        with open(os.path.join(info["path"], "draft.txt"), "w") as f:
-            f.write("uncommitted")
-        ok, why = worktree.remove(info)                             # kept for its work — but no longer "in use" by a session
+        git(self.tmp, "init", "-q", os.path.join(info["path"], "inner"))   # a nested repo's work can't be archived
+        ok, why = worktree.remove(info, archive=True)                             # kept for its work — but no longer "in use" by a session
         self.assertFalse(ok)
-        self.assertIn("uncommitted", why)
+        self.assertIn("inner", why)
         self.assertFalse([x for x in worktree._registered(self.repo, info["path"]) if x.startswith("locked")])
         _, info, _ = worktree.prepare(self.repo, "a-11")             # a person's own lock, their reason: not the hub's to take
         git(self.repo, "worktree", "unlock", info["path"])
         git(self.repo, "worktree", "lock", "--reason", "keep: reviewing", info["path"])
-        ok, why = worktree.remove(info)
+        with open(os.path.join(info["path"], "draft.txt"), "w") as f:
+            f.write("uncommitted")
+        ok, why = worktree.remove(info, archive=True)
         self.assertFalse(ok)
         self.assertIn("locked", why)
         self.assertIn("locked keep: reviewing", worktree._registered(self.repo, info["path"]))
+        self.assertTrue(os.path.exists(os.path.join(info["path"], "draft.txt")))
+        self.assertFalse(git(self.repo, "for-each-ref", "refs/archive/").strip())   # nothing archived for a kept copy
 
     def test_when_git_cannot_remove_the_copy_the_core_does(self):
         _, info, _ = worktree.prepare(self.repo, "a-6")
