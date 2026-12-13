@@ -6,6 +6,7 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-13 — Sessions work as an agent in a terminal: limits that native Claude Code and Codex do not have are gone. Any secret goes to a command (`hub secret exec`; Settings → Secrets has no "commands" mark, `hub secret add` no `--commands`). OpenCode runs with every permission allowed and answers a permission request "once" instead of rejecting it. On Codex, an `ask` rule of `.claude/settings*.json` or an `ask` answer of a repo's edit hook lets the call run; only `deny` refuses. A long `sleep` in front is no longer refused (the backquote guard of `hub send` and `hub task run` stays). A session may run `hub notify` under its own name. Without the owner's word any session may: `hub module add|update|remove`, `hub marketplace install` (and `--accept`), `hub tools import`, `hub accounts use`, `hub session role|icon`, `hub layout`, `hub modules reset`, and the new `hub session resume <name>` (the page's "Continue" after a limit). A module's or plugin's process still may not. Antigravity, OpenCode and Codex start with the MCP servers of the project or the machine instead of refusing to start; a new MCP grant to an Antigravity or OpenCode session is still refused. Restart the hub after the update.
 - 2026-12-13 — Secrets go into a form field on any site, as an agent signs in with its own browser. `hub secret fill` puts the value into the focused field of the right type in the agents' browser (a password only into a password field); the value never comes back to the session, and the journal and the secret's last use name the site. Settings → Secrets has no site list or "Not for form fields" mark any more, and `hub secret add` has no `--site`. Sites saved earlier stay in the vault and limit nothing. Reload the page after the update.
 - 2026-12-12 — The model button under the message field keeps the reported model version on narrow screens. An alias such as Opus stays as it is until the engine reports a version.
 - 2026-12-11 — The working line under the message field expands to show recent tool actions in the current turn. Select it by click, tap, Enter or Space. The timer and Esc shortcut still work there. Reload the page after the update.
@@ -78,6 +79,12 @@ attaches to each session's next message only what it has not seen yet; the page 
 ### For sessions
 - `hub secret fill <name>` works on any site of the agents' browser: click into the form field and run it. A secret has no
   sites any more — do not ask the owner to allow a site, and do not pass `--site` to `hub secret add`.
+- `hub secret exec --env VAR=<name> -- <command>` takes any secret; there is no `--commands` mark to ask for.
+- Do these yourself, without the owner's word or `--for`: `hub module add|update|remove`, `hub marketplace install`
+  (`--accept` too), `hub tools import`, `hub accounts use`, `hub session role`, `hub session icon`, `hub layout`,
+  `hub modules reset`, `hub session resume <name>` after a limit, `hub notify` (under your own name). `hub module
+  dev|trust|model`, catalogs' add/remove/uninstall, and `hub restart`/`hub stop` of the whole hub stay as they were.
+- A long `sleep` in front is allowed. On Codex an `ask` rule or edit-hook answer runs the call.
 
 ## 2026-12-03
 - The session list now asks once for a GitHub star: after the hub's chat has given its first finished answer, a small
