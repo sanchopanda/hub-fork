@@ -2,6 +2,7 @@
 import tests  # noqa: F401 — don't see the machine's settings
 import json
 import os
+import re
 import signal
 import sys
 import tempfile
@@ -195,6 +196,19 @@ class Agy(unittest.TestCase):
         for n, a in enumerate(argv):
             self.assertEqual(a[a.index("--add-dir") + 1], self.workspace(f"s{n}"))
         self.assertFalse(any("synthetic-value" in " ".join(a) or "--mcp-config" in a for a in argv))
+
+    def test_a_server_name_agy_would_hide_is_renamed_to_letters_digits_dash_underscore(self):
+        # agy 1.5.30 raises a server named browser:laptop and reads its tools/list, but shows the model none of its
+        # tools: a server name outside [A-Za-z0-9_-] has an empty tool list in agy's prompt
+        neutral = lambda name: {"kind": "mcp", "as": name, "server": {"command": sys.executable}}  # noqa: E731
+        tools = {"b1": neutral("browser:laptop"), "b2": neutral("browser_laptop"), "b3": neutral("keep-me_1")}
+        h = self.with_catalog(self.host(), tools=tools)
+        self.spawn(h, tools=["b1", "b2", "b3"])
+        got = self.servers("a")
+        self.assertEqual(len(got), 3)   # a renamed one does not override a neighbour with that name
+        self.assertTrue(all(re.fullmatch(r"[A-Za-z0-9_-]+", n) for n in got), got)
+        self.assertIn("keep-me_1", got)
+        self.assertIn("browser_laptop", got)
 
     def test_no_grant_is_an_empty_map_and_a_revoke_rewrites_the_same_folder(self):
         # agy's conversation remembers the folders of its earlier turns: a revoke must empty the file, not drop the flag

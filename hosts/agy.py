@@ -65,7 +65,23 @@ def problem(text, status=""):
     return "Antigravity: " + (native.one_line(text) or status.lower() or "the turn failed without a text")
 
 
-HOOKS_GROUP = "agents-hub"   # our group in agy's hooks file: the owner's others (Orca's) are not touched
+def agy_names(servers):
+    """agy (1.5.30) raises a server whose name has a character outside [A-Za-z0-9_-] (browser:laptop) and reads its
+    tools/list, but shows the model none of its tools. Such a name becomes its underscored form, with a number added
+    when a neighbour already has that name: the grant is not lost, and no other server is overridden."""
+    out = {n: s for n, s in servers.items() if re.fullmatch(r"[A-Za-z0-9_-]+", n)}
+    for n, s in servers.items():
+        if n in out and out[n] is s:
+            continue
+        base = re.sub(r"[^A-Za-z0-9_-]", "_", n) or "mcp"
+        name, i = base, 2
+        while name in out:
+            name, i = f"{base}_{i}", i + 1
+        out[name] = s
+    return out
+
+
+HOOKS_GROUP = "agents-hub"  # our group in agy's hooks file: the owner's others (Orca's) are not touched
 HOOK = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hooks", "agy_hook.py")
 
 
@@ -176,8 +192,8 @@ class AgyHost(StreamHost):
         conversation of agy remembers the folders of its earlier turns and raises their servers again, so a revoke is
         this same file rewritten. 0600: the servers' env may hold keys."""
         from core import catalog
-        servers = codex_set.flag_servers(flags, env)
-        ws = os.path.join(self.state_dir, "sessions", name, "agy-ws")
+        servers = agy_names(codex_set.flag_servers(flags, env))
+        ws =os.path.join(self.state_dir, "sessions", name, "agy-ws")
         os.makedirs(os.path.join(ws, ".agents"), exist_ok=True)
         catalog.write_private(os.path.join(ws, ".agents", "mcp_config.json"), {"mcpServers": servers})
         return ws
