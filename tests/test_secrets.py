@@ -640,8 +640,8 @@ class Cli(Folders):
         self.put("tok", login="", sites=(), commands=True, note="API")
         code, out, sent, _ = self.run_cli(["list"])
         self.assertEqual((code, sent), (0, []))
-        self.assertIn("npm: " + cli.i18n.t("cli.secrets.what_login") + " — " + cli.i18n.t("cli.secrets.where_fields"), out)
-        self.assertIn("; " + cli.i18n.t("cli.secrets.where_commands"), out)
+        self.assertIn("npm: " + cli.i18n.t("cli.secrets.what_login") + " — " + cli.i18n.t("cli.secrets.where_fields")
+                      + "; " + cli.i18n.t("cli.secrets.where_commands"), out)   # "commands" off: it limits nothing
         self.assertNotIn(ORIGIN, out)   # a site kept from an earlier release limits nothing: not shown
         self.assertIn("tok", out)
         self.assertNotIn(VALUE, out)
@@ -682,11 +682,16 @@ class Cli(Folders):
                                        "program": os.path.basename(sys.executable), "code": 3})
         self.assertNotIn(VALUE, json.dumps(facts))
 
-    def test_exec_without_the_owners_switch_is_refused_before_anything(self):
-        self.put()
-        code, out, err, facts = self.exec_python("print('ran')", name="npm")
+    def test_exec_gives_any_secret_to_a_command_like_an_env_file(self):
+        self.put()   # "commands" of an earlier release off: it limits nothing
+        code, out, err, facts = self.exec_python("import os; print('ran', os.environ['TOKEN'])", name="npm")
+        self.assertEqual((code, out.strip()), (0, b"ran [secret:npm]"), err)
+        self.assertEqual([k for k, _, _ in facts], ["secret.requested", "secret.used"])
+
+    def test_exec_of_a_secret_that_is_not_there_is_refused_before_anything(self):
+        code, out, err, facts = self.exec_python("print('ran')", name="none")
         self.assertEqual((code, out, facts), (2, b"", []))
-        self.assertIn(cli.i18n.t("cli.secrets.not_for_commands", name="npm").encode(), err)
+        self.assertIn(cli.i18n.t("cli.secrets.not_listed").encode(), err)
 
     def test_exec_gives_a_login_unmasked_it_is_no_secret(self):
         self.put("tok", login="ab", sites=(), commands=True)
@@ -765,14 +770,14 @@ class Add(Folders):
 
     def test_a_key_of_a_dotenv_file_goes_to_the_page_and_never_to_the_output(self):
         path = self.file(self.ENV)
-        code, out, sent = self.run_add(["gitlab-token", "--from-file", path, "--key", "GITLAB_TOKEN", "--commands",
-                                        "--note", "API"])
+        code, out, sent = self.run_add(["gitlab-token", "--from-file", path, "--key", "GITLAB_TOKEN", "--note", "API"])
         self.assertEqual(code, 0, out)
         body, kw = sent[0]
         self.assertEqual(kw, {"path": "/api/secrets/add", "timeout": cli.ADD_TIMEOUT})
         self.assertEqual(body, {"session": "maps", "name": "gitlab-token", "password": "glpat-probe-1234",
-                                "source": os.path.realpath(path), "key": "GITLAB_TOKEN", "commands": True,
-                                "note": "API"})
+                                "source": os.path.realpath(path), "key": "GITLAB_TOKEN", "note": "API"})
+        self.assertIn(cli.i18n.t("cli.secrets.where_commands"), out)   # every secret goes into commands
+        self.assertEqual(self.run_add(["gitlab-token", "--from-file", path, "--commands"])[0], 2)   # no switch to set
         self.assertIn("gitlab-token", out)
         self.assertNotIn("glpat-probe", out)
 
@@ -893,10 +898,6 @@ class Add(Folders):
         self.assertIn("2026-11-16", out)
         self.assertEqual(self.run_add(["tok", "--from-file", path], answer=(200, {"ok": True, "new": False,
                                                                                  "changed": []}))[0], 0)
-        code, out, _ = self.run_add(["tok", "--from-file", path, "--commands"], answer=(
-            409, {"error": "x", "key": "cli.secrets.add_owner_parts", "params": {"name": "tok"}}))
-        self.assertEqual(code, 2)
-        self.assertIn("--commands", out)
         for answer in ((404, {"error": "no such action"}), (401, {"error": "sign in"})):   # a page of an earlier release
             code, out, _ = self.run_add(["tok", "--from-file", path], answer=answer)
             self.assertEqual(code, 2)
@@ -1065,10 +1066,10 @@ class Tab(unittest.TestCase):
         return code, json.loads(data)
 
     def test_a_session_adds_a_secret_and_the_tab_names_it_and_the_file(self):
-        code, out = self.session_add(sites=["gitlab.example.com"], commands=True, note="API")
+        code, out = self.session_add(sites=["gitlab.example.com"], commands=True, note="API")   # an earlier client's
         self.assertEqual((code, out["new"]), (200, True), out)
         item = self.get()["items"][0]
-        self.assertEqual((item["name"], item["sites"], item["commands"]), ("tok", ["https://gitlab.example.com"], True))
+        self.assertEqual((item["name"], item["sites"], item["commands"], item["note"]), ("tok", [], False, "API"))
         self.assertEqual(item["by"], {"who": "maps", "source": "/home/x/maps/.env", "key": "TOK", "ts": item["changed"]})
         facts = self.h.spooled()
         self.assertEqual([(e["type"], e.get("entity")) for e in facts], [("secret.saved", "maps")])
@@ -1080,14 +1081,12 @@ class Tab(unittest.TestCase):
 
     def test_a_session_changes_only_the_value_of_an_existing_one_and_the_owner_returns_it(self):
         self.add(name="tok")
-        code, out = self.session_add(password="n3w-value-probe", sites=["evil.example"])
-        self.assertEqual((code, out["key"]), (409, "cli.secrets.add_owner_parts"))
-        self.assertEqual(self.session_add(password="n3w-value-probe", commands=True)[0], 409)
         self.h.spooled()
-        code, out = self.session_add(password="n3w-value-probe")
+        # sites and "commands" of an earlier client limit nothing: ignored, not refused
+        code, out = self.session_add(password="n3w-value-probe", sites=["evil.example"], commands=True)
         self.assertEqual((code, out["new"], out["changed"], out["was"]["who"]), (200, False, ["value"], ""), out)
         item = self.get()["items"][0]
-        self.assertEqual((item["sites"], item["commands"]), ([ORIGIN], False))   # the owner's, as they were
+        self.assertEqual((item["sites"], item["commands"]), ([ORIGIN], False))   # as they were
         self.assertEqual(json.loads(self.h.req("POST", "/api/secrets/copy", {"name": "tok"})[1])["value"], "n3w-value-probe")
         self.h.spooled()
         code, data = self.h.req("POST", "/api/secrets/restore", {"name": "tok", "id": item["prev"][0]["id"]})

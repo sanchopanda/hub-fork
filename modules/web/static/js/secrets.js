@@ -149,7 +149,6 @@ function card(m) {
   const head = el("div", "ac-head"), title = el("div", "ac-title");
   title.append(el("span", "ac-name", m.name), el("span", "ac-kind", m.login ? t("web.secrets.with_login") : ""));
   head.append(title);
-  if (m.commands) head.append(el("span", "ac-badge", t("web.secrets.commands_badge")));
   c.append(head);
   if (m.note) c.append(el("p", "ac-note", m.note));
   const by = byLine(m);
@@ -183,7 +182,7 @@ function field(label, input, hint) {
 function editor() {
   const f = el("form", "ac-card sec-form");
   f.autocomplete = "off";
-  const m = form.m || { name: "", commands: false, note: "", login: false };
+  const m = form.m || { name: "", note: "", login: false };
   const name = el("input");
   name.value = m.name;
   name.disabled = !form.isNew;
@@ -196,9 +195,6 @@ function editor() {
   value.type = "password";
   value.autocomplete = "new-password";
   value.placeholder = form.isNew ? "" : t("web.secrets.keep");
-  const commands = el("input");
-  commands.type = "checkbox";
-  commands.checked = !!m.commands;
   const note = el("input");
   note.maxLength = 200;
   note.value = m.note || "";
@@ -207,10 +203,7 @@ function editor() {
   if (info.values) {
     f.append(field(t("web.secrets.login"), login), field(t("web.secrets.value"), value));
   } else f.append(el("p", "hint warn", t("web.secrets.no_values_remote")));
-  const opt = el("label", "opt"), txt = el("span");
-  txt.append(document.createTextNode(t("web.secrets.commands")), el("small", null, t("web.secrets.commands_hint")));
-  opt.append(commands, txt);
-  f.append(opt, field(t("web.secrets.note"), note));
+  f.append(field(t("web.secrets.note"), note));
   if (!form.isNew && m.prev && m.prev.length) f.append(previous(m));
   const save = el("button", "btn small primary", t("web.secrets.save"));
   save.type = "submit";
@@ -222,7 +215,7 @@ function editor() {
   f.addEventListener("submit", async (e) => {
     e.preventDefault();
     save.disabled = true;
-    const body = { name: name.value.trim(), commands: commands.checked, note: note.value.trim(), new: form.isNew };
+    const body = { name: name.value.trim(), note: note.value.trim(), new: form.isNew };
     if (info.values && value.value) body.password = value.value;
     if (info.values && login.value.trim()) body.login = login.value.trim();   // empty: a new one without, an old one as it is
     const r = await act("save", body);

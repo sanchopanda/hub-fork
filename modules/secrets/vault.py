@@ -1,9 +1,9 @@
 """The hub's own vault of secrets (spec d2345345): one file `<state>/secrets/vault.json` (0600 in a folder 0700), each
 value sealed with AES-256-GCM of the `cryptography` library (core/cryptolib.py) — no cryptographic code of our own.
 
-- In the open: the name, whether it may go into commands, a note, whether there is a login, when it changed. Sessions
-  see these in `hub secret list`. `sites` (origins) of an earlier release are kept as they were and limit nothing: a
-  value goes into a form field on any site (modules/secrets/engine.py).
+- In the open: the name, a note, whether there is a login, when it changed. Sessions see these in `hub secret list`.
+  `sites` (origins) and `commands` of an earlier release are kept as they were and limit nothing: a value goes into a
+  form field on any site (modules/secrets/engine.py) and into any command (`hub secret exec`).
 - Sealed (`box`): {"login", "password"}; a nonce of 12 random bytes per write; the additional data binds the name, so a
   box moved under another name does not open.
 - The key is never in the state folder: the macOS login Keychain, a DPAPI-sealed file on Windows, a file 0600 in the
@@ -285,13 +285,12 @@ def check_value(text, what="password"):
 
 
 def save(state_dir, name, password=None, login=None, sites=None, commands=None, note=None, now=None, by=None,
-         owners_parts=False, replaced=None):
+         replaced=None):
     """Add or change a secret; None = leave as it is (a new one needs a password). login "" removes the login. by —
     who changes it (_by; None — the owner on the page). A changed value or login puts the previous one into the
-    history. owners_parts — the sites and "into commands" of an existing secret are the owner's: a request to change
-    them is refused (a session's `hub secret add`, spec d2441132 §2.4). replaced — a dict filled with who set the value
-    this one replaced and when ({"who", "changed"}), read under the same lock. Returns the names of the changed parts
-    (for the fact `secret.saved`), never the values."""
+    history. `sites` and `commands` of an earlier release are kept as given and limit nothing. replaced — a dict
+    filled with who set the value this one replaced and when ({"who", "changed"}), read under the same lock. Returns
+    the names of the changed parts (for the fact `secret.saved`), never the values."""
     if not (isinstance(name, str) and NAME.match(name)):
         raise Error("cli.secrets.bad_name")
     if password is not None:
@@ -317,8 +316,6 @@ def save(state_dir, name, password=None, login=None, sites=None, commands=None, 
         old = old if isinstance(old, dict) else None
         if old is None and password is None:
             raise Error("cli.secrets.bad_value", min=VALUE_MIN, max=VALUE_MAX)
-        if owners_parts and old is not None and (sites is not None or commands is not None):
-            raise Error("cli.secrets.add_owner_parts", name=name)
         changed = []
         it = dict(old or {"sites": [], "commands": False, "note": ""})
         if password is not None or login is not None:

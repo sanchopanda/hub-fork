@@ -150,8 +150,8 @@ Be clear-eyed about these. If your threat needs one of them to hold, the hub is 
   the hub's folder (the macOS Keychain, a DPAPI-sealed file on Windows, a file `0600` in the settings folder on Linux —
   so a backup of your whole home on Linux carries both). An agent uses a value without getting it back: into the focused
   field of the right type on any site in the agents' browser (`hub secret fill`; the journal records the site's origin,
-  like an agent signing in with its own browser), or into a command's environment for secrets you allowed into
-  commands, with the value masked in the output (`hub secret exec`). The page shows no value in the list or in the edit
+  like an agent signing in with its own browser), or into any command's environment, like a value the agent reads
+  from its own `.env`, with the value masked in the output (`hub secret exec`; the journal records the program). The page shows no value in the list or in the edit
   form; its "Copy" hands the value to your browser (each copy is recorded in the journal, without the value), from this
   machine or through the tailnet only — through Cloudflare Access the page neither sends nor receives a value. Whoever
   reaches the page as you (see the page's sign-in above) can copy any value. This keeps values out of agents'

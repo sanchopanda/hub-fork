@@ -110,8 +110,6 @@ def act(web, handler, body):
         if what == "install":
             return install(web)
     except vault.Error as e:
-        if e.key == "cli.secrets.add_owner_parts":
-            return 409, json.dumps(_err(web, e), ensure_ascii=False)
         return (502 if e.key in ("cli.secrets.lost", "cli.secrets.key_store", "cli.secrets.no_lib",
                                  "cli.secrets.vault_broken", "cli.secrets.key_inside") else 400), \
             json.dumps(_err(web, e), ensure_ascii=False)
@@ -121,9 +119,9 @@ def act(web, handler, body):
 
 
 def add(web, body):
-    """`hub secret add` (spec d2441132): a session puts a value it read from a file into the vault. A new secret takes
-    "into commands" from the command; an existing one only a new value, login or note — its switch stays the owner's
-    (`sites` of an earlier client are kept and limit nothing). The previous value goes into the history; the fact names the session and the file."""
+    """`hub secret add` (spec d2441132): a session puts a value it read from a file into the vault: a value, login or
+    note. `sites` and `commands` of an earlier client are ignored — they limit nothing any more. The previous value goes
+    into the history; the fact names the session and the file."""
     from core import spool
     from modules.secrets import engine
     who, name, password, source = body.get("session"), body.get("name"), body.get("password"), body.get("source")
@@ -136,8 +134,8 @@ def add(web, body):
         return 400, json.dumps({"error": web.t("web.srv.secret_add_args"), "key": "web.srv.secret_add_args"},
                                ensure_ascii=False)
     was = {}   # the version this one replaced: whose it was and when (for the session's answer), under the vault's lock
-    changed = vault.save(web.state_dir, name, password=password, login=body.get("login"), sites=body.get("sites"),
-                         commands=body.get("commands"), note=body.get("note"), owners_parts=True, replaced=was,
+    changed = vault.save(web.state_dir, name, password=password, login=body.get("login"), note=body.get("note"),
+                         replaced=was,
                          by={"who": who or ":terminal", "source": source, **({"key": key} if key else {})})
     out = {"ok": True, "new": "new" in changed, "changed": [c for c in changed if c != "new"], **({"was": was} if was else {})}
     if changed:

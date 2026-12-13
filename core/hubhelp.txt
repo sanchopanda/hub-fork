@@ -868,27 +868,25 @@ $ hub critic /home/x/maps/spec.md --task "tile cache on a CDN" --evidence /home/
 ! there is no --engine or --model: the model is the hub's setting ("critic" in hub.json)
 
 hub secret list
-hub secret add <name> --from-file <file|-> [--key KEY] [--login-key KEY | --login TEXT] [--commands] [--note "…"]
+hub secret add <name> --from-file <file|-> [--key KEY] [--login-key KEY | --login TEXT] [--note "…"]
 hub secret fill <name> [password|username]
 hub secret exec --env VAR=<name>[:login] … -- <command> [args]
 : add a secret from a file, put one into a form field or a command
   The owner keeps passwords and API keys in Settings → Secrets; you never see a value. `add` takes one from a file
   the owner pointed you to or a command gave you in this task (.env, an export; `-` — stdin) straight into the vault:
   never open, cat or grep that file. Without --key, a file of several keys answers with their names only. An existing
-  name gets the new value; the owner sees who changed it and can return the old one. --commands only for a new
-  secret; removing — only the owner. `fill` puts one into the form field where your cursor is in the agents' browser,
-  on any site; `exec` runs the command with it in VAR (only secrets allowed into commands) and masks it in the output.
-  Never ask the owner for a value and never print it. From a command's output: `gh auth token | hub secret add
-  gh-token --from-file - --commands`.
+  name gets the new value; the owner sees who changed it and can return the old one. Removing — only the owner.
+  `fill` puts one into the form field where your cursor is in the agents' browser, on any site; `exec` runs the
+  command with any secret in VAR and masks it in the output. Never ask the owner for a value and never print it. From
+  a command's output: `gh auth token | hub secret add gh-token --from-file -`.
 --from-file F  the value: without --key — the file's one line as it is; with --key — a .env line or a top-level JSON field; `-` — stdin
 --key KEY  which .env line or JSON field
 --login-key KEY  the login from the same file
 --login TEXT  the login as text (it stays in your conversation; a login to hide — --login-key)
---commands  `hub secret exec` may give it to commands (a new secret)
 --note "…"  what it is for
 --env VAR=<name>  the variable and the secret; `:login` gives its login instead of the password
 @ session, hub, terminal
-$ hub secret add gitlab-token --from-file /home/x/maps/.env --key GITLAB_TOKEN --commands
+$ hub secret add gitlab-token --from-file /home/x/maps/.env --key GITLAB_TOKEN
 $ hub secret exec --env GITLAB_TOKEN=gitlab-token -- glab api user
 ! do not open the file to find the key: `add` without --key names the keys, not the values
 ! do not search the disk for tokens: add only what the owner pointed you to or a command gave you in this task
