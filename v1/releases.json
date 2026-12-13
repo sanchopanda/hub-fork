@@ -39,6 +39,18 @@
     "sha256": "4678bbde1079c3289df4361215bad8eacc2180ac3210328646cfe5912b849feb",
     "size": 48160327,
     "runtime": 2
+   },
+   "windows-arm64": {
+    "url": "https://github.com/sanchopanda/hub-fork/releases/download/v1.14.2/agents-hub-v1.14.2-open-windows-arm64.tar.gz",
+    "sha256": "3836ee7995257a739b426293795f0400486c8b8290f8727c4f56a86233e48312",
+    "size": 39517312,
+    "runtime": 2
+   },
+   "windows-x64": {
+    "url": "https://github.com/sanchopanda/hub-fork/releases/download/v1.14.2/agents-hub-v1.14.2-open-windows-x64.tar.gz",
+    "sha256": "11e5d1f139c8def0c5c462d04baac86b9daa8d9b749fd4628ffaec1908ec6d88",
+    "size": 44390684,
+    "runtime": 2
    }
   }
  }
