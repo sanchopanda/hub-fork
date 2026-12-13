@@ -18,7 +18,9 @@ HOOK = os.path.join(common.REPO, "hooks", "deny_hint.py")
 ORDINARY = ("ls -la", "git status", "for f in a b; do echo $f; done", "cd /x; python3 - <<EOF\nprint(1)\nEOF",
             "python3 -m unittest tests.test_x", "grep -rn foo src | head", "echo 'hello world' > /tmp/x.txt",
             "npm run build && npm test", "git commit -m 'fix a bug'", "curl -s http://127.0.0.1:8787/api/hello", "pgrep -f x | head",
-            "hub send maps 'plain text'", "hub send maps \"plain text\"")
+            "hub send maps 'plain text'", "hub send maps \"plain text\"",
+            # a foreground sleep of any length goes through, as in a terminal (the fork has no rule against it)
+            "sleep 60", "cd x && sleep 1m 30s && ls", "for i in 1 2; do sleep 40; done", "while true; do sleep 45; done")
 # every shape of a refusal the hook has; each must be a call quiet() lets through to the full check
 REFUSED = ("pkill -f server.py", "killall node", "kill $(pgrep -f mongod)", "pgrep -f x | while read p; do kill $p; done",
            "hub send maps \"run `hub status`\"", "hub task run maps \"a `date`\"", "echo a && /usr/bin/pkill x",
@@ -27,8 +29,7 @@ REFUSED = ("pkill -f server.py", "killall node", "kill $(pgrep -f mongod)", "pgr
            "powershell -c \"Stop-Process -Name python\"", "pwsh -c 'spps -n python'",
            "powershell -c \"Invoke-CimMethod -MethodName Terminate\"",
            "pwsh -c \"$p.Terminate()\"", "kill 4321", "kill -9 -1", "kill $PPID", "/bin/kill -9 4322",
-           "python3 -c 'import os; os.kill(4321, 9)'", "python3 - <<'EOF'\nimport os; os.killpg(4321, 15)\nEOF",
-           "sleep 60", "cd x && sleep 1m 30s && ls", "for i in 1 2; do sleep 40; done", "while true; do sleep 45; done")
+           "python3 -c 'import os; os.kill(4321, 9)'", "python3 - <<'EOF'\nimport os; os.killpg(4321, 15)\nEOF")
 POWERSHELL = ("Stop-Process -Name python", "Get-Process python | Stop-Process", "spps -n python", "$p.Terminate()",
               "taskkill /F /IM python.exe", "Stop-Process -Id 4321")
 
@@ -39,7 +40,7 @@ POWERSHELL = ("Stop-Process -Name python", "Get-Process python | Stop-Process", 
 # pidof, a loop and a search in a substitution only next to a kill; `hub send ...` only with a backtick or `$(` in the call)
 NEUTRAL = {"hub", "ifs", "for", "pgrep", "pidof", "read", "run", "send", "session", "task", "wake", "while",
            "cmd", "command", "commit", "delete", "elif", "else", "exe", "exec", "git", "nam", "name", "nice", "nohup",
-           "powershell", "process", "processname", "push", "pwsh", "python", "smhd", "sudo", "terminate", "then", "time",
+           "powershell", "process", "processname", "push", "pwsh", "python", "sudo", "terminate", "then", "time",
            "timeout", "xargs"}
 
 
@@ -74,7 +75,7 @@ class Quiet(unittest.TestCase):
         import re
         words = set()
         for name in ("TOOL", "XARGS", "KILL_SUBST", "LOOP_VAR", "HUB_TEXT", "BY_IMAGE", "WRAPPER", "PS_BY_NAME", "BY_PID", "PS_BY_PID", "PY_KILL", "PYTHON",
-                     "SLEEP", "GIT"):
+                     "GIT"):
             source = re.sub(r"\\[a-zA-Z]", " ", getattr(deny_hint, name).pattern)
             words |= {w.lower() for w in re.findall(r"[A-Za-z][A-Za-z_-]{2,}", source)}
         self.assertIn("pkill", words)   # the extraction itself works
@@ -83,10 +84,10 @@ class Quiet(unittest.TestCase):
         self.assertEqual(NEUTRAL - words, set(), "NEUTRAL lists a word no rule has")
 
     def test_the_words_of_the_session_folder_are_not_the_command(self):
-        """cwd and transcript_path come before tool_name: a project called sleep-tracker does not turn the exit off."""
-        where = {"cwd": "/work/sleep-tracker/kill-switch", "transcript_path": "/home/x/.claude/projects/-pgrep/s.jsonl"}
+        """cwd and transcript_path come before tool_name: a project called kill-switch does not turn the exit off."""
+        where = {"cwd": "/work/apply_patch/kill-switch", "transcript_path": "/home/x/.claude/projects/-pgrep/s.jsonl"}
         self.assertTrue(deny_hint.quiet(raw("ls", **where)))
-        self.assertFalse(deny_hint.quiet(raw("sleep 60", **where)))
+        self.assertFalse(deny_hint.quiet(raw("pkill x", **where)))
 
     def test_a_json_escape_or_the_other_hosts_is_the_full_check(self):
         self.assertTrue(deny_hint.quiet(raw("ls")))

@@ -434,9 +434,9 @@ class HookTest(unittest.TestCase):
             self.assertIsNone(self.why("Bash", c), c)
         self.assertIsNone(self.why("Bash", "git commit -m x", rules=[]))
 
-    def test_kill_tools_and_sleep_as_before_on_codex(self):
+    def test_kill_tools_as_before_and_sleep_passes_on_codex(self):
         self.assertIsNotNone(self.why("Bash", "pkill -l systemd", rules=[]))
-        self.assertEqual(self.why("Bash", "sleep 60", rules=[]), deny_hint.SLEEP_HINT)
+        self.assertIsNone(self.why("Bash", "sleep 60", rules=[]))
         self.assertIsNone(self.why("apply_patch", patch("*** Add File: pkill.txt", "+pkill"), rules=[]))
 
     @unittest.skipIf(SHELL is None, "no shell Codex runs a hook in here (tests/fakes/can.hook_shell)")

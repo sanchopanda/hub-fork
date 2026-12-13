@@ -222,31 +222,19 @@ class SessionSettings(unittest.TestCase):
         for command in ("Get-Process python", "Get-Content kill.txt", "Write-Host 'Stop-Process -Name python'"):
             self.assertIsNone(self.hook(command, tool="PowerShell"), command)
 
-    def test_long_sleep_in_front_gets_a_hint(self):
-        """2026-10-16: a foreground `sleep N` - 240 times in ~185 sessions, a line in the prompt addendum did not help.
-        The whole command or its first link, from 30 s, gets a refusal with a hint; there is no deny on sleep - without
-        the hook the call would go through as before."""
-        from hooks import deny_hint
+    def test_a_long_sleep_in_front_goes_through_as_in_a_terminal(self):
+        """The fork: the hub has no rule of its own against a foreground `sleep` (the owner's decision: no limit a native
+        Claude Code or Codex does not have) — the whole command, its first link and a loop around it pass."""
         for command in ("sleep 30", "sleep 60 && tail -5 log", "sleep 120; hub status", "  sleep 1m", "sleep 20 15",
-                        "sleep 0.5m\ncat out", "sleep 300 | cat", "sleep 45 || true", "sleep 60  # waiting for the build",
-                        "sleep 60 >/dev/null", "sleep 120 2>&1 && tail log", "cd /srv/app && sleep 90 && tail -5 log",
-                        "sleep 60 &>/dev/null; ls"):
-            got = self.hook(command)["hookSpecificOutput"]
-            self.assertEqual((got["permissionDecision"], got["permissionDecisionReason"]),
-                             ("deny", deny_hint.SLEEP_HINT), command)
-        for word in ("run_in_background", "Monitor", "until", "hub run --until", "hub wait"):
-            self.assertIn(word, deny_hint.SLEEP_HINT)
-        # run_in_background is the first advice, and nothing says a shorter pause passes: Claude Code itself blocks a
-        # foreground sleep from ~25 s, so the 30 s the hook counts from is not a limit a session may use
-        hint = deny_hint.SLEEP_HINT
-        self.assertLess(hint.index("run_in_background"), min(hint.index(w) for w in ("Monitor", "hub run", "hub wait")))
-        self.assertNotIn("shorter", hint)
-        self.assertNotIn("lets through", hint)
+                        "cd /srv/app && sleep 90 && tail -5 log", "sleep 60 &>/dev/null; ls",
+                        "until [ -f done ]; do sleep 60; done", "while true; do sleep 300; done",
+                        "for i in 1 2 3 4 5; do ./ci.sh status | grep -q passed && break; sleep 40; done"):
+            self.assertIsNone(self.hook(command), command)
+        self.assertIsNone(self.hook("sleep 60; echo done", timeout=120000))
 
     def test_monitor_gets_the_reason_of_a_refusal_too(self):
         """Monitor runs a shell script (`until ...; do sleep 15; done`): a pkill in it was refused by the deny rule with no
-        reason, the hook stood on Bash only. The kill rules hold for it; the sleep rule does not — the waiting loop is what
-        Monitor is for."""
+        reason, the hook stood on Bash only. The kill rules hold for it; its waiting loop passes."""
         for command in ("pkill -f server.py", "kill $(pgrep -f server.py)", "ps | grep x | xargs kill"):
             got = self.hook(command, tool="Monitor")
             self.assertEqual(got["hookSpecificOutput"]["permissionDecisionReason"], platforms.current.KILL_HINT, command)
@@ -288,50 +276,8 @@ class SessionSettings(unittest.TestCase):
             self.assertIsNone(self.hook(command), command)
         self.assertIsNone(self.hook("hub send maps \"a `b`\"", tool="PowerShell"))   # the backtick there is the escape
 
-    def test_loop_with_long_sleep_in_front_gets_the_hint(self):
-        """Eval 2026-10-17: "wait for the pipeline" - 6 of 6 sessions waited with a foreground loop `for/until ... do ...
-        sleep 40; done`, holding the turn just like `sleep 240`. A sleep of 30 s or more in a for/while/until loop (in
-        the body or the condition) gets the same refusal; a short sleep in a loop, a loop in the background and a sleep
-        outside a loop that is not the first link pass."""
-        from hooks import deny_hint
-        for command in ("until [ -f done ]; do sleep 60; done", "while true; do sleep 300; done",
-                        "for i in 1 2 3 4 5; do ./ci.sh status | grep -q passed && break; sleep 40; done",
-                        "for i in $(seq 1 10); do\n  ./ci.sh status\n  sleep 30\ndone",
-                        "until ./ci.sh status | grep -q passed; do sleep 1m; done; ./ci.sh status",
-                        "cd svc && until grep -q ok deploy/status.txt 2>/dev/null; do sleep 45; done",
-                        "while ! test -f out; do echo wait; sleep 60 # waiting\ndone", "while sleep 40; do ls; done",
-                        "for i in 1 2; do if [ -f x ]; then break; else sleep 90; fi; done",
-                        "for f in a b; do (sleep 40); done", "while :; do { sleep 40; }; done",
-                        "if true; then while true; do sleep 60; done; fi", "time while true; do sleep 60; done",
-                        "for i in 1 2; do\n  sleep 30 \\\n  ; done", "for i in 1; do ls; done; for j in 2; do sleep 40; done",
-                        "for i in 1; do while true; do ls; done; sleep 50; done"):
-            got = self.hook(command)["hookSpecificOutput"]
-            self.assertEqual((got["permissionDecision"], got["permissionDecisionReason"]),
-                             ("deny", deny_hint.SLEEP_HINT), command)
-        for command in ("until [ -f done ]; do sleep 5; done", "for i in 1 2 3; do sleep 10; ls; done",
-                        "while true; do sleep 60; done &", "for i in 1 2; do sleep 60 & done; wait",
-                        "for i in 1; do echo 'sleep 60'; done", "for i in 1; do echo sleep 60; done",
-                        "for i in 1; do ls; done; echo x # sleep 60", "while read l; do echo $l; done <<EOF\nsleep 60\nEOF",
-                        "for i in 1; do sleep $N; done", "for i in 1; do ls; done && sleep 2",
-                        "for i in 1; do ls; done; sleep 60; echo done", "for f in a; do ls; done; sleep 45 && ./notify-done.sh",
-                        "for i in 1; do echo do sleep 60; done", "for i in 1; do echo [ -f done ]; done; sleep 60",
-                        "for i in 1; do sleep 32>log; done", "while read l; do echo $l; done<f.txt; sleep 60",
-                        "for f in a; do ls; done>out.txt; sleep 60"):
-            self.assertIsNone(self.hook(command), command)
         self.assertIsNone(self.hook("until [ -f x ]; do sleep 60; done", run_in_background=True))
         self.assertIsNone(self.hook("until [ -f x ]; do sleep 60; done", timeout=10000))
-
-    def test_short_and_background_sleep_pass(self):
-        for command in ("sleep 5", "sleep 29 && ls", "sleep 2; sleep 3", "echo a; sleep 60",
-                        "sleep 600 & echo $!", "sleep $N", "sleep infinity", "sleepy 60", "ls; # sleep 60",
-                        "sleep 60 && curl -s localhost:8080/health &", "sleep 60 | tee log &", "sleep 60&&make&",
-                        "echo 'sleep 60'", "make && sleep 60", "sleep 60 && cat <<EOF &\nbody\nEOF",
-                        "sleep 60 && grep -q x <<< s &", "sleep 60 && echo $((1<<2)) &\nls", "sleep 32>log",
-                        "sleep 302>/dev/null && ls", "sleep 60 && # it's\n make 'x' &"):
-            self.assertIsNone(self.hook(command), command)
-        self.assertIsNone(self.hook("sleep 600 && make", run_in_background=True))
-        self.assertIsNone(self.hook("sleep 60; echo done", timeout=10000))
-        self.assertIsNotNone(self.hook("sleep 60; echo done", timeout=120000))
 
     def test_the_hook_scripts_claude_calls_are_plain_files_of_the_code(self):
         """claude calls the hooks by path: they are .py files of the repo (the packages carry the code as .py with

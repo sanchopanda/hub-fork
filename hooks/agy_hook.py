@@ -4,7 +4,7 @@
 agy calls it with {"toolCall": {"name", "args"}, "conversationId", …} on stdin (the hooks file ~/.gemini/config/hooks.json, which the
 Antigravity host fills, hosts/agy.connect_hook) and takes {"decision": "deny", "reason": …} on stdout as a refusal; no output is a
 pass. The rules are not written here: a shell call (agy's `run_command`, its line is `CommandLine`) goes to hooks/deny_hint.reason
-as Claude's Bash call does — pkill and killall, a kill of the hub's own pid, a long foreground sleep… — so a rule changed there holds
+as Claude's Bash call does — pkill and killall, a kill of the hub's own pid, a backtick in `hub send "…"` — so a rule changed there holds
 on every engine.
 
 Only a hub session is held: HUB_SESSION is in its environment. The owner's own `agy` in a terminal has none and passes. A failure of

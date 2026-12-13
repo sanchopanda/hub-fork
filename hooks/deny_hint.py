@@ -17,11 +17,9 @@
   file into the text on purpose.
 - a mini-hub's relative path after `cd /abs/path` outside its folder: Claude Code checks it from the session's folder,
   not from where `cd` led, and refuses with a bare "denied": FULL_PATH_HINT — the full path.
-- `sleep N` of 30 s or more in the foreground: the whole command or its first link, possibly after `cd <folder> &&`,
-  or inside a for/while/until loop (SLEEP_HINT; 2026-10-17: sessions waited with a loop around `sleep 40`). Shorter, or
-  in the background (run_in_background, `&` anywhere in the command): let through.
+A foreground `sleep` of any length goes through, as in a terminal (the fork: no rule of the hub's own against it).
 
-Called for every Bash and Monitor call (Monitor runs a shell script too, without the sleep rule: waiting is what it is for)
+Called for every Bash and Monitor call (Monitor runs a shell script too)
 and every call of the PowerShell tool: one entry in the settings (hosts/common.write_hook_settings).
 A command that claude did not parse (`for ...; do ...; done`, heredoc) it hands to every entry with an `if` at once: 29
 entries on Windows were 29 python processes for one command, 20-37 s under load and past the timeout (2026-11-11), so
@@ -48,8 +46,7 @@ import os
 import sys
 
 # the words without which no rule below can fire, in lowercase, as parts of the call's raw JSON. "kill" is pkill, killall,
-# `xargs kill`, taskkill, os.kill and kill itself (not "skill": a letter before it is only p or task); "sleep" stands
-# as a whole word (a command; not "asleep"); then pgrep, Stop-Process (spps), Invoke-CimMethod (Terminate), .terminate(),
+# `xargs kill`, taskkill, os.kill and kill itself (not "skill": a letter before it is only p or task); then pgrep, Stop-Process (spps), Invoke-CimMethod (Terminate), .terminate(),
 # wmic; and the tool apply_patch, which the guards of a spec-mode executor and of a mini-hub hold by name, not by host.
 # pgrep, pidof and a loop matter only next to a kill; the text of `hub send` only with a backtick in the call
 # (quiet). A new rule adds its word here (tests.test_hint_quiet compares them on refused commands)
@@ -94,7 +91,7 @@ def quiet(raw):
         low = low.replace(escape, " ")
     if mentions(low, "hub") and "`" in low:   # the text of hub send in double quotes: see hub_text_runs
         return False
-    return not (any(word in low for word in KEYWORDS) or mentions(low, "kill", ("p", "task")) or mentions(low, "sleep"))
+    return not (any(word in low for word in KEYWORDS) or mentions(low, "kill", ("p", "task")))
 
 
 def read_input():
@@ -194,27 +191,6 @@ PS_BY_PID = re.compile(r"\b(?:stop-process|spps|kill|taskkill(?:\.exe)?)\b([^;|\
 HUB_PID_HINT = ("This is a process of the hub itself (hub-up, the core) — it must not be killed: the whole hub, the sessions "
                 "and the page die with it. Kill only your own process: remember its PID at launch (`$!` in Bash) or find it "
                 "by its command line.")
-# `sleep 40`, `cd x && sleep 1m 30s >/dev/null && ...`: the first link (after cd), on the original command; it is followed by the end
-# of the link, a redirection or a comment. A number right next to `>` is not a time: `sleep 32>log` is a redirection of fd 32
-NUM = re.compile(r"(\d+(?:\.\d+)?)([smhd]?)")
-SLEEP = re.compile(r"\A\s*(?:cd[ \t]+\S+[ \t]*(?:&&|;)[ \t]*)?sleep((?:[ \t]+\d+(?:\.\d+)?[smhd]?(?![\w.<>]))+)[ \t]*"
-                   r"(?:\Z|;|\n|&&|\||\d*[<>]|&>|(?<=[ \t])#)")
-# background or heredoc anywhere in the command (even in quotes: in doubt, silence): a single `&`, not `&&`, `2>&1`, `&>`, `|&`
-UNSURE = re.compile(r"(?<![&>|])&(?![&>])|<<")
-# words and separators of the command: for finding sleep inside a loop (on the command without quotes and comments)
-WORD = re.compile(r"[;&|(){}\n]|[^\s;&|(){}]+")
-DURATION = re.compile(r"\d+(?:\.\d+)?[smhd]?")
-DONE = re.compile(r"done(?:\d*[<>].*)?")   # `done>out.txt`, `done<list` also end the loop
-# words after which a command stands again: `then sleep 60`, `sudo sleep 60`, `while sleep 40`
-PREFIX = ("then", "else", "elif", "if", "!", "time", "sudo", "nohup", "nice", "exec", "command", "while", "until")
-SLEEP_MIN = 30
-UNIT = {"": 1, "s": 1, "m": 60, "h": 3600, "d": 86400}
-SLEEP_HINT = ("A foreground `sleep` holds the turn: the session's messages wait for the command to end (Claude Code itself "
-              "blocks it from ~25 s). To wait for a process, a file or a port — run the command with run_in_background "
-              "(a notification comes when it ends; do not poll its output) or Monitor with an until loop; a wait of "
-              "hours, or one that must outlive a hub restart — `hub run --until 6h \"<command>\"` (the result comes "
-              "as a message); a time — `hub schedule add --at`; a person's answer — hub wait \"<what we wait for and "
-              "where>\".")
 QUOTES_HINT = ("The text of this command is in double quotes and has backticks in it: the shell runs them on your side "
                "before hub gets the text — the words between backticks never arrive and the command inside them is "
                "executed. Put the text in single quotes (an apostrophe inside it as '\\''), or in a file and pass "
@@ -474,46 +450,6 @@ def kills_hub(command, shell="bash"):
     return bool(pids and pids & hub_pids())
 
 
-def seconds(spec):
-    return sum(float(n) * UNIT[u] for n, u in NUM.findall(spec))
-
-
-def long_sleep(command):
-    if UNSURE.search(command):
-        return False
-    m = SLEEP.match(command)
-    if m:
-        return seconds(m.group(1)) >= SLEEP_MIN
-    return loop_sleep(bare(command).replace("\\\n", " ")) >= SLEEP_MIN
-
-
-def loop_sleep(text):
-    """The longest `sleep N` where a command stands inside a for/while/until loop (the condition and the body up to its
-    done), in seconds. Words where an argument stands (`echo do sleep 60`, `[ -f done ]`) are not a command. Whatever it
-    did not parse (`sudo -n sleep`, `sleep infinity`, select) is 0: in doubt, silence."""
-    words, depth, loop, at_cmd, longest = WORD.findall(text), 0, False, True, 0
-    for i, w in enumerate(words):
-        if w in ";&|(){}\n":
-            at_cmd = True
-            continue
-        if not at_cmd:
-            continue
-        at_cmd = w in PREFIX or w == "do"
-        if w in ("for", "while", "until"):
-            loop = True
-        elif w == "do":
-            depth += 1
-        elif depth and DONE.fullmatch(w):
-            depth -= 1
-            loop = depth > 0
-        elif w == "sleep" and loop:
-            n, j = 0, i + 1
-            while j < len(words) and DURATION.fullmatch(words[j]):
-                n, j = n + seconds(words[j]), j + 1
-            longest = max(longest, n)
-    return longest
-
-
 GIT = re.compile(AT + r"git[ \t]+(commit|push)(?=\s|$|[;&|)`])", re.M)
 from hooks.repo_rules import PATCH_PATH   # noqa: E402 — apply_patch's paths, one regex for both
 MINIHUB_HINT = ("You are a mini-hub: the mini-hub's folder is edited through an executor — `hub task run <name> "
@@ -615,7 +551,7 @@ def minihub_reason(tool, tool_input, cwd, rules, shell_writes=False):
 
 
 def reason(tool_input, tool="Bash", cwd=None, rules=(), shell_writes=False):
-    monitor = tool == "Monitor"   # a shell script like Bash's: the same rules, but no sleep rule (waiting is its job)
+    monitor = tool == "Monitor"   # a shell script like Bash's: the same rules
     why = minihub_reason("Bash" if monitor else tool, tool_input, cwd, rules, shell_writes)
     if why:
         return why
@@ -631,12 +567,6 @@ def reason(tool_input, tool="Bash", cwd=None, rules=(), shell_writes=False):
         return None
     if hub_text_runs(command):
         return QUOTES_HINT
-    if monitor:
-        return None
-    timeout = tool_input.get("timeout")
-    short = isinstance(timeout, (int, float)) and timeout < SLEEP_MIN * 1000   # the call itself will be cut off earlier
-    if not tool_input.get("run_in_background") and not short and long_sleep(command):
-        return SLEEP_HINT
     return None
 
 

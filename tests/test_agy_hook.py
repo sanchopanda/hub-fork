@@ -45,10 +45,12 @@ class Hook(unittest.TestCase):
         self.assertIsNone(call("write_to_file", {"TargetFile": "/tmp/x", "CodeContent": "pkill -f node"}))
 
     def test_the_rules_are_the_ones_of_the_other_engines(self):
-        # the same source as Claude's and Codex's sessions: a long foreground sleep gets its hint here too
-        got = call("run_command", {"CommandLine": "sleep 120"})
+        # the same source as Claude's and Codex's sessions: a backtick in hub send's double quotes gets its hint here
+        # too, and a long foreground sleep passes there as here
+        got = call("run_command", {"CommandLine": "hub send maps \"run `hub status`\""})
         self.assertEqual(got["decision"], "deny")
-        self.assertIn("sleep", got["reason"].lower())
+        self.assertIn("backticks", got["reason"])
+        self.assertIsNone(call("run_command", {"CommandLine": "sleep 120"}))
 
     def test_garbage_input_passes(self):
         done = subprocess.run([sys.executable, HOOK], input="not json", capture_output=True, text=True,

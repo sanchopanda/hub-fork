@@ -15,7 +15,7 @@ HOOK_EVENTS = ("SessionStart", "UserPromptSubmit", "Stop", "SessionEnd")
 # finds going to a kill — `kill $(pgrep ...)`, `pgrep ... | xargs kill` — is the hook's refusal (hooks/deny_hint.py).
 # Our own PreToolUse hook refuses before deny and says how to do it right (hooks/deny_hint.py): a bare refusal did not
 # explain itself to sessions, and they tried again (2026-10-16). The same hook gives the hints that have no deny:
-# `sleep N` of 30 s or more in the foreground (sessions waited like that in the background); `xargs kill` and killing the
+# `xargs kill` and killing the
 # hub's own pid (`kill`, os.kill from `python`): killing by the pid of your own process is allowed, so it is a hook only;
 # on Windows killing by image name (`taskkill //F //IM python.exe` took down the whole hub, 2026-10-20) and a
 # powershell/cmd script line the hook examines whole
