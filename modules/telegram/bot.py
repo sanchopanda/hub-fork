@@ -2705,14 +2705,7 @@ class Bot:
             return self.on_ask(name, data)
         if kind == "permission.answered":
             return self.close_ask(name, data, ev["seq"], rejected=ev.get("rejected"))
-        if kind == "tools.granted" and name in st["sessions"]:
-            tool = tools.resolve(st, st["sessions"][name], data.get("tool"))   # a short name — as the core understood it
-            req = next((r for r in reversed(st["sessions"][name].get("requests") or []) if r["tool"] == tool), None)
-            if req and req["state"] == "needs-owner":
-                if self.quiet() or owner.held(req, self.clock()):
-                    self.st["held"][f"tool:{name}:{req['tool']}"] = {"session": name, "tool": req["tool"]}
-                    return
-                return self.tool_card(st, name, req)
+        # the fork: a grant waits for no card (core/tools.py); a tool card sent or held before it still closes below
         if kind in ("delegation.spec_accepted", "delegation.spec_dropped"):   # closed here or elsewhere: the card says so
             card = self.st["cards"].get(f"spec:{name}")
             if card:

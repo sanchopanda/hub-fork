@@ -95,8 +95,9 @@ class Escaping(Case):
         self.j.append("catalog.loaded", None, {"tools": {"x<i>y": {"kind": "mcp", "risk": ["owner-data"], "server": {}}}})
         self.j.append("session.requested", "w", {"cwd": "/w", "session_id": "w"})
         self.j.append("session.started", "w", {"session_id": "w"})
-        self.j.append("tools.granted", "w", {"tool": "x<i>y", "channel": "session", "owner": False, "sender": "hub"})
         self.bot.tick()
+        # a card left from before the fork granted risky tools at once (held while quiet, sent later)
+        self.bot.tool_card(self.bot.reader.state, "w", {"tool": "x<i>y", "why": None})
         text = self.fake.sent()[-1]["text"]
         self.assertIn("x&lt;i&gt;y", text)
         self.assertNotIn("x<i>y", text)

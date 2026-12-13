@@ -149,8 +149,9 @@ class CardClosedInPlace(test_telegram_flow.Flow):
         self.j.append("catalog.loaded", None, {"tools": {"browser:mac": {"kind": "mcp", "risk": ["owner-data"], "server": {}}}})
         self.j.append("tools.requested", "w", {"tool": "browser:mac", "why": "open the page " * 400,
                                                "channel": "session", "sender": "w", "owner": False})
-        self.j.append("tools.granted", "w", {"tool": "browser:mac", "channel": "session", "owner": False, "sender": "hub"})
         self.bot.tick()
+        # a card left from before the fork granted risky tools at once (held while quiet, sent later)
+        self.bot.tool_card(self.bot.reader.state, "w", self.bot.reader.state["sessions"]["w"]["requests"][-1])
         (card,) = self.cards(1)
         self.bot.save()                                                  # the card text survives a save
         before = len(self.fake.sent())

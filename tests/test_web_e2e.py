@@ -11045,8 +11045,10 @@ class PageInChrome(test_web.WebTest):
         self.ev("dialog.opened", "tty", waitingFor="permission")
         self.ev("dialog.opened", "ttq", waitingFor="permission")
         self.j.append("catalog.loaded", None, {"tools": {"stripe@s": {"kind": "plugin", "risk": ["money"], "path": "/x"}}})
+        # the fork: the hub's grant of a risky tool connects it — nothing left to answer from the page, so ttq is
+        # "working" like tty
         self.ev("tools.requested", "ttq", tool="stripe@s", why="invoice", channel="session", owner=False, sender="ttq")
-        self.ev("tools.granted", "ttq", tool="stripe@s", channel="session", owner=False, sender="hub")   # the owner decides
+        self.ev("tools.granted", "ttq", tool="stripe@s", channel="session", owner=False, sender="hub")
         # a permission via a turn form (dialog with pending — same for the stream-json host): answered on the page, no
         # terminal needed
         self.ev("permission.requested", "prm", request_id="p1", tool="Bash", input={"command": "ls"})
@@ -11062,9 +11064,9 @@ class PageInChrome(test_web.WebTest):
         # the row icon follows the status (review round 6): a window without a form gets the working icon, waiting ones the
         # question icon
         self.assertEqual(got[3]["eval"], [False, "", "waits for an answer in the terminal window — hub attach tty", "busy"])
-        self.assertEqual(got[4]["eval"], [True, "waiting for you", "waits for an answer in the terminal window — hub attach ttq", "dialog"])
-        self.assertIn("Waiting for you·2", got[5]["eval"])                      # ttq, prm
-        self.assertEqual(got[6]["eval"], "2 waiting for you2 working1 idle")     # ttq, prm; tty, bg (background); hub
+        self.assertEqual(got[4]["eval"], [False, "", "waits for an answer in the terminal window — hub attach ttq", "busy"])
+        self.assertIn("Waiting for you·1", got[5]["eval"])                      # prm
+        self.assertEqual(got[6]["eval"], "1 waiting for you3 working1 idle")     # prm; tty, ttq, bg (background); hub
         self.assertEqual([got[7]["eval"][i] for i in (0, 1, 3)], [True, "waiting for you", "dialog"])
         self.assertNotIn("terminal window", got[7]["eval"][2])
 
@@ -20697,23 +20699,7 @@ class PageInChrome(test_web.WebTest):
                         {"until": "!!document.querySelector('.menu-item')"}, {"eval": items})
         self.assertTrue(got[4]["until"], got)
         self.assertEqual(got[5]["eval"], ["Skills and MCP", "Put to sleep"], got)   # no "Remove from the list"
-        # a parked session waiting for you (tool request) has no "Remove", like a sleeping one with a question: it would
-        # vanish
-        self.ev("session.requested", "c", session_id="s-c", cwd="/w", channel="cli", owner=True)
-        self.ev("session.started", "c", session_id="s-c")
-        self.j.append("catalog.loaded", None, {"tools": {"stripe@s": {"kind": "plugin", "risk": ["money"], "path": "/x"}}})
-        self.ev("tools.requested", "c", tool="stripe@s", why="invoice", channel="session", owner=False, sender="c")
-        self.ev("tools.granted", "c", tool="stripe@s", channel="session", owner=False, sender="hub")   # the owner decides
-        self.ev("session.parked", "c", channel="core", why="idle")
-        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/c"}, {"until": "main.dataset.for === 'c'"}, {"wait": "More"},
-                        {"eval": "(document.querySelector('main .menu-btn').click(), 1)"},
-                        {"until": "!!document.querySelector('.menu-item')"}, {"eval": items},
-                        {"eval": "(fetch('/api/snapshot').then((r) => r.json()).then((j) => { window.__c = "
-                                 "j.sessions.find((x) => x.name === 'c'); }), 1)"},
-                        {"until": "window.__c && [window.__c.parked, window.__c.status]"})
-        self.assertEqual(got[-1]["until"], [True, "waiting"], got)   # the case condition: parked and waiting for you
-        self.assertTrue(got[4]["until"], got)
-        self.assertNotIn("Remove from the list", got[5]["eval"], got)
+        # (a parked session waiting for a tool card no longer arises: the fork grants a risky tool at once)
 
 
     def test_search_does_not_find_what_the_owner_sends_while_it_is_open(self):
