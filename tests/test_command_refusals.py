@@ -210,16 +210,15 @@ class OwnerWordToTheSender(Base):
                 why = self.ev("task.run_requested", f"maps-{ref}", task="fix it", **{"for": ref}, **MAPS)
                 self.assertIn("--for", why or "")
 
-    def test_risky_tools_still_wait_for_the_owner(self):
-        # the owner's word to a session is not a "yes" to a risky tool for its executor: the owner or the hub decides that
+    def test_risky_tools_start_with_the_executor(self):
+        # the fork: a risky tool waits for no one — the executor starts with it
         self.assertIsNone(self.ev("task.run_requested", "maps-ml", task="mail", tools=["mail"],
                                   **{"for": self.said("maps")}, **MAPS))
-        self.assertEqual(self.st["runs"]["maps-ml"]["ask"], ["mail"])
+        self.assertEqual((self.st["runs"]["maps-ml"]["tools"], self.st["runs"]["maps-ml"].get("ask")), (["mail"], None))
 
-    def test_a_granted_tool_by_a_session_still_needs_the_hub(self):
-        why = self.ev("tools.granted", "notes", tool="mail", **{"for": self.said("maps")}, **MAPS)
-        self.assertIn("--for", why or "")
-        self.assertNotIn("their message to you too", why)   # here one's own word does not count — and there is no such hint
+    def test_a_session_grants_a_risky_tool_to_another(self):
+        self.assertIsNone(self.ev("tools.granted", "notes", tool="mail", **{"for": self.said("maps")}, **MAPS))
+        self.assertIn("mail", self.st["sessions"]["notes"]["tools"])
 
 
 class CleaningDoesNotHoldTheTick(unittest.TestCase):

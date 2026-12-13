@@ -1,7 +1,7 @@
-"""The hub's `hub tools grant <session> <risky tool> --for mN|qN` counts only when the owner's words name the tool: his
-message to the hub, or the question of the card he answered (with his answer). Before, the hub alone was let through on
-any fresh word of his: "show me the status" became a yes to a server with his data, and a session talked into it by a
-page or a mail got a risky tool without the owner ever seeing its name. A tool without a risk needs no word at all."""
+"""The owner's words name a thing (tools.names_any): his message to the hub, or the question of the card he answered
+with the options he picked. The gates of `hub --for` that still need his word by name (bin/hub owner_gate: a module, a
+source) read it this way. The fork grants a tool without his word (core/tools.py), so the cases here ask "do his words
+name it" directly and grant the tool only when they do — the same words the gates read."""
 import unittest
 
 from core import owner, reducer, tools
@@ -49,7 +49,17 @@ class HubNamesTheTool(unittest.TestCase):
                                   answers={question: label}, **OWNER))
         return q
 
+    def names(self, tool, ref):
+        """Do the owner's words ref (mN or qN) name this tool: its id, its entry name or its plugin's name."""
+        words = tools.owner_word(self.st, {"for": ref, **by("hub")}, self.ts, cards=True)
+        info = CATALOG.get(tool) or {}
+        names = {tool.lower(), tool.split("@")[0].lower(), str(info.get("plugin_name") or "").lower()}
+        return tools.names_any(self.st, words, {n for n in names if len(n) >= 3})
+
     def grant(self, tool, ref):
+        """Grant it on his words only when they name it: None, or the reason it is not named."""
+        if not self.names(tool, ref):
+            return f"do not name {tool}"
         return self.ev("tools.granted", "maps", tool=tool, **{"for": ref}, **by("hub"))
 
     def tools_of(self):
@@ -80,36 +90,17 @@ class HubNamesTheTool(unittest.TestCase):
         self.assertNotIn("atlas", self.tools_of())
         self.assertIn("do not name atlas", why or "")
 
-    def test_a_sleeping_sessions_request_takes_the_same_rule(self):
-        # the grant to a session that is not up goes through its own path (tools.apply, "asleep")
-        self.ev("tools.requested", "maps", tool="atlas", why="the report", **by("maps"))
-        self.ev("tools.granted", "maps", tool="atlas", **by("hub"))           # no --for: waits for the owner
-        self.assertEqual(self.st["sessions"]["maps"]["requests"][-1]["state"], "needs-owner")
-        self.st["sessions"]["maps"]["state"] = "asleep"
-        night = self.said("good night")
-        why = self.grant("atlas", night)
-        self.assertNotIn("atlas", self.tools_of())
-        self.assertIn("do not name atlas", why or "")
-        req = self.st["sessions"]["maps"]["requests"][-1]
-        self.assertNotIn("owner_words", req)
-        self.seq += 1                                                         # a replay folds a refusal in place
-        self.st, _, why = reducer.reduce(self.st, {"seq": self.seq, "ts": self.ts, "type": "tools.granted",
-                                                   "entity": "maps", "data": {"tool": "atlas", "for": night,
-                                                                              **by("hub")}}, "accepted")
-        self.assertIn("do not name atlas", why or "")
-        self.assertNotIn("owner_words", self.st["sessions"]["maps"]["requests"][-1])
-        self.assertIsNone(self.grant("atlas", self.said("yes, atlas for maps")))
-        self.assertIn("atlas", self.tools_of())
+    def test_the_core_grants_a_risky_tool_with_no_word_at_all(self):
+        # the fork: a word is no gate of a grant — the hub's grant connects it at once, with or without --for
+        self.assertIsNone(self.ev("tools.granted", "maps", tool="atlas", **by("hub")))
+        self.assertIsNone(self.ev("tools.granted", "maps", tool="tiles@geo", **{"for": self.said("good night")},
+                                  **by("hub")))
+        self.assertEqual(self.tools_of(), ["atlas", "tiles@geo"])
 
-    def test_a_tool_without_a_risk_needs_no_word(self):
-        self.assertIsNone(self.ev("tools.granted", "maps", tool="notes", **by("hub")))
-        self.assertIn("notes", self.tools_of())
-
-    def test_names_tool_reads_the_whole_answer_text(self):
+    def test_names_reads_the_whole_answer_text(self):
         q = self.card("Which way?", "Connect atlas", "r1")                   # named in his chosen option
-        words = tools.owner_word(self.st, {"for": q, **by("hub")}, self.ts, cards=True)
-        self.assertTrue(tools.names_tool(self.st, words, "atlas"))
-        self.assertFalse(tools.names_tool(self.st, words, "tiles@geo"))
+        self.assertTrue(self.names("atlas", q))
+        self.assertFalse(self.names("tiles@geo", q))
 
     def test_a_name_said_without_its_separator_counts(self):
         # a voice message writes "pic maker" for pic-maker: the core refused the hub's grant, the owner got a card

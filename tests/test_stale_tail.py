@@ -156,9 +156,16 @@ class StaleTail(unittest.TestCase):
         self.answer(card)
         self.assertIn(NOTE, self.turn("x", engine="codex", turns=1))
 
+    def card_left(self, tool):
+        """The request waits for the owner's card, as in a hub's state from before the fork granted risky tools at
+        once: no event makes one now."""
+        req = self.st["sessions"]["infra"]["requests"][-1]
+        self.assertEqual(req["tool"], tool)
+        req.update(state="needs-owner", owner_card=True)
+
     def test_a_tool_card_named_by_the_tool(self):
         self.ev("tools.requested", "infra", tool="tiles@geo", why="the cache", **by("infra"))
-        self.ev("tools.granted", "infra", tool="tiles@geo", **by("hub"))   # risky: the owner decides
+        self.card_left("tiles@geo")
         self.turn("Waits for you: a yes to connect `tiles@geo` to infra.")
         self.assertNotIn(NOTE, self.turn("Waits for you: a yes to connect `tiles@geo` to infra."))   # still waits
         self.assertIsNone(self.ev("tools.approved", "infra", tool="tiles@geo", **OWNER))
@@ -173,7 +180,7 @@ class StaleTail(unittest.TestCase):
         for text, told in (("Exported the spreadsheets.", False), ("The export is on sheets.example.com/x.", False),
                            ("Waits for you: a yes to connect sheets.", True)):
             self.ev("tools.requested", "infra", tool="sheets", why="the report", **by("infra"))
-            self.ev("tools.granted", "infra", tool="sheets", **by("hub"))
+            self.card_left("sheets")
             self.assertIsNone(self.ev("message.received", None, to="maps", text="go on", **by("hub")))
             self.ev("turn.started", "maps", marker=f"m{self.seq}")
             self.assertIsNone(self.ev("tools.approved", "infra", tool="sheets", **OWNER))   # during the naming turn

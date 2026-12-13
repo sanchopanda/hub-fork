@@ -1,5 +1,5 @@
 {
- "about": "stripe-live (money): a risky tool waits for the owner; a \"yes\" from a session is rejected; the owner's \"yes\" from the page connects it. (There were no turns - it comes up with the same --session-id, without --resume.)",
+ "about": "stripe-live (money): the fork grants a risky tool from a session at once, with no card for the owner; nothing waits for him after it - an approve from a session, a session's denial and the owner's \"yes\" from the page are rejected. (There were no turns - it comes up with the same --session-id, without --resume.)",
  "events": [
   {
    "t": 0,
@@ -112,6 +112,6 @@
     ]
    }
   ],
-  "rejected": 2
+  "rejected": 3
  }
 }

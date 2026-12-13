@@ -119,19 +119,19 @@ class RepoToolsLive(test_stream_hubd.StreamHubdTest):
         self.assertEqual(self.events("task.run_failed"), [])
         return self.sess("maps-job")
 
-    def test_a_tool_the_repo_brings_gets_no_card_and_the_other_risky_one_does(self):
+    def test_a_tool_the_repo_brings_is_had_and_the_other_risky_one_is_granted(self):
         x = self.run_task({"conduit": CONDUIT})
-        self.assertEqual({r["tool"]: r["state"] for r in x["requests"]},
-                         {"conduit": "granted", "mail": "needs-owner"})
+        self.assertEqual({r["tool"]: r["state"] for r in x["requests"]}, {"conduit": "granted"})
+        self.assertIn("mail", x["tools"])                                              # the fork: no card for it
         (spawn,) = [e for e in self.events("session.requested") if e["entity"] == "maps-job"]
         self.assertEqual(spawn["data"]["repo_tools"], ["conduit"])                     # the fact is in the journal
         (d,) = [d for d in self.hub.state["delegations"].values() if d["session"] == "maps-job"]
         self.assertIn("Already available", d["context"])
 
-    def test_a_repo_without_the_server_asks_for_both(self):
+    def test_a_repo_without_the_server_gets_both_from_the_catalog(self):
         x = self.run_task({"wiki": {"type": "http", "url": "https://wiki.example.test/mcp"}})
-        self.assertEqual({r["tool"]: r["state"] for r in x["requests"]},
-                         {"conduit": "needs-owner", "mail": "needs-owner"})
+        self.assertEqual(x["requests"], [])
+        self.assertEqual([t for t in x["tools"] if t in ("conduit", "mail")], ["conduit", "mail"])
         (spawn,) = [e for e in self.events("session.requested") if e["entity"] == "maps-job"]
         self.assertEqual(spawn["data"].get("repo_tools", []), [])
 

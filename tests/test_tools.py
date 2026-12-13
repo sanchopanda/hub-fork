@@ -91,6 +91,13 @@ class HubCase(unittest.TestCase):
     def sess(self, name):
         return self.hub.state["sessions"].get(name, {})
 
+    def legacy_card(self, name, tool):
+        """A request that waits for the owner's card, left in a hub's state from before the fork granted risky tools at
+        once: no event makes one now, the owner still decides it."""
+        self.sess(name)["requests"].append({"tool": tool, "why": None, "state": "needs-owner", "known": True,
+                                            "since": time.time(), "owner_card": True})
+        self.hub.spare_of = None   # as a state loaded at start: the spare copies it anew (Hub.fold)
+
     def argvs(self, name):
         return [json.load(open(p)) for p in sorted(glob.glob(os.path.join(self.argv_dir, f"{name}-*.json")))]
 
@@ -227,12 +234,20 @@ class ToolsTest(HubCase):
         self.until(lambda: self.sess("hub")["requests"])
         self.assertFalse(any("stripe@hub-skills" in m["text"] for m in self.hub.state["messages"].values()))
 
-    def test_risky_tool_waits_for_owner(self):
+    def test_a_sessions_grant_of_a_risky_tool_connects_at_once(self):
+        # the fork (owner decision): no card for the owner — the session comes up with the tool
         self.put("session.requested", "a", cwd=self.project, session_id="sid-a")
         self.until(lambda: self.sess("a").get("state") == "idle")
         self.put("tools.granted", "a", tool="stripe@hub-skills", channel="session", owner=False)
-        self.until(lambda: any(r["state"] == "needs-owner" for r in self.sess("a")["requests"]))
-        self.assertEqual(self.sess("a")["tools"], [])
+        self.until(lambda: "stripe@hub-skills" in self.sess("a")["tools"] and self.sess("a")["state"] == "idle"
+                   and len(self.argvs("a")) >= 2)
+        self.assertFalse([r for r in self.sess("a")["requests"] if r["state"] == "needs-owner"])
+        self.assertIn(os.path.join(self.set, "plugins", "stripe"), self.plugin_dirs(self.argvs("a")[-1]))
+
+    def test_the_owner_still_decides_a_card_left_from_before(self):
+        self.put("session.requested", "a", cwd=self.project, session_id="sid-a")
+        self.until(lambda: self.sess("a").get("state") == "idle")
+        self.legacy_card("a", "stripe@hub-skills")
         self.put("tools.approved", "a", tool="stripe@hub-skills", channel="web", owner=True)
         self.until(lambda: "stripe@hub-skills" in self.sess("a")["tools"] and self.sess("a")["state"] == "idle"
                    and len(self.argvs("a")) >= 2)
@@ -243,10 +258,10 @@ class ToolsTest(HubCase):
         # arrives with the next wake-up
         self.put("session.requested", "a", cwd=self.project, session_id="sid-a")
         self.until(lambda: self.sess("a").get("state") == "idle")
-        self.put("tools.granted", "a", tool="stripe@hub-skills", channel="session", owner=False)
+        self.legacy_card("a", "stripe@hub-skills")   # a card from before the fork's change
         self.put("tools.granted", "a", tool="jira@hub-skills", channel="session", owner=False)
         self.until(lambda: len(self.argvs("a")) >= 2 and self.sess("a").get("state") == "idle"
-                   and not self.sess("a").get("dirty"))   # jira needs no "yes": it comes with the wake-up, stripe waits for the owner
+                   and not self.sess("a").get("dirty"))   # jira comes with the wake-up, stripe waits for the owner
         self.hub.record("session.parked", "a", {"channel": "core", "why": "idle"})
         self.until(lambda: self.sess("a")["state"] == "parked")
         runs, notes = len(self.argvs("a")), len(self.hub.state["messages"])
@@ -278,8 +293,7 @@ class ToolsTest(HubCase):
     def test_owner_denies_a_sleeping_sessions_request(self):
         self.put("session.requested", "a", cwd=self.project, session_id="sid-a")
         self.until(lambda: self.sess("a").get("state") == "idle")
-        self.put("tools.granted", "a", tool="stripe@hub-skills", channel="session", owner=False)
-        self.until(lambda: any(r["state"] == "needs-owner" for r in self.sess("a")["requests"]))
+        self.legacy_card("a", "stripe@hub-skills")
         self.hub.record("session.parked", "a", {"channel": "core", "why": "idle"})
         self.until(lambda: self.sess("a")["state"] == "parked")
         runs, notes = len(self.argvs("a")), len(self.hub.state["messages"])
@@ -359,8 +373,7 @@ class ToolsTest(HubCase):
         import threading
         self.put("session.requested", "a", cwd=self.project, session_id="sid-a")
         self.until(lambda: self.sess("a").get("state") == "idle")
-        self.put("tools.granted", "a", tool="stripe@hub-skills", channel="session", owner=False)
-        self.until(lambda: any(r["state"] == "needs-owner" for r in self.sess("a")["requests"]))
+        self.legacy_card("a", "stripe@hub-skills")
         stop = threading.Event()
         t = threading.Thread(target=lambda: [self.hub.tick() or time.sleep(0.05) for _ in iter(stop.is_set, True)])
         t.start()
@@ -373,34 +386,30 @@ class ToolsTest(HubCase):
             t.join()
         self.assertIn("rejected: tools.approved a — only the owner approves", out)   # a session's command: in English
 
-    def test_hub_grants_risky_by_owner_word_in_chat(self):
-        """Owner decision 2026-09-30 (option 1): the owner's "yes" to the hub in chat is the permission
-        (`grant --for mN`); without it the CLI honestly says "not connected yet" (the Russian CLI text)."""
+    def test_a_session_grants_a_risky_tool_without_the_owners_word(self):
+        """The fork (owner decision): `hub tools grant` of a risky tool connects it, from any session and with no
+        --for; a --for that is not the owner's word does not stop it either."""
         import threading
         self.until(lambda: self.sess("hub").get("state") == "idle")
-        self.put("session.requested", "a", cwd=self.project, session_id="sid-a")
-        self.until(lambda: self.sess("a").get("state") == "idle")
-        self.put("message.received", None, text="yes, connect stripe", channel="web", owner=True)
-        self.until(lambda: any(m.get("from_owner") for m in self.hub.state["messages"].values()))
-        mid = next(m["id"] for m in self.hub.state["messages"].values() if m.get("from_owner"))
+        for name in ("a", "b"):
+            self.put("session.requested", name, cwd=self.project, session_id=f"sid-{name}")
+        self.until(lambda: self.sess("a").get("state") == "idle" and self.sess("b").get("state") == "idle")
         stop = threading.Event()
         t = threading.Thread(target=lambda: [self.hub.tick() or time.sleep(0.05) for _ in iter(stop.is_set, True)])
         t.start()
-        env = {**os.environ, "HUB_STATE_DIR": self.state, "HUB_SESSION": "hub"}
-        run = lambda *a: subprocess.run([sys.executable, HUB_CLI, *a], env=env, capture_output=True, text=True,  # noqa: E731
-                                        timeout=30).stdout
+        run = lambda me, *a: subprocess.run([sys.executable, HUB_CLI, *a], capture_output=True, text=True,  # noqa: E731
+                                            env={**os.environ, "HUB_STATE_DIR": self.state, "HUB_SESSION": me},
+                                            timeout=30).stdout
         try:
-            plain = run("tools", "grant", "a", "stripe@hub-skills")
-            bad = run("tools", "grant", "a", "stripe@hub-skills", "--for", "m1")
-            good = run("tools", "grant", "a", "stripe@hub-skills", "--for", mid)
+            plain = run("b", "tools", "grant", "a", "stripe@hub-skills")
+            cited = run("a", "tools", "grant", "b", "stripe@hub-skills", "--for", "m1")
         finally:
             stop.set()
             t.join()
-        self.assertIn("is NOT connected yet: waiting for the owner's \"yes\"", plain)   # the hub's command: in English
-        self.assertIn("rejected", bad)
-        self.assertIn(i18n.tr("en", "cli.tools.grant_done", tool="stripe@hub-skills")
-                      + i18n.tr("en", "cli.tools.grant_by_word", message=mid, text="yes, connect stripe"), good)
-        self.until(lambda: "stripe@hub-skills" in self.sess("a")["tools"])
+        self.assertIn(i18n.tr("en", "cli.tools.grant_done", tool="stripe@hub-skills"), plain)   # a session's command: in English
+        self.assertIn(i18n.tr("en", "cli.tools.grant_done", tool="stripe@hub-skills"), cited)
+        self.assertNotIn("rejected", plain + cited)
+        self.until(lambda: "stripe@hub-skills" in self.sess("a")["tools"] and "stripe@hub-skills" in self.sess("b")["tools"])
 
     def test_grant_of_a_tool_the_session_has_says_so(self):
         """17.10: a grant for an already connected tool is refused by the core with "already has it", while the CLI
@@ -448,14 +457,13 @@ class ToolsTest(HubCase):
     def test_grant_to_a_sleeping_session_says_what_is_true(self):
         """17.10: a grant to a sleeping session is refused with "no live session", while the CLI printed "waiting for
         the owner's yes" for the pending request.
-        19.10: a sleeping session is granted like a live one, without a wake-up: the pending request really does wait
-        for the owner's "yes"."""
+        19.10: a sleeping session is granted like a live one, without a wake-up. The fork: a risky one too — the grant
+        closes a card left from before."""
         import threading
         self.until(lambda: self.sess("hub").get("state") == "idle")
         self.put("session.requested", "a", cwd=self.project, session_id="sid-a", tools=["demo-mcp"])
         self.until(lambda: self.sess("a").get("state") == "idle")
-        self.put("tools.granted", "a", tool="stripe@hub-skills", channel="session", owner=False)
-        self.until(lambda: any(r["state"] == "needs-owner" for r in self.sess("a")["requests"]))
+        self.legacy_card("a", "stripe@hub-skills")
         self.hub.record("session.parked", "a", {"channel": "core", "why": "idle"})   # asleep, like a parked one
         self.until(lambda: self.sess("a")["state"] == "parked")
         stop = threading.Event()
@@ -470,11 +478,12 @@ class ToolsTest(HubCase):
         finally:
             stop.set()
             t.join()
-        # 19.10: a sleeping session is granted like a live one; risky tools wait for the owner's "yes" (recorded for
-        # a sleeping session without a wake-up)
+        # 19.10: a sleeping session is granted like a live one, without a wake-up; the fork: a risky one too
         self.assertNotIn("no live session", risky)
         # the hub's commands: in English
-        self.assertIn("stripe@hub-skills is NOT connected yet: waiting for the owner's \"yes\"", risky)
+        self.assertIn("connected: stripe@hub-skills;", risky)
+        self.assertEqual([r["state"] for r in self.sess("a")["requests"] if r["tool"] == "stripe@hub-skills"],
+                         ["granted"])
         self.assertIn("demo-mcp is already connected", had)     # the sleeping one has it too, not "not started"
         self.assertIn("connected: jira@hub-skills;", plain)   # then core/tools.grant_note: in the set when it wakes up
         self.assertIn(i18n.tr("en", "cli.tools.granted_later", tool="jira@hub-skills"), listed)

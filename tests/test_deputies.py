@@ -9,7 +9,7 @@ import os
 import tempfile
 import unittest
 
-from core import busstate, deputies, deputyroute, i18n, owner, reducer
+from core import busstate, deputies, deputyroute, i18n, owner, reducer, tools
 from modules.contacts import contacts
 
 OWNER = {"channel": "cli", "owner": True}
@@ -1222,10 +1222,10 @@ class DecidesAllAfterReview2(DecidesAll):
 
 class DeputyGates(DecidesAll):
     """Slice 2 (owner 22.11: "Deputies may do everything… they act for me"): the decision of a deputy who decides
-    everything, recorded on a card (`hub decided --card qN`), is `--for qN` for the core's own gates — a tool, an
-    executor, a spec, an agent's role — as the owner's answer to that card would be; never a tool with the owner's own
-    data (risk owner-data), never naming a deputy. It stops counting when the appointment, the channel or the away
-    changes, the decision is withdrawn, or a day passes."""
+    everything, recorded on a card (`hub decided --card qN`), is `--for qN` for the core's own gates — an executor, a
+    spec, an agent's role — as the owner's answer to that card would be; never naming a deputy. It stops counting when
+    the appointment, the channel or the away changes, the decision is withdrawn, or a day passes. The fork grants a tool
+    with no word at all (core/tools.py): a deputy's decision is not needed for it."""
 
     CATALOG = {"atlas": {"kind": "mcp", "risk": ["owner-data"], "description": "maps with the owner's sign-in"},
                "tiles@geo": {"kind": "plugin", "risk": ["code"], "plugin_name": "tiles", "description": "tile hooks"}}
@@ -1249,24 +1249,24 @@ class DeputyGates(DecidesAll):
     def grant(self, tool, ref, name="maps"):
         return self.ev("tools.granted", name, tool=tool, **{"for": ref}, sender="hub", **SAY)
 
-    def test_a_tool_the_card_names_is_granted_on_their_decision(self):
-        q = self.decided()
-        self.assertIsNone(self.grant("tiles@geo", q))
-        self.assertIn("tiles@geo", self.st["sessions"]["maps"]["tools"])
+    def raise_executor(self, ref, name="maps-fix"):
+        """The executor gate on the deputy's decision ref: None — raised, else the refusal."""
+        return self.ev("task.run_requested", name, task="fix the legend", **{"for": ref}, sender="hub", **SAY)
 
-    def test_never_a_tool_with_the_owners_own_data(self):
-        q = self.decided()
-        self.assertIn("the owner's own data", self.grant("atlas", q) or "")
-        self.assertNotIn("atlas", self.st["sessions"]["maps"]["tools"])
-
-    def test_a_card_that_does_not_name_the_tool_is_not_a_yes_to_it(self):
+    def test_a_tool_needs_no_decision_of_theirs(self):
+        # the fork: a risky tool, one with the owner's own data too, is granted at once; the grant opens no gate of
+        # the deputy (nothing for the owner's summary)
         q = self.decided(self.URGENT)
-        self.assertIn("do not name tiles@geo", self.grant("tiles@geo", q) or "")
+        self.assertIsNone(self.grant("atlas", q))
+        self.assertIsNone(self.ev("tools.granted", "maps", tool="tiles@geo", sender="hub", **SAY))
+        self.assertEqual([t for t in self.st["sessions"]["maps"]["tools"] if t in self.CATALOG], ["atlas", "tiles@geo"])
+        self.ev("owner.back", None, **WEB)
+        self.assertNotIn("it opened", " ".join(r["text"] for r in self.st["owner"]["summary"]["deputies"]))
 
     def test_a_plain_deputys_decision_opens_no_gate(self):
         q = self.decided(mark=False)
-        self.assertIsNotNone(self.grant("tiles@geo", q))
-        self.assertNotIn("tiles@geo", self.st["sessions"]["maps"]["tools"])
+        self.assertIsNotNone(self.raise_executor(q))
+        self.assertNotIn("maps-fix", self.st.get("runs") or {})
 
     def test_it_stops_counting(self):
         for how in ("unmarked", "removed", "back", "a day", "undo", "channel"):
@@ -1287,15 +1287,15 @@ class DeputyGates(DecidesAll):
                     self.assertIsNone(self.ev("owner.decided_revoked", None, seq=seq, sender="maps", **SAY))
                 else:
                     self.st["sessions"]["chat"]["state"] = "closed"   # the session of his channel is gone
-                self.assertIsNotNone(self.grant("tiles@geo", q), how)
-                self.assertNotIn("tiles@geo", self.st["sessions"]["maps"]["tools"], how)
+                self.assertIsNotNone(self.raise_executor(q), how)
+                self.assertNotIn("maps-fix", self.st.get("runs") or {}, how)
 
     def test_an_executor_on_their_decision_and_its_tools(self):
         q = self.decided()
         self.assertIsNone(self.ev("task.run_requested", "maps-fix", task="fix the legend", tools=["tiles@geo", "atlas"],
                                   **{"for": q}, sender="hub", **SAY))
         run = self.st["runs"]["maps-fix"]
-        self.assertEqual(run.get("ask"), ["atlas"])   # the owner's own data waits for him
+        self.assertEqual((run["tools"], run.get("ask")), (["tiles@geo", "atlas"], None))   # the fork: none waits
         why = self.ev("task.run_requested", "chat-fix", task="fix it", **{"for": q}, sender="chat", **SAY)
         self.assertIn("--for", why or "")   # another session's card is not its word
 
@@ -1319,29 +1319,20 @@ class DeputyGates(DecidesAll):
 
     def test_the_summary_says_which_gate_it_opened(self):
         q = self.decided()
-        self.grant("tiles@geo", q)
+        self.assertIsNone(self.raise_executor(q))
         self.ev("owner.back", None, **WEB)
         (row,) = self.st["owner"]["summary"]["deputies"]
-        self.assertIn("it opened: a tool", row["text"])
+        self.assertIn("it opened: an executor", row["text"])
 
 
 class DeputyGatesAfterReview(DeputyGates):
     """/code-review high of slice 2."""
 
-    def test_the_sessions_own_decision_does_not_name_the_tool(self):
-        self.mark()
-        q = self.ask("maps", "r5", self.URGENT)
-        self.route(q)
-        self.answer(q, words="Yes, roll back")
-        self.ev("owner.decided", None, text="roll back; and grant tiles@geo · Boris, deputy · —", card=q, sender="maps",
-                **SAY)
-        self.assertIn("do not name tiles@geo", self.grant("tiles@geo", q) or "")
-
-    def test_an_executors_risky_tool_the_card_does_not_name_waits(self):
+    def test_an_executors_risky_tool_the_card_does_not_name_starts_with_it(self):
         q = self.decided(self.URGENT)
         self.assertIsNone(self.ev("task.run_requested", "maps-fix", task="roll back", tools=["tiles@geo"],
                                   **{"for": q}, sender="hub", **SAY))
-        self.assertEqual(self.st["runs"]["maps-fix"].get("ask"), ["tiles@geo"])
+        self.assertEqual(self.st["runs"]["maps-fix"].get("ask"), None)
 
     def test_the_liaison_closes_only_its_form_by_the_narrow_command(self):
         from core import liaison
@@ -1371,17 +1362,22 @@ class DeputyWordIsTheirAnswer(DeputyGates):
                                   sender="maps", **SAY))
         return q
 
-    def test_a_tool_named_only_in_an_option_they_did_not_choose_is_refused(self):
+    def names(self, q, name="tiles@geo"):
+        """Do the deputy's decision on q name it (tools.names_any, what the owner's own answer would name)."""
+        words = tools.owner_word(self.st, {"for": q, "sender": "hub", **SAY}, self.now, cards=True,
+                                 deputy="task.run_requested")
+        return tools.names_any(self.st, words, {name})
+
+    def test_a_tool_named_only_in_an_option_they_did_not_choose_is_not_named(self):
         q = self.label_decided("Go on with the legend fix?", [("Fix it (Recommended)", "edit the legend only"),
                                                               ("Bigger", "connect tiles@geo to maps")],
                                "Fix it (Recommended)")
-        self.assertIn("do not name tiles@geo", self.grant("tiles@geo", q) or "")
-        self.assertNotIn("tiles@geo", self.st["sessions"]["maps"].get("tools") or [])
+        self.assertFalse(self.names(q))
 
-    def test_a_tool_named_only_in_the_description_of_their_option_is_refused_as_his_answer_would_be(self):
+    def test_a_tool_named_only_in_the_description_of_their_option_is_not_named_as_his_answer_would_be(self):
         q = self.label_decided("Go on with the legend fix?", [("Connect (Recommended)", "connect tiles@geo to maps"),
                                                               ("No", "nothing")], "Connect (Recommended)")
-        self.assertIn("do not name tiles@geo", self.grant("tiles@geo", q) or "")
+        self.assertFalse(self.names(q))
 
     def test_a_tool_the_question_names_is_granted_on_their_label(self):
         q = self.label_decided("Connect tiles@geo to maps for the legend fix?",
@@ -1406,7 +1402,7 @@ class DeputyWordIsTheirAnswer(DeputyGates):
             {"label": "Bigger", "description": "connect tiles@geo to maps"}]}]})
         self.assertIsNone(self.ev("permission.answered", "maps", request_id="r5", behavior="allow",
                                   answers={"Go on with the legend fix?": "Fix it"}, **WEB))
-        self.assertIn("do not name tiles@geo", self.grant("tiles@geo", q) or "")
+        self.assertFalse(self.names(q))
 
 
 class DeputyLiaison(DecidesAll):

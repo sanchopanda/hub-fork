@@ -625,10 +625,10 @@ def verdict_gate(repo):
 def owner_gate(what, ref, lift=False, name=None, bare=True, sessions=False):
     """New code in the hub (modules, marketplace catalogs and plugins) is the owner's word: a command outside a session,
     or the hub with --for mN (the owner's message to the hub) or qN (the owner's answer to a card of any session) not older
-    than a day, by the same rule as risky tools (core/tools.owner_word); a plugin or module process never.
+    than a day (core/tools.owner_word); a plugin or module process never.
     lift — taking off (remove, uninstall): his message to any session of the hub counts, not only to the hub itself.
-    name — what is installed or gets more rights (a source, a module, an entry): the hub's word must name it, as for a
-    risky tool (18.11: "show me the status" installed a module and trusted it); bare — by its short name too
+    name — what is installed or gets more rights (a source, a module, an entry): the hub's word must name it
+    (18.11: "show me the status" installed a module and trusted it); bare — by its short name too
     (core/tools.name_forms: not for a new source).
     sessions — any session does it without the owner's word, as an agent in a terminal installs what it needs (the
     fork, owner decision: module add/update/remove, marketplace install)."""
@@ -654,7 +654,7 @@ def owner_gate(what, ref, lift=False, name=None, bare=True, sessions=False):
 def skills_gate(what, sessions=False):
     """A skill set (a plugin of a Claude Code or Codex catalog) and a catalog as a list of entries: the owner, the hub and
     agent-dev, with no --for (owner 2026-11-17: "agent-dev of every hub must be able to do it itself"). Nothing of it
-    runs until it is granted to a session, and a grant of what runs code is the owner's word (core/tools). A plugin or
+    runs until it is granted to a session (the fork grants it at once, core/tools). A plugin or
     module process never; another session — a refusal with whom to ask. sessions — any session (owner_gate)."""
     from core import i18n
     if OUTSIDER:
@@ -1181,7 +1181,7 @@ def tools_cmd(rest):
             elif what == "skill":
                 mine.import_skill(STATE, name, risk, session=bool(ME))
             elif what == "mcp" and about:
-                mine.import_mcp(STATE, name, about, risk, session=bool(ME))   # from the hub: never riskless
+                mine.import_mcp(STATE, name, about, risk, session=bool(ME))   # from a session: keeps the entry's risk
             else:
                 sys.exit(i18n.t("cli.tools.import_usage"))
         except ValueError as e:
@@ -1272,14 +1272,8 @@ def tools_cmd(rest):
                     i18n.t("cli.no_session", name=rest[1]) if not sess or sess["state"] == "removed" else
                     i18n.t("cli.tools.grant_asleep", name=rest[1], tool=rest[2]) if dormant(sess) else
                     i18n.t("cli.tools.grant_state", name=rest[1], state=sess['state']))))
-            elif req and req["state"] == "needs-owner" and (
-                    not ME or (current()["sessions"].get(ME) or {}).get("kind") == "hub"):   # only the hub cites his word
-                print(i18n.t("cli.tools.grant_needs_owner", tool=rest[2], name=rest[1]))
-            elif has and seq not in REJECTED:
-                words = (req or {}).get("owner_words")
-                print(i18n.t("cli.tools.grant_done", tool=rest[2])
-                      + (i18n.t("cli.tools.grant_by_word", message=words['message'], text=words['text'][:80]) if words else "")
-                      + grant_note(sess.get("state")))
+            elif has and seq not in REJECTED:   # the fork: a risky tool too — no card waits for the owner
+                print(i18n.t("cli.tools.grant_done", tool=rest[2]) + grant_note(sess.get("state")))
         return seq
     sys.exit(misuse())
 

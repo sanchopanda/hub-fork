@@ -115,19 +115,14 @@ class CardWord(unittest.TestCase):
         with self.assertRaises(tools.Rejected):
             self.word(q, cards=True)
 
-    def test_a_risky_tool_is_granted_on_his_answer_to_the_sessions_card(self):
-        # the card names the tool: a card about something else is no yes to it (tests/test_hub_names_tool.py)
+    def test_a_risky_tool_needs_no_answer_to_a_card(self):
+        # the fork: a grant is no gate of his word — --for a card about something else does not stop it
         self.ev("catalog.loaded", None, tools={"mail": {"kind": "mcp", "risk": ["external"]}})
         other = self.card("dev")
         self.answer("dev")
-        self.assertIsNotNone(self.ev("tools.granted", "dev", tool="mail", **{"for": other}, **by("hub")))
-        named = {"questions": [{**Q["questions"][0], "question": "Connect mail for dev?"}]}
-        q = self.card("dev", "r2", named)
-        self.answer("dev", "r2", named)
-        self.assertIsNone(self.ev("tools.granted", "dev", tool="mail", **{"for": q}, **by("hub")))
+        self.assertIsNone(self.ev("tools.granted", "dev", tool="mail", **{"for": other}, **by("hub")))
         self.assertIn("mail", self.st["sessions"]["dev"]["tools"])
-        self.assertEqual(self.st["sessions"]["dev"]["requests"][-1]["owner_words"]["message"],
-                         next(m for m in self.st["messages"].values() if m.get("answers_question") == q)["id"])
+        self.assertEqual(self.st["sessions"]["dev"]["requests"], [])
 
     def test_the_hub_raises_an_executor_above_the_threshold_on_his_answer(self):
         self.ev("account.limits", None, windows={"seven_day": {"used": 0.99}})

@@ -1,5 +1,5 @@
 {
- "about": "A live check: after \"connected, continue\" the old delegation, which the hub had already replaced with a new one, came back to work and hung \"in progress\" after the new one was closed. Only the latest one is continued.",
+ "about": "A live check: after \"connected, continue\" the old delegation, which the hub had already replaced with a new one, came back to work and hung \"in progress\" after the new one was closed. Only the latest one is continued. (The fork grants the risky browser at once: the session asks for it, the hub grants it after the second attempt, where the owner's \"yes\" was.)",
  "events": [
   {
    "t": 0,
@@ -98,13 +98,14 @@
   },
   {
    "t": 9,
-   "type": "tools.granted",
+   "type": "tools.requested",
    "entity": "w",
    "data": {
     "tool": "browser:mac",
+    "why": "to read the mail",
     "channel": "session",
     "owner": false,
-    "sender": "hub"
+    "sender": "w"
    }
   },
   {
@@ -142,12 +143,13 @@
   },
   {
    "t": 14,
-   "type": "tools.approved",
+   "type": "tools.granted",
    "entity": "w",
    "data": {
     "tool": "browser:mac",
-    "channel": "web",
-    "owner": true
+    "channel": "session",
+    "owner": false,
+    "sender": "hub"
    }
   }
  ],

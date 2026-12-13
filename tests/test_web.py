@@ -612,10 +612,10 @@ class WebTest(unittest.TestCase):
         self.settle()
         snap = self.web.tail.snapshot
         self.assertEqual(snap["sessions"][0]["name"], "hub")  # the hub first
-        self.assertEqual(snap["timelines"]["a"][-1]["text"], "waits for your yes on stripe@s")
-        self.assertEqual(self.req("POST", "/api/tools", {"session": "a", "tool": "stripe@s", "action": "approve"})[0], 202)
-        (ev,) = self.spooled()
-        self.assertEqual((ev["type"], ev["data"]["channel"], ev["data"]["owner"]), ("tools.approved", "web", True))
+        # the fork: a risky tool is connected at once — nothing waits for the owner's "yes"
+        self.assertNotIn("waits for your yes", snap["timelines"]["a"][-1]["text"])
+        self.assertEqual(self.req("POST", "/api/tools", {"session": "a", "tool": "stripe@s", "action": "approve"})[0], 409)
+        self.assertEqual(self.spooled(), [])
 
     def test_agent_sleep_says_why_and_fire_then_sleeps(self):
         # 2026-10-06, owner: pressing "Put to sleep" did nothing — the core silently rejected the agent's sleep

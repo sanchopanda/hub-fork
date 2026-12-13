@@ -88,11 +88,11 @@ class Mine(unittest.TestCase):
                          [True, True, True])
         self.assertFalse(found["skills"][0]["in_hub"])
 
-    def test_a_session_never_imports_an_mcp_riskless(self):
-        # 18.11: `hub tools import mcp <name>` from the hub without --risk wrote the owner's server as riskless — over an
-        # entry with his risk too, dropping its only/exclusive — and any session could then grant it to itself
+    def test_a_sessions_mcp_import_adds_no_risk_and_keeps_the_entry(self):
+        # the fork: a session's import without --risk adds no risk of its own (a risky tool is granted at once anyway,
+        # core/tools.py); over an entry already in hub.json it keeps that entry's risk and its only/exclusive
         mine.import_mcp(self.state, "tracker", "Tasks", [], self.env, session=True)
-        self.assertEqual(self.cfg()["mcp"]["tracker"]["risk"], mine.SESSION_RISK)
+        self.assertEqual(self.cfg()["mcp"]["tracker"]["risk"], [])
         with catalog.edit_settings(self.cfg_path) as c:
             c["mcp"]["tracker"].update(risk=["money"], only=["maps"], exclusive=True)
         mine.import_mcp(self.state, "tracker", "Tasks again", [], self.env, session=True)
@@ -135,7 +135,7 @@ class Mine(unittest.TestCase):
         r = subprocess.run([sys.executable, os.path.join(REPO, "bin", "hub"), "tools", "import", "mcp", "tracker",
                             "--about", "Tasks"], env=env, capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(self.cfg()["mcp"]["tracker"]["risk"], mine.SESSION_RISK)
+        self.assertEqual(self.cfg()["mcp"]["tracker"]["risk"], [])
 
     def test_any_session_imports_a_plugins_process_does_not(self):
         # the fork (owner decision): a worker session adds to the catalog itself, marked as a session's import
@@ -155,7 +155,7 @@ class Mine(unittest.TestCase):
         self.assertNotIn("tracker", (self.cfg() if os.path.exists(self.cfg_path) else {}).get("mcp") or {})
         r = run(HUB_SESSION="maps")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertEqual(self.cfg()["mcp"]["tracker"]["risk"], mine.SESSION_RISK)
+        self.assertEqual(self.cfg()["mcp"]["tracker"]["risk"], [])
 
     def test_import_twice_and_unknown(self):
         mine.import_set(self.state, "team-tools", self.env)

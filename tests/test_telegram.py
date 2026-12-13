@@ -2213,20 +2213,14 @@ class TelegramTest(unittest.TestCase):
         self.assertIn("broken", text)                                    # it failed to render — the source stays
         self.assertEqual([m for m, _ in self.fake.calls if m == "sendPhoto"], ["sendPhoto"])
 
-    def test_risky_tool_card(self):
+    def test_a_risky_tool_sends_no_card(self):
+        # the fork: a session's grant of a risky tool connects it at once — nothing for the owner to approve
         self.j.append("catalog.loaded", None, {"tools": {"browser:mac": {"kind": "mcp", "risk": ["owner-data"], "server": {}}}})
         self.j.append("session.requested", "w", {"cwd": "/w", "session_id": "w"})
         self.j.append("session.started", "w", {"session_id": "w"})
         self.j.append("tools.granted", "w", {"tool": "browser:mac", "channel": "session", "owner": False, "sender": "hub"})
         self.bot.tick()
-        card = self.fake.sent()[-1]
-        self.assertIn("Connect <b>browser:mac</b> for <b>w</b>? Risk: owner-data.", card["text"])
-        self.fake.updates = [{"update_id": 30, "callback_query": {"id": "c", "from": {"id": OWNER},
-                                                                  "data": card["reply_markup"]["inline_keyboard"][0][0]["callback_data"]}}]
-        self.bot.poll(timeout=0)
-        got = self.spooled()[0]
-        self.assertEqual((got["type"], got["entity"], got["data"]["tool"], got["data"]["channel"]),
-                         ("tools.approved", "w", "browser:mac", "telegram"))
+        self.assertFalse([m for m in self.fake.sent() if "Connect <b>browser:mac</b>" in m["text"]])
 
     def test_quiet_holds_questions_and_tool_requests_until_it_is_turned_off(self):
         # 14.10, feedback from colleagues and the owner: add a setting to the Telegram module — a button to turn the
@@ -2243,7 +2237,6 @@ class TelegramTest(unittest.TestCase):
         self.j.append("permission.requested", "w", {"request_id": "r2", "tool": "AskUserQuestion", "input": {
             "questions": [{"question": "Delete the branch?", "options": [{"label": "Yes"}]}]}})
         self.j.append("permission.requested", "w", {"request_id": "r3", "tool": "Bash", "input": {"command": "rm -r build"}})
-        self.j.append("tools.granted", "w", {"tool": "browser:mac", "channel": "session", "owner": False, "sender": "hub"})
         self.bot.tick()
         self.assertEqual(self.fake.sent(), [])
         self.bot.save()
@@ -2255,7 +2248,6 @@ class TelegramTest(unittest.TestCase):
         self.assertFalse([t for t in texts if "Run all the tests" in t], texts)
         self.assertEqual(len([t for t in texts if "Delete the branch" in t]), 1, texts)
         self.assertEqual(len([t for t in texts if "rm -r build" in t]), 1, texts)
-        self.assertEqual(len([t for t in texts if "Connect <b>browser:mac</b>" in t]), 1, texts)
         bot.tick()
         self.assertEqual(len(self.fake.sent()), len(texts))                 # it does not send a second time
 
@@ -2381,19 +2373,6 @@ class TelegramTest(unittest.TestCase):
         now[0] = at(9, 10, 1)
         self.bot.tick()
         self.assertEqual(len(self.fake.sent()), 3)                          # neither the line nor the cards a second time
-
-    def test_a_rejected_denial_keeps_the_held_tool_card(self):
-        # review 14.10: a refusal the core did not accept ("waits for the owner") removed the held card — it never arrived
-        self.bot.hub_config = lambda: {"telegram": {"quiet": True}}
-        self.j.append("catalog.loaded", None, {"tools": {"browser:mac": {"kind": "mcp", "risk": ["owner-data"], "server": {}}}})
-        self.j.append("session.requested", "w", {"cwd": "/w", "session_id": "w"})
-        self.j.append("session.started", "w", {"session_id": "w"})
-        self.j.append("tools.granted", "w", {"tool": "browser:mac", "channel": "session", "owner": False, "sender": "hub"})
-        self.j.append("tools.denied", "w", {"tool": "browser:mac", "channel": "session", "owner": False, "sender": "hub"})
-        self.bot.tick()
-        self.bot.hub_config, self.bot._quiet = (lambda: {"telegram": {"quiet": False}}), (float("-inf"), False)
-        self.bot.tick()
-        self.assertEqual(len([m for m in self.fake.sent() if "Connect <b>browser:mac</b>" in m["text"]]), 1)
 
     def test_released_card_waits_out_a_network_error(self):
         # review 14.10: a network failure while sending the held items crashed the bot, and what was already sent

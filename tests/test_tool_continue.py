@@ -31,7 +31,8 @@ class Continue(unittest.TestCase):
     def test_own_reload_with_a_new_tool_is_one_continue(self):
         busy = self.events[:12]
         t = busy[-1]["t"]
-        more = [{"type": "tools.approved", "entity": "w", "data": {"tool": "stripe", "channel": "web", "owner": True}},
+        more = [{"type": "tools.granted", "entity": "w",
+                 "data": {"tool": "stripe", "channel": "session", "owner": False, "sender": "hub"}},
                 {"type": "session.reload_requested", "entity": "w",
                  "data": {"channel": "session", "owner": False, "sender": "w"}},
                 {"type": "turn.stopped", "entity": "w"},
