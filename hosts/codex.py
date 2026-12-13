@@ -430,7 +430,6 @@ class CodexHost(StreamHost):
         cwd = existing_cwd(cwd)
         agent_file = self.agent_file(profile, name, about, ui_lang) if profile else None
         where, account = self.folder(name, account, home, hub_account)   # the Codex account pool: its CODEX_HOME
-        codex_set.check_native_mcp(where, cwd)
         env = self._env(name, agent_file, {"cwd": cwd, "kind": kind, "model": model, "account": None, "agent": profile,
                                             "resume": bool(resume)}, home=where)
         text = self.instructions(name, session_id, agent_file, executor_of=executor_of, agents=agents, cwd=cwd,
@@ -482,9 +481,12 @@ class CodexHost(StreamHost):
         params = codex_liaison.thread(codex_rules.thread(params, **session), **session)
         proc.start_params = params
         proc.start_thread = thread
-        # Native config is merged, not replaced by the thread's MCP map. Ask the very process that would create
-        # the thread, with the intended directory, before giving it any thread (including a resume).
-        proc.call("config/read", {"cwd": cwd, "includeLayers": False})
+        # MCP: the thread's map (the hub's grants) merges with Codex's native config (the hub's CODEX_HOME, the
+        # project's .codex/config.toml), as in a terminal — a native server does not stop the launch
+        if thread:
+            proc.call("thread/resume", {**params, "threadId": thread})
+        else:
+            proc.call("thread/start", params)
         return "spawned"
 
     # --- output -----------------------------------------------------------------------------------------------------
@@ -628,15 +630,6 @@ class CodexHost(StreamHost):
     def _response(self, name, proc, msg):
         """The answer to our request: the thread is ready — the session is up; a turn refused — a retry another way."""
         method, params = proc.calls.pop(msg.get("id"), (None, None))
-        if method == "config/read":
-            if not codex_set.mcp_config_clear(msg):
-                proc.popen.terminate()
-                return [("host.error", name, {"do": "spawn", "error": "native MCP config is not empty or could not be verified"})]
-            if proc.start_thread:
-                proc.call("thread/resume", {**proc.start_params, "threadId": proc.start_thread})
-            else:
-                proc.call("thread/start", proc.start_params)
-            return []
         # the answer to a slice's request (limits, sign-in…) goes to the slices first, in SEAMS order
         for response in seams("response"):
             extra = response(proc, name, method, params, msg)

@@ -37,7 +37,6 @@ import os
 import re
 import shutil
 import sys
-import tomllib
 
 # settings of the hub's Codex sessions: CLAUDE.md of the folder (and of the hub's hub-home) are instructions, like AGENTS.md;
 # without the ChatGPT account's connectors (apps), plugins (the account's remote ones brought their skills into a
@@ -213,43 +212,6 @@ def thread_config(mcp, env=None, hooks=None, skills=()):
     off = list({os.path.normcase(os.path.abspath(e["path"])): e for h in homes for e in user_skills_off(h)}.values())
     off += [{"name": n, "enabled": False} for n in BUNDLED_OFF] + list(skills)
     return {"mcp_servers": mcp, "skills": {"config": off}, **({"hooks": hooks} if hooks else {})}
-
-
-def mcp_config_clear(reply):
-    """Before starting a thread, the effective native config must contain no MCP servers. An empty override
-    merges with lower layers; even a same-name entry may change the catalog server's settings. The native
-    plugins and account apps are pinned off separately (PINNED). Do not log the config or its errors."""
-    result = reply.get("result")
-    config = result.get("config") if isinstance(result, dict) else None
-    return isinstance(config, dict) and config.get("mcp_servers") == {}
-
-
-def check_native_mcp(home, cwd):
-    """Refuse known native MCP config before app-server is launched. The runtime config/read check then covers
-    the actual merged layers. This is a tool assignment boundary, not OS process isolation."""
-    paths = [os.path.join(home, "config.toml"), os.path.join(os.sep, "etc", "codex", "config.toml")]
-    if os.environ.get("PROGRAMDATA"):
-        paths.append(os.path.join(os.environ["PROGRAMDATA"], "codex", "config.toml"))
-    d = os.path.realpath(cwd)
-    root = _repo_root(d) or d
-    while True:
-        paths.append(os.path.join(d, ".codex", "config.toml"))
-        if d == root or os.path.dirname(d) == d:
-            break
-        d = os.path.dirname(d)
-    for path in paths:
-        try:
-            with open(path, "rb") as f:
-                config = tomllib.load(f)
-        except FileNotFoundError:
-            continue
-        except (OSError, ValueError):
-            raise RuntimeError("native MCP config could not be verified") from None
-        # Profile overrides can also supply native MCP.
-        profiles = config.get("profiles", {})
-        if config.get("mcp_servers") or (isinstance(profiles, dict) and any(
-                p.get("mcp_servers") for p in profiles.values() if isinstance(p, dict))):
-            raise RuntimeError("native MCP config is not empty")
 
 
 # --- the repo's skills -------------------------------------------------------------------------------------------------

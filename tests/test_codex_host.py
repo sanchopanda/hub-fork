@@ -108,20 +108,18 @@ class CodexHostTest(unittest.TestCase):
         self.assertEqual(info.get("host"), "codex")
         self.assertEqual(info.get("model"), self.MODEL_SEEN)
 
-    def test_native_mcp_config_refuses_before_the_thread_is_started(self):
-        self.codex_session("a")
-        replies = os.path.join(self.state, "replies.json")
+    def test_a_projects_native_mcp_does_not_stop_the_session_it_merges_as_in_a_terminal(self):
+        os.makedirs(os.path.join(self.state, ".codex"), exist_ok=True)
+        with open(os.path.join(self.state, ".codex", "config.toml"), "w", encoding="utf-8") as f:
+            f.write("[mcp_servers.maps]\ncommand = 'neutral'\n")
         calls = os.path.join(self.state, "calls.jsonl")
-        with open(replies, "w", encoding="utf-8") as f:
-            json.dump({"config/read": {"config": {"mcp_servers": {"maps": {"command": "neutral"}}}}}, f)
-        self.cx().env.update(FAKE_CODEX_REPLIES=replies, FAKE_CODEX_CALLS=calls)
-        self.cli("session.reload_requested", "a", channel="web", owner=True)
-        self.until(lambda: bool(self.events("host.error", "a", do="spawn")))
+        self.cx().env.update(FAKE_CODEX_CALLS=calls)
+        self.codex_session("a")
+        self.assertEqual(self.events("host.error", "a", do="spawn"), [])
         with open(calls, encoding="utf-8") as f:
             methods = [json.loads(line)["method"] for line in f]
-        self.assertIn("config/read", methods)
-        self.assertNotIn("thread/start", methods)
-        self.assertNotIn("thread/resume", methods)
+        self.assertIn("thread/start", methods)
+        self.assertNotIn("config/read", methods)
 
     def test_grant_and_revoke_restart_only_the_addressed_session(self):
         self.codex_session("a")
