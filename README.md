@@ -12,9 +12,8 @@
 > a hub session on Antigravity; an isolated development copy (sandbox) and a tool that runs the fork as the hub of an
 > existing state folder.
 >
-> **Install this fork.** The one-line installers below install the original Hub. To run this fork, clone it and use the
-> installer of your system from the clone: `git clone https://github.com/sanchopanda/hub-fork.git && cd hub-fork && sh deploy/mac/install.sh`
-> (macOS), `sh deploy/install.sh` (Linux), `deploy/windows/install.ps1` (Windows).
+> **Install this fork.** It is private. See [Quick start](#quick-start) for the authenticated Mac and Linux installer.
+> Access to the private repository is required; there is no public download site.
 <!-- /fork-notice -->
 
 <h1 align="center"><img src="media/brand/hub-logo.png" alt="Hub logo" width="44" align="absmiddle">&nbsp;Hub</h1>
@@ -55,29 +54,38 @@
 
 ## Quick start
 
-The usual way is one line in a terminal:
+On macOS 13.5+ and Linux (glibc 2.28+), install [GitHub CLI](https://cli.github.com/) and sign in with
+`gh auth login --hostname github.com`. Use an account with access to the private repository. Once a fork release has
+been published, install it with one command in your terminal:
 
 ```sh
-curl -fsSL https://icons8.github.io/hub/install.sh | bash     # macOS 13.5+, Linux (glibc 2.28+)
-irm https://icons8.github.io/hub/install.ps1 | iex             # Windows 10/11, in PowerShell
+bash -o pipefail -c 'GH_DEBUG= gh release download -R github.com/sanchopanda/hub-fork --pattern "install-v*.sh" --output - | bash'
 ```
 
-A team's own build has its own line, with the team's build key in it: take that whole line from your team's chat.
-
-Nothing has to be installed first and no administrator rights are needed, except on Linux without git: there the line
+No separate Python or Git setup is needed. No administrator rights are needed, except on Linux without git: there the line
 installs it through the system's package manager with `sudo`, so use an account that has `sudo` or install git first.
 The line puts the hub's own environment (Python, Node, gh, ffmpeg; git too on macOS and Windows), the hub's code, its
 service and the `hub` command into your user folder, then opens the page. The hub installs Claude Code and a browser for agents itself; what is left for you is
 "Sign in to Claude" on the band above the page. To work on Codex instead, choose "Sign in to Codex" there: the hub
 restarts on Codex and installs its CLI by itself ([Codex](#codex)). See [One path](#one-path) for updates and your own edits.
+The installer and updates use the same authenticated private repository. The hub never copies the GitHub token into its
+delivery settings. Sessions run as your OS user and can access that user's GitHub CLI credentials; use appropriate account
+permissions. A failed private asset download is restarted, not resumed. Windows can be installed from an authenticated
+clone using `deploy/windows/install.ps1`; there is no private one-line Windows installer yet.
+
+For maintainers: the manually started [private release workflow](.github/workflows/private-release.yml) builds the
+four environments and checks the release without publishing it. It requires an existing stable tag and the repository
+secret `HUB_OPEN_DENY` (the nonempty forbidden-string list required by the standard factory). Review the resulting
+private Actions artifact, then use `tools/package/upload.py sanchopanda/hub-fork <tag> <asset>...` for a dry run.
+Add `--send` only after approval to publish to the fork's GitHub Release.
+No GitHub Pages site or external delivery server is needed.
 
 Or ask your agent to do it. Open Claude Code or Codex in any folder and paste:
 
 ```text
-Install Hub for me with its one-line installer. On macOS or Linux run:
-curl -fsSL https://icons8.github.io/hub/install.sh | bash. On Windows, in PowerShell, run:
-irm https://icons8.github.io/hub/install.ps1 | iex. Do not clone the repository and do not run it as root.
-If the command times out, run it again: it continues. When it finishes, open http://127.0.0.1:8787/ and
+Install the private Hub fork for me. After GitHub CLI is signed in, run:
+bash -o pipefail -c 'GH_DEBUG= gh release download -R github.com/sanchopanda/hub-fork --pattern "install-v*.sh" --output - | bash'
+Do not clone the repository or run as root. If the command times out, run it again. When it finishes, open http://127.0.0.1:8787/ and
 check that the page answers.
 ```
 
@@ -85,48 +93,23 @@ Then open the page and write the hub a task in plain words. Telegram, voice and 
 
 ### On a cloud server
 
-To try the hub away from your own computer, give it a virtual machine: Ubuntu 22.04 or 24.04, or Debian 12 or 13,
-x86_64 (Ubuntu on arm64 works too, without Chrome for the agents), 8 GB of memory (3.5 GB at least), 20 GB of disk, your SSH key. When you create it, paste this into its "user data"
-field:
-
-```sh
-#!/bin/bash
-curl -fsSL https://icons8.github.io/hub/install.sh | bash -s -- --server --yes
-```
-
-| Cloud | Where the field is | Tested |
-|---|---|---|
-| Hetzner Cloud | Create server → Cloud config | Ubuntu 24.04 x86_64, Debian 12 x86_64, Ubuntu 22.04 arm64 |
-| DigitalOcean | Create Droplet → Advanced options → Add initialization scripts | Ubuntu 24.04 and Debian 13, x86_64 |
-| AWS EC2 | Launch instance → Advanced details → User data | Ubuntu 24.04 x86_64, Ubuntu 22.04 arm64, Debian 12 x86_64 |
-| AWS Lightsail | Create instance → Add launch script | not yet |
-| Azure | Create a virtual machine → Advanced → Custom data | not yet |
-| Google Cloud | Create instance → Advanced → Metadata, key `user-data` (not `startup-script`, which runs at every boot) | not yet |
-
-"Tested" means the line ran from that field on a new machine, the page answered through the SSH tunnel, and it
-answered again after a reboot with nobody signed in.
-
-A machine that is already running takes the same line by SSH, as root or as a user with `sudo` without a password
-(`curl -fsSL … | bash -s -- --server`); a team's own build — its own line with `-s -- --server` added. The line makes a user `hub` without a password and without `sudo` (the hub's
-sessions run without asking, so they must not get root), installs git, Google Chrome for the agents (x86_64) and a swap
-file on a small machine, lets the hub start with the machine, and installs the hub under that user as above.
+The private installer needs the GitHub sign-in of the user who runs the hub. Unattended cloud-init and `--server`
+are not supported by the private installer. Sign in to the server as a non-root user, sign in to GitHub CLI and run
+the same Quick start command. Do not pass GitHub credentials in cloud-init or on a command line.
 
 Nothing of the hub listens on the server's public address: its page is on `127.0.0.1` (and on its tailnet address,
 if you connect the server to Tailscale and turn Tailscale access on — see [Security](#security)). Bring it to your computer with SSH, keep
-the command running and open http://localhost:8787 there; the command is printed at the end of the install and every
-time you sign in to the server by SSH:
+the command running and open http://localhost:8787 there:
 
 ```sh
-ssh -N -L 8787:127.0.0.1:8787 -L 8788:127.0.0.1:8788 hub@<server address>
+ssh -N -L 8787:127.0.0.1:8787 -L 8788:127.0.0.1:8788 user@<server address>
 ```
 
 On the page, "Sign in to Claude" (or "Sign in to Codex") gives a link and a field for the code. From a phone, use the hub's Telegram bot
-(`sudo -iu hub hub-telegram token` on the server), or your own domain in Cloudflare (`hub remote cloudflare setup`).
+(`hub-telegram token` on the server), or your own domain in Cloudflare (`hub remote cloudflare setup`).
 
 The cloud can read the machine's disk and its snapshots, the Claude sign-in included: before you delete the machine,
-run `sudo -iu hub claude auth logout`. Deleting the machine removes everything; to keep the machine and remove the hub,
-run the line again with `--server --remove` (it takes off only what `--server` put on: the user `hub` with its home
-folder, the swap file, the login message; the packages stay).
+run `claude auth logout` and `gh auth logout`. To keep the machine and remove the hub, use `hub uninstall`.
 
 ## One path
 
@@ -438,7 +421,7 @@ the hub does not change that. Read [SECURITY.md](SECURITY.md) and prefer a dispo
 To run the core from a clone and live on `main`:
 
 ```sh
-git clone https://github.com/icons8/hub.git agents-hub && cd agents-hub && sh deploy/install.sh
+gh repo clone sanchopanda/hub-fork agents-hub && cd agents-hub && sh deploy/install.sh
 ```
 
 On macOS use `deploy/mac/install.sh`, on Windows `deploy\windows\install.ps1` (details

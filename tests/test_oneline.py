@@ -1236,6 +1236,102 @@ class OpenInstall(Stand):
 
 
 @unittest.skipIf(BASH is None or os.name == "nt", "install.sh is for macOS and Linux")
+class PrivateInstall(Stand):
+    def setUp(self):
+        super().setUp()
+        self.fake("uname", 'case "$1" in -s) echo Linux ;; -m) echo x86_64 ;; esac\n')
+        self.fake("getconf", 'echo "glibc 2.39"\n')
+        self.fake("df", 'echo "Filesystem 1024-blocks Used Available Capacity Mounted"; echo "x 1 1 99999999 1% /"\n')
+        self.fake("git", "exit 0\n")
+        self.assets = os.path.join(self.dir, "assets")
+        os.makedirs(self.assets)
+        self.name = "agents-hub-v9.9.9-open-linux-x64.tar.gz"
+        with open(os.path.join(self.assets, self.name), "wb") as f:
+            f.write(self.arc)
+        self.doc = {"runtime": {"shells": {"linux-x64": {
+            "url": "https://github.com/sanchopanda/hub-fork/releases/download/v9.9.9/" + self.name,
+            "sha256": sha(self.arc), "size": len(self.arc), "runtime": 1}}}}
+        self.save_doc()
+        self.fake("gh", '''
+case "$1 $2" in
+  'release view') printf 'v9.9.9\\n' ;;
+  'release download')
+    [ "$3" = v9.9.9 ] && [ "$4 $5" = '-R github.com/sanchopanda/hub-fork' ] &&
+      [ "$6" = --pattern ] && [ "$8" = --output ] || exit 2
+    cat "$ASSETS/$7" > "$9" ;;
+  *) exit 2 ;;
+esac
+''')
+
+    def save_doc(self):
+        with open(os.path.join(self.assets, "releases-v9.9.9.json"), "w") as f:
+            json.dump(self.doc, f)
+
+    def private(self):
+        return self.install("--no-open", HUB_INSTALL_PRIVATE_FORK="1", ASSETS=self.assets,
+                            HUB_DELIVER_URL=None, HUB_DELIVER_KEY=None)
+
+    def test_private_release_downloaded_without_a_key(self):
+        r = self.private()
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIsNone(self.got()["key"])
+        self.assertIn("https://github.com/sanchopanda/hub-fork", self.got()["argv"])
+        self.assertIn("open", self.got()["argv"])
+
+    def test_tagged_installer_uses_its_pin_without_looking_up_latest(self):
+        script = os.path.join(self.dir, "install-v9.9.9.sh")
+        with open(SH, encoding="utf-8") as f:
+            data = f.read().replace("\nPRIVATE_PIN=''\n", "\nPRIVATE_PIN='v9.9.9'\n")
+        with open(script, "w", encoding="utf-8") as f:
+            f.write(data)
+        self.fake("gh", '''
+[ "$1 $2 $3 $4 $5 $6 $8" = 'release download v9.9.9 -R github.com/sanchopanda/hub-fork --pattern --output' ] || exit 2
+cat "$ASSETS/$7" > "$9"
+''')
+        r = subprocess.run([BASH, script, "--no-open"],  # portable: bash
+                           env=self.env(ASSETS=self.assets, HUB_DELIVER_URL=None, HUB_DELIVER_KEY=None),
+                           capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=120)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("https://github.com/sanchopanda/hub-fork", self.got()["argv"])
+
+    def test_bad_checksum_never_hands_over(self):
+        with open(os.path.join(self.assets, self.name), "wb") as f:
+            f.write(self.arc[:-1] + bytes([self.arc[-1] ^ 1]))
+        r = self.private()
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("does not match its sha256", r.stderr)
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_other_repository_is_refused(self):
+        self.doc["runtime"]["shells"]["linux-x64"]["url"] = self.doc["runtime"]["shells"]["linux-x64"]["url"].replace(
+            "sanchopanda/hub-fork", "acme/other")
+        self.save_doc()
+        r = self.private()
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("not of the form", r.stderr)
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_wrong_size_never_hands_over(self):
+        self.doc["runtime"]["shells"]["linux-x64"]["size"] += 1
+        self.save_doc()
+        r = self.private()
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("did not complete", r.stderr)
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_a_matching_digest_is_not_enough_for_a_broken_archive(self):
+        data = b"not an archive"
+        with open(os.path.join(self.assets, self.name), "wb") as f:
+            f.write(data)
+        self.doc["runtime"]["shells"]["linux-x64"].update(size=len(data), sha256=sha(data))
+        self.save_doc()
+        r = self.private()
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("unpacking the environment failed", r.stderr)
+        self.assertFalse(os.path.exists(self.out))
+
+
+@unittest.skipIf(BASH is None or os.name == "nt", "install.sh is for macOS and Linux")
 @cut.needs_deliver()
 class Lock(Stand):
     """One install at a time: the second waits for the first, a lock whose holder is gone is taken."""

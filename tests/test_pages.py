@@ -92,6 +92,25 @@ class Write(unittest.TestCase):
         with open(os.path.join(self.out, "pages", *rel), "rb") as f:
             return f.read()
 
+    def test_private_release_bundle_needs_all_four_platforms_and_no_pages(self):
+        private = load("hub_test_private_package", os.path.join(ROOT, "tools", "package", "private_bundle.py"))
+        with self.assertRaises(private.Refused):
+            private.write(self.rel, self.out)
+        self.release(platforms_=("linux-x64", "linux-arm64", "mac-x64", "mac-arm64"))
+        got = private.write(self.rel, self.out)
+        self.assertEqual(sorted(os.listdir(self.out)), sorted(got))
+        self.assertEqual(len(got), 7)
+        self.assertNotIn("pages", got)
+        with open(os.path.join(self.out, "install-v1.2.3.sh"), "rb") as f:
+            self.assertIn(b"PRIVATE_PIN='v1.2.3'", f.read())
+        with open(os.path.join(self.out, "releases-v1.2.3.json")) as f:
+            doc = json.load(f)
+        base = "https://github.com/sanchopanda/hub-fork/releases/download/v1.2.3/"
+        self.assertEqual(doc["channels"]["stable"]["layer"]["url"], base + "code-1.2.3-open.tar.gz")
+        for row in doc["runtime"]["shells"].values():
+            self.assertTrue(row["url"].startswith(base))
+            self.assertEqual(sha(os.path.join(self.out, row["url"].split("/")[-1])), row["sha256"])
+
     def test_the_pages_and_the_release_s_files(self):
         got = self.write(notes="- a new thing")
         self.assertEqual(got["pages"], [".nojekyll", "install.ps1", "install.sh", "min.json", "relay.sh",
