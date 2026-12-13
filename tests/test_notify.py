@@ -1,6 +1,6 @@
 """`hub notify` (owner decision 2026-09-30: monitors go on the schedule): a schedule command job decides itself what
-to tell the owner — an owner.notify fact, which Telegram sends to the owner. A session cannot write this way: its word
-to the owner is the turn result."""
+to tell the owner — an owner.notify fact, which Telegram sends to the owner. The fork: a session writes this way too,
+its notice is session:<name>."""
 import tests  # noqa: F401 — do not see the machine's settings
 import os
 import subprocess
@@ -43,14 +43,28 @@ class Notify(unittest.TestCase):
         (ev,) = evs
         self.assertEqual((ev["type"], ev["data"]["id"], ev["data"]["source"]), ("owner.notify_resolved", "gate", "gate"))
 
-    def test_core_takes_notify_from_cli_not_from_session(self):
+    def test_core_takes_notify_from_cli_and_from_a_session_as_its_own(self):
         st = reducer.empty()
         ok = {"text": "x", "channel": "cli", "owner": True}
         st, _, why = reducer.reduce(st, {"seq": 1, "ts": 1, "type": "owner.notify", "entity": None, "data": ok})
         self.assertIsNone(why)
-        _, _, why = reducer.reduce(st, {"seq": 2, "ts": 2, "type": "owner.notify", "entity": None,
-                                        "data": {"text": "x", "channel": "session", "sender": "w", "owner": False}})
+        # the fork: a session notifies the owner itself, as a terminal agent would; the notice is the session's
+        w = {"channel": "session", "sender": "w", "owner": False}
+        st, _, why = reducer.reduce(st, {"seq": 2, "ts": 2, "type": "owner.notify", "entity": None,
+                                         "data": {"text": "ci red", "id": "ci", **w}})
+        self.assertIsNone(why)
+        self.assertEqual(st["notices"]["n:session:w:ci"]["sender"], "session:w")
+        # another session does not close it, nor write as a job that is not its own; the session itself closes it
+        _, _, why = reducer.reduce(st, {"seq": 3, "ts": 3, "type": "owner.notify_resolved", "entity": None,
+                                        "data": {"id": "n:session:w:ci", **w, "sender": "v"}})
         self.assertIsNotNone(why)
+        _, _, why = reducer.reduce(st, {"seq": 4, "ts": 4, "type": "owner.notify", "entity": None,
+                                        "data": {"text": "x", "source": "gate", "schedule_job": "gate", **w}})
+        self.assertIsNotNone(why)
+        st, _, why = reducer.reduce(st, {"seq": 5, "ts": 5, "type": "owner.notify_resolved", "entity": None,
+                                         "data": {"id": "ci", **w}})
+        self.assertIsNone(why)
+        self.assertNotIn("n:session:w:ci", st["notices"])
 
 
 if __name__ == "__main__":

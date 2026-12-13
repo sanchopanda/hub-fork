@@ -1691,13 +1691,11 @@ def _apply(st, ev, actions):
         task["out_at"], task["out"] = data.get("at"), str(data.get("line") or "")[:200]
         return
     if kind == "owner.notify":
-        # a message to the owner from a monitor (modules/monitors, `hub notify`); for a session, the word to the owner is the turn result
-        # the command of a job the session wrote runs as that session (schedule.speaker_of) — a milestone writes to him
-        if data.get("channel") == "session" and not schedule.from_own_job(st, data):
-            raise Rejected(T("core.reducer.notify_session",
-                             "hub notify runs in a schedule job's --command, not in a session: to the owner you write "
-                             "with your turn result; to check a job's script, run it with echo in place of hub notify "
-                             "(and no HUB_SESSION in it)"))
+        # a message to the owner from a monitor (modules/monitors, `hub notify`), a schedule job's command or a session
+        # itself (the fork: a session notifies the owner without the owner's word, as a terminal agent would); the
+        # command of a job the session wrote runs as that session (schedule.speaker_of) — a milestone writes to him
+        if data.get("channel") == "session" and data.get("schedule_job") and not schedule.from_own_job(st, data):
+            raise Rejected(T("core.reducer.notify_foreign_job", "a session writes as its own jobs only"))
         if not (data.get("text") or "").strip():
             raise Rejected(T("core.reducer.notify_empty", "an empty message"))
         owner.noticed(st, ev, data)   # the notice's occasion (push spec, section 2.1): id, sender, update

@@ -1,5 +1,5 @@
-"""An event the core rejected does not go to Telegram as if it had happened: `hub notify` from a session (core: "a
-session writes to the owner through the turn result") is not a "🔔 Monitor". Exceptions: a rejected reply to a card
+"""An event the core rejected does not go to Telegram as if it had happened: a refused `hub notify` (core: "a session
+writes as its own jobs only") is not a "🔔 Monitor". Exceptions: a rejected reply to a card
 (the card stays), a turn result and a file rejected by a core code failure (the reply matters more), and the owner's
 own message, which gets a 👎 and the reason."""
 import tests  # noqa: F401 — hide the machine's settings

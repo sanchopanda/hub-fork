@@ -311,8 +311,9 @@ $ hub decided undo 812
 
 hub notify [--urgent] [--title T] [--id ID] [--topic T] [--urgency now|later [--due TERM]] [--session S] [--no-push] "<text>" | -
 hub notify --resolve ID
-: (schedule command job) a message to the owner in Telegram and on the page
-  A session writes to the owner with its turn result, not hub notify (the core refuses); - — text from standard input.
+: a message to the owner in Telegram and on the page
+  From a session, a schedule job's command or a monitor. An answer to the owner's message is your turn result, not a
+  notification: notify is for what he must hear between turns. - — text from standard input.
 --urgent  urgent
 --title T  title
 --id ID  the same id updates the open notification
@@ -322,10 +323,9 @@ hub notify --resolve ID
 --session S  where tapping the notification leads
 --no-push  no push to the phone
 --resolve ID  the cause is gone — remove your notification (and the banner)
-@ job, owner
+@ session, job, owner
 $ hub notify --id maps-ci --title "CI maps" "main is red: 2 tests"
 $ hub notify --resolve maps-ci
-! from a session — refused: "a session writes to the owner with its turn result"
 
 hub waiting "<who/what awaited>" | --clear
 hub waiting <session> "<…>" | <session> --clear

@@ -542,7 +542,7 @@ CARDS_NO_SECRETS = CARDS_TEMPLATE.format(in_list="", password_options=_PASSWORD_
 # milestone by `hub notify` from the session, refused — the job runs once at once, so only its source is run by hand
 # (progress-first.json); three milestones read "7 of 6" — n was typed into the command, so it is counted on every run
 PROGRESS = ("Work over ~30 min (batch generation, long check, build) — don't stay silent to the end: Monitor "
-            "wakes only you, `hub notify` from a session is closed — the owner sees silence. At start, same turn: "
+            "wakes only you, between your turns the owner sees silence. At start, same turn: "
             "(1) a line to them \"<what> started, a milestone every 30 min\" (over 3 h — hourly) and the time: name ~N "
             "only by a measure — the count of the first items of this run, or the time of the same work before — "
             "with its source in the same line (\"by the first 100: ~48 a minute\"); no measure yet — no number and no "

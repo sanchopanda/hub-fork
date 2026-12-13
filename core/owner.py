@@ -273,6 +273,8 @@ def notice_sender(ev, data):
     # a command job of the owner's (src cli) or of a session's (its name in HUB_SESSION, modules/scheduler/clock.py)
     if source and (ev.get("src") == "cli" or data.get("channel") == "session" and data.get("schedule_job") == source):
         return f"schedule:{source}"
+    if data.get("channel") == "session" and data.get("sender"):   # a session's own `hub notify` (the fork): session:<name>
+        return f"session:{data['sender']}"
     return str(source) if source else "owner"
 
 
@@ -385,12 +387,11 @@ def resolved(st, ev, data):
         raise Rejected(T("core.owner.notice_id_str", "a notice id is a string"))
     from core import schedule
     hub = (st["sessions"].get(data.get("sender")) or {}).get("kind") == "hub"
-    if data.get("channel") == "session" and not hub and schedule.from_own_job(st, data):
-        anyone = False   # its own job's command withdraws the job's own notice (schedule:<job>)
-    elif data.get("channel") == "session":
-        if not hub:
-            raise Rejected(T("core.owner.notice_hub_only", "a session does not close the owner's notices — only the hub"))
-        anyone = True
+    if data.get("channel") == "session":
+        # its own notice (session:<name>) or its own job's (schedule:<job>); the hub — any
+        if data.get("schedule_job") and not hub and not schedule.from_own_job(st, data):
+            raise Rejected(T("core.reducer.notify_foreign_job", "a session writes as its own jobs only"))
+        anyone = hub
     else:
         anyone = data.get("channel") != "plugin" and notice_sender(ev, data) == "owner"
     own = notice_sender(ev, data)
@@ -628,7 +629,7 @@ def _waited(seconds, lang=None):
 
 
 def _sender_label(sender):
-    return sender.split(":", 1)[1] if sender.startswith(("mod:", "schedule:", "ext:")) else sender
+    return sender.split(":", 1)[1] if sender.startswith(("mod:", "schedule:", "ext:", "session:")) else sender
 
 
 def _due_text(due, tz):

@@ -1,7 +1,7 @@
 """Milestones on long work (2026-10-28): a session that starts work longer than ~30 minutes gives the owner a milestone
-line on a schedule. Monitor and `until` wake only the session itself, and `hub notify` from a session is refused by the core
-(the session speaks to the owner with the turn result) — so the rule makes a schedule command job, which the clock runs without a
-session: `hub notify` is allowed to it, and the same `--id` updates the previous notice. The rule is a part of the system
+line on a schedule. Monitor and `until` wake only the session itself, and between its turns the session says nothing — so
+the rule makes a schedule command job, which the clock runs without a session: it counts on every run, and the same `--id`
+updates the previous notice. The rule is a part of the system
 prompt (hosts/streamjson.PROGRESS) for sessions that talk to the owner; an executor reports to whoever raised it."""
 import tests  # noqa: F401 — hide the machine's settings
 import re
@@ -80,10 +80,11 @@ class TheMechanismTheRuleRestsOn(unittest.TestCase):
         self.assertEqual(self.st["schedule"]["work-progress"]["state"], "done")
         self.assertEqual(list(self.st["notices"]), ["n:schedule:work-progress:work-progress"])
 
-    def test_a_session_itself_cannot_notify_that_is_why_the_job_exists(self):
-        why = self.ev("owner.notify", None, text="so far 1 of 3", id="work-progress", channel="session", owner=False,
-                      sender="maps")
-        self.assertIsNotNone(why)
+    def test_a_session_itself_may_notify_under_its_own_name_not_the_jobs(self):
+        # the fork: a session's own notify is taken, as its own notice; the job's milestone keeps counting between turns
+        self.assertIsNone(self.ev("owner.notify", None, text="so far 1 of 3", id="work-progress", channel="session",
+                                  owner=False, sender="maps"))
+        self.assertEqual(sorted(self.st["notices"]), ["n:session:maps:work-progress"])
 
 
 class TheRuleInTheSystemPrompt(Base):
