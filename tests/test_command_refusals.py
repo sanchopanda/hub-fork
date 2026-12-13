@@ -237,7 +237,7 @@ class CleaningDoesNotHoldTheTick(unittest.TestCase):
         self.assertEqual(h.state["sessions"]["x"]["state"], "removed")
         go, calls = threading.Event(), []
 
-        def slow(info):
+        def slow(info, **_):
             calls.append(info["path"])
             go.wait(10)
             return True, "copy and branch removed"
@@ -279,7 +279,7 @@ class CleaningDoesNotHoldTheTick(unittest.TestCase):
         h = self.locked_shell_hub()
         answers = [(None, "locked")] * 2 + [(True, "removed")]
         calls = []
-        with mock.patch("hosts.worktree.remove", lambda info: (calls.append(self.clock[0]), answers.pop(0))[1]):
+        with mock.patch("hosts.worktree.remove", lambda info, **_: (calls.append(self.clock[0]), answers.pop(0))[1]):
             self.tick(h)
             self.assertEqual(len(calls), 1)
             self.assertFalse(h.state["sessions"]["x"]["worktree"].get("cleaned"))   # not a result yet
@@ -299,7 +299,7 @@ class CleaningDoesNotHoldTheTick(unittest.TestCase):
     def test_a_shell_that_never_goes_ends_in_a_result_with_the_reason_after_30_tries(self):
         h = self.locked_shell_hub()
         calls = []
-        with mock.patch("hosts.worktree.remove", lambda info: (calls.append(1), (None, "the root is locked"))[1]):
+        with mock.patch("hosts.worktree.remove", lambda info, **_: (calls.append(1), (None, "the root is locked"))[1]):
             for _ in range(60):
                 self.tick(h)
                 self.clock[0] += 61
@@ -384,7 +384,7 @@ class CleaningDoesNotHoldTheTick(unittest.TestCase):
         go, removed = threading.Event(), []
         with mock.patch("hosts.worktree.prepare", lambda *a, **k: (go.wait(10), (wt["path"], dict(wt, checks=[]),
                                                                                   None))[1]), \
-                mock.patch("hosts.worktree.remove", lambda info: (removed.append(info["path"]), (True, "removed"))[1]):
+                mock.patch("hosts.worktree.remove", lambda info, **_: (removed.append(info["path"]), (True, "removed"))[1]):
             h.run_tasks()
             h.clean_worktrees()
             go.set()
@@ -505,7 +505,7 @@ class CleaningDoesNotHoldTheTick(unittest.TestCase):
         h.record("session.remove_requested", "x", CLI)
         os.makedirs(os.path.join(wt["path"], "app"))                # folders are compared on disk (worktree.in_tree)
         go = threading.Event()
-        with mock.patch("hosts.worktree.remove", lambda info: (go.wait(10), (True, "removed"))[1]):
+        with mock.patch("hosts.worktree.remove", lambda info, **_: (go.wait(10), (True, "removed"))[1]):
             h.clean_worktrees()
             self.assertTrue(h.busy_copy("x", {}, "/elsewhere"))
             self.assertTrue(h.busy_copy("y", {"here": True}, os.path.join(wt["path"], "app")))
