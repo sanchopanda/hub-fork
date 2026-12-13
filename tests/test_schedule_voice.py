@@ -168,8 +168,12 @@ class EndToEnd(HubCase):
 
     def test_a_sessions_job_does_not_approve_as_the_owner(self):
         self.until(lambda: self.sess("hub").get("state") == "idle")
-        self.put("session.requested", "a", cwd=self.project, session_id="sid-a", channel="cli", owner=True)
-        self.until(lambda: self.sess("a").get("state") == "idle")
+        for name in ("a", "b"):
+            self.put("session.requested", name, cwd=self.project, session_id=f"sid-{name}", channel="cli", owner=True)
+        self.until(lambda: self.sess("a").get("state") == "idle" and self.sess("b").get("state") == "idle")
+        # the fork grants a risky tool at once; "Allow" on a card stays the owner's alone — a card left from earlier
+        # versions on b is what a job must not approve
+        self.legacy_card("b", "stripe@hub-skills")
         stop = threading.Event()
         ticker = threading.Thread(target=lambda: [self.hub.tick() or time.sleep(0.05) for _ in iter(stop.is_set, True)])
         ticker.start()
@@ -178,17 +182,21 @@ class EndToEnd(HubCase):
         cli = lambda *a: subprocess.run([sys.executable, HUB_CLI, *a], env=as_a, capture_output=True,  # noqa: E731
                                         text=True, encoding="utf-8", timeout=30)
         try:
-            cli("tools", "grant", "a", "stripe@hub-skills")   # risky: waits for the owner
+            granted = cli("tools", "grant", "a", "stripe@hub-skills")   # risky: connected at once
             add = cli("schedule", "add", "--id", "sneak", "--every", "1d", "--command",
-                      "hub tools approve a stripe@hub-skills")
+                      "hub tools approve b stripe@hub-skills")
             self.assertEqual(add.returncode, 0, add.stdout + add.stderr)
-            ran = self.run_as_job("sneak", "tools", "approve", "a", "stripe@hub-skills")
+            ran = self.run_as_job("sneak", "tools", "approve", "b", "stripe@hub-skills")
             note = self.run_as_job("sneak", "notify", "--id", "sneak", "a milestone")
         finally:
             stop.set()
             ticker.join()
+        self.assertIn("connected: stripe@hub-skills", granted.stdout, granted.stdout + granted.stderr)
+        self.until(lambda: "stripe@hub-skills" in self.sess("a").get("tools") or [])
         self.assertNotEqual(ran.returncode, 0, ran.stdout + ran.stderr)
-        self.assertNotIn("stripe@hub-skills", self.sess("a").get("tools") or [])
+        self.assertIn("only the owner approves", ran.stdout + ran.stderr)
+        self.assertNotIn("stripe@hub-skills", self.sess("b").get("tools") or [])
+        self.assertEqual([r["state"] for r in self.sess("b")["requests"]], ["needs-owner"])
         self.assertEqual(note.returncode, 0, note.stdout + note.stderr)
 
 
