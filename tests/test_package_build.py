@@ -73,14 +73,16 @@ class Versions(unittest.TestCase):
 
     def test_each_platform_gets_what_the_hub_needs(self):
         bus = {"cryptography", "cffi", "pycparser"}   # the hub bus: the library in the environment's Python
-        need = {"linux-x64": {"python", "node", "gh", "ffmpeg", *bus}, "linux-arm64": {"python", "node", "gh", "ffmpeg", *bus},
-                "mac-arm64": {"python", "node", "gh", "ffmpeg", "git", *bus},
-                "mac-x64": {"python", "node", "gh", "ffmpeg", "git", *bus},
-                "windows-x64": {"python", "node", "gh", "ffmpeg", "git", *bus},
+        need = {"linux-x64": {"python", *bus}, "linux-arm64": {"python", *bus},
+                "mac-arm64": {"python", *bus},
+                "mac-x64": {"python", *bus},
+                "windows-x64": {"python", *bus},
                 # no cryptography >= 47 for Windows on ARM: its wheels ended with 46.0.3 (the bus says no_lib there)
-                "windows-arm64": {"python", "node", "gh", "ffmpeg", "git"}}
-        # owner 2026-11-08 (q1880847): an Intel Mac and Windows on ARM get their own build, the install picks it
+                "windows-arm64": {"python"}}
+        # Fork: keep clean install minimal — Python + bus only, no bundled third-party tools (node/git/gh/ffmpeg/mcp).
         self.assertEqual(set(self.build.PLATFORMS), set(need))
+        for key in ("node", "git", "gh", "ffmpeg", "chrome-devtools-mcp"):
+            self.assertIs(self.v[key]["bundle"], False)
         fetch = load("fetch")
         for plat, want in need.items():
             with self.subTest(platform=plat):

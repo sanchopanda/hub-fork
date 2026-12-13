@@ -1491,15 +1491,12 @@ server_keys() {   # the keys that reach this server for the one who ran it reach
 
 installed() { dpkg-query -W -f '${Status}' "$1" 2>/dev/null | grep -q 'ok installed'; }
 
-server_packages() {   # git and curl for the hub, the system's unattended updates, Google Chrome for the agents (x86_64)
-  local need= chrome= p d deb apt f
+server_packages() {   # git and curl for the hub, the system's unattended updates (no third-party Chrome install)
+  local need= p apt f
   apt="apt-get -o DPkg::Lock::Timeout=600 -q -y"   # cloud-init's own first upgrade may hold the lock
   for p in git curl ca-certificates unattended-upgrades; do installed "$p" || need="$need $p"; done
-  case $(uname -m) in x86_64|amd64) installed google-chrome-stable || chrome=1 ;; esac
-  if [ -n "$need$chrome" ]; then   # a cloud image's index is old: its dependencies' versions are gone (404)
+  if [ -n "$need" ]; then   # a cloud image's index is old: its dependencies' versions are gone (404)
     DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 -q update >/dev/null 2>&1 || :
-  fi
-  if [ -n "$need" ]; then
     say "installing:$need"
     # shellcheck disable=SC2086
     DEBIAN_FRONTEND=noninteractive $apt install $need >/dev/null || { refuse "apt-get could not install:$need"; return 1; }
@@ -1508,22 +1505,6 @@ server_packages() {   # git and curl for the hub, the system's unattended update
   if [ ! -e "$f" ]; then   # Debian's cloud images: unattended-upgrades is there, turned off
     printf '%s\n' 'APT::Periodic::Update-Package-Lists "1";' 'APT::Periodic::Unattended-Upgrade "1";' > "$f" &&
       chmod 644 "$f" && SV_auto_conf=$f   # apt reads its configuration as every user
-  fi
-  case $(uname -m) in x86_64|amd64) ;; *) NOCHROME=arch; return 0 ;; esac
-  if [ -n "$chrome" ]; then
-    say "installing Google Chrome for the hub's agents"
-    deb=google-chrome-stable_current_amd64.deb
-    # root runs nothing the hub's user can write: the package is fetched by root into its own new folder
-    d=$(mktemp -d) && chmod 755 "$d" && curl -fsSL -o "$d/$deb" "$HUB_INSTALL_CHROME_DEB" &&
-      DEBIAN_FRONTEND=noninteractive $apt install "$d/$deb" >/dev/null || NOCHROME=failed
-    [ -n "$d" ] && rm -rf "$d"
-    [ -n "${NOCHROME:-}" ] && { say "Google Chrome did not install: the hub runs, its agents have no browser yet"; return 0; }
-  fi
-  f=$(sys_path /etc/apt/apt.conf.d/51agents-hub-chrome)
-  if [ ! -e "$f" ]; then   # unattended upgrades take the system's security updates only: Chrome's own repository too
-    printf '%s\n' '// Hub by Icons8 (install.sh --server): the Chrome its agents browse with is kept up to date' \
-      'Unattended-Upgrade::Origins-Pattern { "origin=Google LLC,codename=stable"; };' > "$f" && chmod 644 "$f" &&
-      SV_chrome_conf=$f
   fi
   return 0
 }

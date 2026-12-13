@@ -249,6 +249,7 @@ def check_programs(top, plat):
 def made_here(versions, plat):
     """Parts built from the source for this platform (ffmpeg on a Mac, the bus's cryptography for an Intel Mac)."""
     return [k for k, item in versions.items() if isinstance(item, dict)
+            and item.get("bundle") is not False
             and ((item.get("build") or {}).get(plat)) and not (item.get("files") or {}).get(plat)]
 
 
@@ -838,7 +839,8 @@ def build(plat, out, repo=None, tag=None, origin=None, issues=None, download=Non
             raise Refused(why)
     if python is None and not runtime_only:
         python = tool(versions, "python", cache) if not native else None
-    if node is None and "mcp" not in skip and "chrome-devtools-mcp" in versions:
+    mcp_bundled = isinstance(versions.get("chrome-devtools-mcp"), dict) and versions["chrome-devtools-mcp"].get("bundle") is not False
+    if node is None and "mcp" not in skip and mcp_bundled:
         node = tool(versions, "node", cache) if not native else None
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     work = tempfile.mkdtemp(prefix="hub-build-", dir=os.path.dirname(os.path.abspath(out)))
@@ -872,7 +874,7 @@ def build(plat, out, repo=None, tag=None, origin=None, issues=None, download=Non
             installed[key] = install_wheel(wheel, site, wheel_version(versions, key, plat))
             used.append(key)
         paths = {k: v for k, v in PATHS[kind(plat)].items() if os.path.exists(os.path.join(top, v))}
-        if "mcp" not in skip and "chrome-devtools-mcp" in versions:
+        if "mcp" not in skip and mcp_bundled:
             paths["mcp"] = mcp(os.path.join(rt, "mcp"), node or os.path.join(top, paths["node"]), cache, windows)
             used.append("mcp")
         if windows and links(top):

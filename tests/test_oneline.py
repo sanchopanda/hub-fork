@@ -1709,7 +1709,7 @@ class Server(Stand):
         self.assertNotIn(READ, sudo[0])
         self.assertEqual(self.state()["status"], "done")
 
-    def test_chrome_comes_from_google_and_stays_up_to_date(self):
+    def test_server_install_does_not_download_chrome_without_asking(self):
         self.write("installed", "git\ncurl\nca-certificates\nunattended-upgrades\n")
         os.unlink(os.path.join(self.sys, "etc/apt/apt.conf.d/20auto-upgrades"))   # Debian's: turned off
         real = shutil.which("curl")
@@ -1721,13 +1721,10 @@ exec "{real}" "$@"
         r = self.install("--server")
         self.assertEqual(r.returncode, 0, r.stderr)
         calls = self.calls()
-        self.assertTrue([c for c in calls if c.startswith("chrome ")], calls)
-        chrome = [i for i, c in enumerate(calls) if c.startswith("apt-get") and "google-chrome-stable_current_amd64.deb" in c]
-        update = [i for i, c in enumerate(calls) if c.startswith("apt-get") and c.endswith(" update")]
-        self.assertTrue(chrome and update and update[0] < chrome[0], calls)   # a cloud image's index is old: 404s
-        self.assertIn('"origin=Google LLC,codename=stable"', self.read("etc/apt/apt.conf.d/51agents-hub-chrome"))
-        for conf in ("51agents-hub-chrome", "20auto-upgrades"):   # apt reads its configuration as every user
-            self.assertEqual(os.stat(os.path.join(self.sys, "etc/apt/apt.conf.d", conf)).st_mode & 0o777, 0o644)
+        self.assertFalse([c for c in calls if c.startswith("chrome ")], calls)
+        self.assertFalse([c for c in calls if "google-chrome-stable" in c], calls)
+        self.assertFalse(os.path.exists(os.path.join(self.sys, "etc/apt/apt.conf.d/51agents-hub-chrome")))
+        self.assertEqual(os.stat(os.path.join(self.sys, "etc/apt/apt.conf.d/20auto-upgrades")).st_mode & 0o777, 0o644)
         self.assertFalse(os.path.exists(os.path.join(self.sys, "swapfile")))   # 16 GB: no swap file
         self.assertEqual(self.state()["swap"], "")
 

@@ -64,7 +64,7 @@ bash -o pipefail -c 'GH_DEBUG= gh release download -R github.com/sanchopanda/hub
 
 No separate Python or Git setup is needed. No administrator rights are needed, except on Linux without git: there the line
 installs it through the system's package manager with `sudo`, so use an account that has `sudo` or install git first.
-The line puts the hub's own environment (Python, Node, gh, ffmpeg; git too on macOS and Windows), the hub's code, its
+The line puts the hub's own minimal Python environment (without bundled third-party tools such as Node, gh, ffmpeg, git or Chrome), the hub's code, its
 service and the `hub` command into your user folder, then opens the page. The hub installs Claude Code and a browser for agents itself; what is left for you is
 "Sign in to Claude" on the band above the page. To work on Codex instead, choose "Sign in to Codex" there: the hub
 restarts on Codex and installs its CLI by itself ([Codex](#codex)). See [One path](#one-path) for updates and your own edits.

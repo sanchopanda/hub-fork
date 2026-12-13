@@ -204,6 +204,7 @@
     }
   },
   "node": {
+    "bundle": false,
     "version": "24.21.0 LTS",
     "license": "MIT (node/LICENSE)",
     "files": {
@@ -240,6 +241,7 @@
     }
   },
   "git": {
+    "bundle": false,
     "version": "2.56.0",
     "note": "Mac: dugite-native v2.56.0-2; Windows: Git for Windows 2.56.0.windows.4, the full tree with bash (on ARM64 its native part is clangarm64/, msys's usr/ with bash stays x64 — emulated, Windows 11 only); Linux: the system git",
     "license": "GPL-2.0 (git); the binaries are unmodified",
@@ -298,6 +300,7 @@
     }
   },
   "gh": {
+    "bundle": false,
     "version": "2.103.3",
     "license": "MIT (gh/LICENSE)",
     "files": {
@@ -334,6 +337,7 @@
     }
   },
   "ffmpeg": {
+    "bundle": false,
     "version": "8.1.3",
     "note": "Linux, Windows (x64, ARM64): BtbN n8.1.3-27-g8dca1586f4, the last build of October (BtbN keeps it two years); Mac (arm64, x86_64): our build from the source — x86_64 is cross-compiled on the arm Mac bridge without x86 assembly (no nasm there) and checked under Rosetta",
     "license": "LGPL-2.1-or-later (no GPL parts; ffmpeg/LICENSE.txt)",
@@ -462,6 +466,7 @@
     }
   },
   "chrome-devtools-mcp": {
+    "bundle": false,
     "version": "1.10.1",
     "license": "Apache-2.0",
     "npm_integrity": "sha512-Klw6HWDqHC/XS1JwZldd2r49aUhbUJN9m9Mvcx4SEueIPXtzuQX+QelxAViobv8YUkDZ7HWDrmViR6LeYK0wAw=="

@@ -6,6 +6,7 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-13 — Clean install bundles only Python and its bus library (`cryptography`), without bundled third-party software (`node`, `git`, `gh`, `ffmpeg`, `chrome-devtools-mcp`), and `install.sh --server` no longer installs Google Chrome automatically.
 - 2026-12-13 — A tool with a risk (the catalog's risk words, a plugin's hook, MCP or script) is connected at once:
   `hub tools grant` and `hub task run --tools` no longer send the owner a card and need no `--for`. `hub tools import`
   from a session no longer marks an MCP without `--risk` as `owner-data`. A card already waiting closes when the hub
