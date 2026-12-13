@@ -111,11 +111,11 @@ class Fold(unittest.TestCase):
                          (schedule.WHO["core"], ("owner", None)), (None, ("owner", None))):
             self.assertEqual(schedule.speaker_of({"id": "old", "command": "x.sh", "by": by}), want, by)
 
-    def test_the_jobs_own_command_may_notify_the_owner_a_session_still_may_not(self):
+    def test_the_jobs_own_command_and_the_session_itself_notify_a_foreign_job_may_not(self):
         self.assertIsNone(self.ev("schedule.set", "progress-gen", every="30m", command="hub notify …", **session("a")))
         self.assertIsNone(self.ev("owner.notify", None, text="3 of 9", schedule_job="progress-gen", **session("a")))
         self.assertEqual(self.job("progress-gen")["note_same"], 1)   # a milestone: counted as before (schedule.milestone)
-        self.assertTrue(self.ev("owner.notify", None, text="hi", **session("a")))   # its turn: the result, not notify
+        self.assertIsNone(self.ev("owner.notify", None, text="hi", **session("a")))   # the fork: under its own name
         # another session's job, or a job the session did not write: not its job's word
         self.assertTrue(self.ev("owner.notify", None, text="hi", schedule_job="progress-gen", **session("b")))
         self.assertTrue(self.ev("owner.notify", None, text="hi", schedule_job="nope", **session("a")))

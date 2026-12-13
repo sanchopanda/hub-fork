@@ -70,9 +70,12 @@ class Notices(unittest.TestCase):
         self.assertEqual((n["text"], n["v"], n["since"]), ("second", 3, 1002))   # v grows, the start stays
         self.assertEqual(len(st["notices"]), 2)
 
-    def test_sessions_still_do_not_notify_and_bad_fields_are_refused(self):
-        st, why = fold(("owner.notify", note(id="a", channel="session", owner=False, sender="w"), "session"),
-                       ("owner.notify", note(id="x" * 129, **OWNER)), ("owner.notify", note(id=5, **OWNER)),
+    def test_a_session_notifies_under_its_own_name_bad_fields_are_refused(self):
+        # the fork (owner decision): a session notifies the owner itself, as a terminal agent would
+        st, why = fold(("owner.notify", note(id="a", channel="session", owner=False, sender="w"), "session"))
+        self.assertEqual(why, [None])
+        self.assertEqual(list(st["notices"]), ["n:session:w:a"])
+        st, why = fold(("owner.notify", note(id="x" * 129, **OWNER)), ("owner.notify", note(id=5, **OWNER)),
                        ("owner.notify", note(session="nobody", **OWNER)),
                        ("owner.notify", note(push="no", **OWNER)))
         self.assertTrue(all(why), why)

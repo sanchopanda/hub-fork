@@ -270,17 +270,20 @@ class RemoveAgain(unittest.TestCase):
 
 
 class NotifyFromASession(unittest.TestCase):
-    def test_the_refusal_says_how_to_check_a_jobs_script(self):
-        # audit 30.11: sessions ran a progress job's script themselves before setting it, and the refusal spoke of the
-        # turn result only — 22 extra calls
+    def test_a_session_checks_a_jobs_script_by_running_it_a_foreign_job_is_refused(self):
+        # audit 30.11: sessions ran a progress job's script themselves before setting it and were refused. The fork
+        # (owner decision): a session notifies under its own name, so the check goes through; it may not write as a job
+        # that is not its own
         st = reducer.empty()
         st, _, _ = reducer.reduce(st, {"seq": 1, "ts": 1, "type": "session.requested", "entity": "maps",
                                        "data": {"cwd": "/maps", "session_id": "s-maps", "channel": "cli", "owner": True}})
-        _, _, why = reducer.reduce(st, {"seq": 2, "ts": 2, "type": "owner.notify", "entity": None,
-                                        "data": {"text": "2 of 4", "channel": "session", "owner": False, "sender": "maps"}})
-        self.assertIn("schedule job's --command", why)
-        self.assertIn("echo in place of hub notify", why)
-        self.assertIn("HUB_SESSION", why)
+        maps = {"channel": "session", "owner": False, "sender": "maps"}
+        st, _, why = reducer.reduce(st, {"seq": 2, "ts": 2, "type": "owner.notify", "entity": None,
+                                         "data": {"text": "2 of 4", **maps}})
+        self.assertIsNone(why)
+        _, _, why = reducer.reduce(st, {"seq": 3, "ts": 3, "type": "owner.notify", "entity": None,
+                                        "data": {"text": "3 of 4", "schedule_job": "nope", **maps}})
+        self.assertIn("its own jobs only", why)
 
 
 @tz.need
