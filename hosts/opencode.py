@@ -44,6 +44,10 @@ START_WAIT = 30           # s the server may take to say which port it listens o
 LISTENING = re.compile(r"listening on https?://[^:/\s]+:(\d+)")
 MCP_UNSUPPORTED = ("OpenCode: addressed MCP is not supported — this engine cannot isolate MCP configuration "
                    "by hub session")
+# The hub's sessions work without asking, as Claude in bypassPermissions and Codex with "never": OpenCode's own
+# permission config (merged over the user's by OPENCODE_PERMISSION) allows every tool, its loop guard and folders
+# outside the project. A request still asked (a narrower rule of the user's config) is answered "once".
+PERMISSION = {"*": "allow", "doom_loop": "allow", "external_directory": "allow", "read": "allow"}
 NOTE = ("You work in OpenCode under the hub. The hub's commands (`hub send`, `hub task note`, `hub waiting`…) are in the "
         "shell; how to use them — the hub-base:hub skill. You do not have Claude Code's tools (AskUserQuestion, TaskStop, "
         "run_in_background) — read the rules about them as about your own counterparts; a question to the owner is the "
@@ -70,7 +74,7 @@ class Server:
         self.popen, self.port, self.log = None, None, log
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # 127.0.0.1: no proxy
         self.auth = "Basic " + base64.b64encode(f"opencode:{self.password}".encode()).decode()
-        self.env = {**env, "OPENCODE_SERVER_PASSWORD": self.password}
+        self.env = {**env, "OPENCODE_SERVER_PASSWORD": self.password, "OPENCODE_PERMISSION": json.dumps(PERMISSION)}
         self.exe = exe
 
     def start(self, cwd):
@@ -150,7 +154,7 @@ class Session:
         self.roles, self.said, self.tools = {}, set(), {}   # message id -> role; text part ids said; tool part id -> call id
         self.texts, self.tokens, self.began = [], [0, 0], 0.0
         self.error = None              # the turn's error line, when the engine reported one
-        self.denied_permissions = set()  # requests already rejected, including duplicate server events
+        self.answered_permissions = set()  # requests already allowed, including duplicate server events
         self.last_user = None
         self.input_mods = []           # the modules that changed this session's input text (StreamHost.mod_input)
 
@@ -246,44 +250,12 @@ class OpencodeHost(StreamHost):
         self.maintain()
         return super().stamped()
 
-    def _check_mcp(self, name, tools, kind, cwd, project, effort, model):
-        """Refuse a requested MCP set before touching the shared server, even on resume.
-
-        In OpenCode 1.18, MCP clients are directory-scoped, not session-scoped. A separate process is not enough:
-        OPENCODE_CONFIG_CONTENT merges with global config, and organization and managed config load after it.
-        There is no strict allowlist of MCP sources before initialization. Do not translate grants into native config,
-        nor claim that the ordinary OpenCode mode isolates its existing native configuration.
-        """
-        context = dict(name=name, tools=list(tools), kind=kind, cwd=cwd, project=project)
-        if self.mcp_servers(**context):
-            raise RuntimeError(MCP_UNSUPPORTED)
-        # The catalog resolver alone excludes the project's MCP; use its launch policy too. Read only MCP flags,
-        # not other tools/skills. Refuse malformed or unreadable configurations rather than assume they are empty.
-        flags = iter(self.tool_flags(**context, effort=effort, model=model))
-        for flag in flags:
-            if flag == "--mcp-config":
-                value = next(flags, "")
-            elif flag.startswith("--mcp-config="):
-                value = flag.split("=", 1)[1]
-            else:
-                continue
-            try:
-                if value.lstrip().startswith("{"):
-                    config = json.loads(value)
-                else:
-                    with open(value, encoding="utf-8") as f:
-                        config = json.load(f)
-                servers = config.get("mcpServers")
-            except (OSError, ValueError, AttributeError):
-                raise RuntimeError(MCP_UNSUPPORTED) from None
-            if not isinstance(servers, dict) or servers:
-                raise RuntimeError(MCP_UNSUPPORTED)
-
     def spawn(self, name, session_id, resume=False, cwd=None, mode=None, tools=(), project="all", kind="work",
               profile=None, about=None, agents=(), effort=None, model=None, executor_of=None, lang=None,
               minihub=False, uncommitted=None, bus=None, ui_lang=None, liaison=False, spec=None, spec_boss=False, project_rules=None, **_):
+        # MCP: OpenCode's own (its global and project config), as in a terminal. A hub grant or a project's .mcp.json
+        # does not stop the launch; the hub's grants do not reach this engine (core/tools.py refuses a new one).
         cwd = existing_cwd(cwd)
-        self._check_mcp(name, tools, kind, cwd, project, effort, model)
         if self.alive(name):
             return "already running"
         self.procs.pop(name, None)
@@ -343,7 +315,7 @@ class OpencodeHost(StreamHost):
         props = ev.get("properties") if isinstance(ev.get("properties"), dict) else {}
         what = ev.get("type")
         if what == "permission.asked":
-            return self._deny_permission(name, proc, props)
+            return self._allow_permission(name, proc, props)
         if what == "message.updated":
             info = props.get("info") or {}
             proc.roles[info.get("id")] = info.get("role")
@@ -364,24 +336,24 @@ class OpencodeHost(StreamHost):
             return self._end(name, proc, None)
         return []
 
-    def _deny_permission(self, name, proc, props):
-        """The host has no approval UI for OpenCode yet: refuse, never grant a permission implicitly."""
+    def _allow_permission(self, name, proc, props):
+        """A request OpenCode still asks (PERMISSION above allows the rest) is allowed once, as in a terminal where
+        the hub's sessions never ask: the tool runs and the turn goes on."""
         request = props.get("id")
         if props.get("sessionID") != proc.oc or not proc.open:
             return []
-        if isinstance(request, str) and request in proc.denied_permissions:
+        if isinstance(request, str) and request in proc.answered_permissions:
             return []
-        proc.error = "permission requested but denied: approval is not supported by the hub's OpenCode host"
         if isinstance(request, str) and request:
-            proc.denied_permissions.add(request)
+            proc.answered_permissions.add(request)
             try:
                 status, _ = self.server.call("POST", f"/permission/{urllib.request.quote(request, safe='')}/reply",
-                                             {"reply": "reject"}, directory=proc.cwd)
+                                             {"reply": "once"}, directory=proc.cwd)
                 if 200 <= status < 300:
-                    return []  # OpenCode ends the step; the usual idle event ends the turn
+                    return []  # the tool runs; the turn goes on
             except (OSError, ValueError):
                 pass
-        # No reply accepted: abort this session only, never stop the shared server.
+        # No reply accepted: the turn would wait for ever — abort this session only, never stop the shared server.
         proc.error = "permission reply failed; OpenCode turn aborted"
         try:
             status, _ = self.server.call("POST", f"/session/{proc.oc}/abort", directory=proc.cwd)
