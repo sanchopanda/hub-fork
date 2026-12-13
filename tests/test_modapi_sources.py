@@ -550,7 +550,8 @@ class Lock(unittest.TestCase):
 
 
 class Owner(unittest.TestCase):
-    """Both commands are the owner's word: the owner (a command outside a session) or the hub on his message (`--for mN`)."""
+    """add, update and remove: the owner or any session (the fork, owner decision); dev and trust: the owner or the hub on
+    his message that names the module (`--for mN`); a module's process: never."""
 
     def setUp(self):
         from core import journal
@@ -567,14 +568,23 @@ class Owner(unittest.TestCase):
                    **({"HUB_SESSION": me} if me else {}), **({"HUB_MODULE": module} if module else {}))
         return subprocess.run([sys.executable, HUB, "module", *args], env=env, capture_output=True, text=True)
 
-    def test_a_session_and_the_hub_without_the_owners_word_are_refused(self):
-        for me, extra in (("w", []), ("hub", []), ("hub", ["--for", "m999"]), ("w", ["--for", self.word])):
-            with self.subTest(me=me, extra=extra):
-                r = self.run_hub("add", self.src.bare, *extra, me=me)
-                self.assertNotEqual(r.returncode, 0)
-                out = r.stderr + r.stdout   # the gate answers a session in English; the core's refusal of a word is its own
-                self.assertIn("owner", out)
-        self.assertEqual(self.hub.cfg(), {})
+    def test_any_session_adds_updates_and_removes_a_module_without_the_owners_word(self):
+        # the fork (owner decision): what an agent in a terminal installs for itself needs no owner's word; dev, trust
+        # and model give a module more than its manifest and stay the owner's
+        r = self.run_hub("add", self.src.bare, me="w")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(self.hub.cfg()["modules"]["enabled"], ["hello"])
+        self.src.commit({"module.json": manifest(capabilities=["doctor"])})
+        r = self.run_hub("update", "--accept", me="w")   # new rights of every module too
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        for sub in (["trust", "hello"], ["dev", "hello"]):
+            with self.subTest(sub=sub):
+                r = self.run_hub(*sub, me="w")
+                self.assertNotEqual(r.returncode, 0, r.stderr + r.stdout)
+                self.assertIn("owner", r.stderr + r.stdout)
+        r = self.run_hub("remove", "hello", me="w")
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(self.hub.cfg()["modules"], {"sources": [], "enabled": []})
 
     def test_a_module_process_is_not_the_owner(self):
         # a core module process (HUB_MODULE, without HUB_SESSION) is not the owner's word: it does not install foreign code into the hub
@@ -584,144 +594,26 @@ class Owner(unittest.TestCase):
             self.assertIn("owner", r.stderr + r.stdout)
         self.assertEqual(self.hub.cfg(), {})
 
-    def test_the_hub_on_his_answer_to_another_sessions_card(self):
-        # the owner answered «Connect» on a specialist's card — the hub installs the module by --for qN without asking again
+    def test_the_hubs_word_names_the_module_it_trusts(self):
+        # 18.11: owner_gate took any fresh word of the owner, so "show me the status" let the hub widen a module's
+        # rights. More rights than its manifest (dev, trust) stay the owner's word that names it
         from core import journal
-        j = journal.Journal(os.path.join(self.hub.state, "journal.jsonl"))
-        q = {"questions": [{"question": f"Connect the hello module from {self.src.bare}?", "header": "Module",
-                            "options": [{"label": "Connect"}, {"label": "No need"}]}]}
-        j.append("session.started", "w", {})
-        j.append("turn.started", "w", {"marker": None, "prompt_head": "x"})
-        card = "q" + str(j.append("permission.requested", "w", {"request_id": "r1", "tool": "AskUserQuestion",
-                                                                "interactive": True, "input": q})["seq"])
-        j.append("turn.result", "w", {"text": "asked"})
-        j.append("turn.stopped", "w", {})
-        r = self.run_hub("add", self.src.bare, "--for", card, me="hub")                  # there is no answer yet
-        self.assertNotEqual(r.returncode, 0, r.stderr + r.stdout)
-        j.append("permission.answered", "w", {"request_id": "r1", "behavior": "allow", "channel": "web", "owner": True,
-                                              "answers": {q["questions"][0]["question"]: "Connect"}})
-        r = self.run_hub("add", self.src.bare, "--for", card, me="w")                    # not the hub — no
-        self.assertNotEqual(r.returncode, 0, r.stderr + r.stdout)
-        r = self.run_hub("add", self.src.bare, "--for", card, me="hub")
-        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-        self.assertEqual(self.hub.cfg()["modules"]["enabled"], ["hello"])
-
-    def test_the_hubs_word_names_the_module_it_installs(self):
-        # 18.11: owner_gate took any fresh word of the owner, so "show me the status" let the hub install a module, widen
-        # its rights or install a plugin from a catalog — new code in the hub the owner never saw named
-        from core import journal
+        self.assertEqual(self.run_hub("add", self.src.bare).returncode, 0)
         j = journal.Journal(os.path.join(self.hub.state, "journal.jsonl"))
         other = "m" + str(j.append("message.received", None, {"to": "hub", "text": "show me the status",
                                                                "channel": "cli", "owner": True})["seq"])
-        env = {k: v for k, v in os.environ.items() if k not in ("HUB_SESSION", "HUB_EXTENSION", "HUB_MODULE")}
-        env.update(HUB_STATE_DIR=self.hub.state, HUB_CONFIG=self.hub.cfg_path, HUB_CLI_WAIT="0", HUB_SESSION="hub")
-        for cmd in (["module", "add", self.src.bare], ["module", "trust", "hello"], ["module", "dev", "hello"],
-                    ["module", "update", "--accept"], ["module", "update", "hello", "--accept"],
-                    ["marketplace", "install", "owl@shop"], ["market", "install", "alice/owl"]):
-            with self.subTest(cmd=cmd):
-                r = subprocess.run([sys.executable, HUB, *cmd, "--for", other], env=env, capture_output=True, text=True)
-                self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
-                self.assertRegex(r.stdout + r.stderr, "do not name|one module by name")
-        self.assertEqual(self.hub.cfg(), {})
-        # a new source names itself in full: its short name is the requester's choice
-        status = "m" + str(j.append("message.received", None, {"to": "hub", "text": "install hello, and show me the "
-                                                                "status of evil", "channel": "cli", "owner": True})["seq"])
-        here = tempfile.mkdtemp(prefix="modsrc-cwd-")
-        self.addCleanup(platforms.current.rmtree, here)
-        os.makedirs(os.path.join(here, "status"))                              # a folder the hub made itself
-        for src in ("https://example.org/evil/status.git", "git@example.org:evil/hello.git", self.src.bare, "status"):
-            with self.subTest(src=src):
-                r = subprocess.run([sys.executable, HUB, "module", "add", src, "--for", status], env=env,
-                                   capture_output=True, text=True, cwd=here)
-                self.assertIn("do not name", r.stdout + r.stderr)
-        github = "m" + str(j.append("message.received", None, {"to": "hub", "text": "install alice/notes",
-                                                               "channel": "cli", "owner": True})["seq"])
-        r = subprocess.run([sys.executable, HUB, "module", "add", "https://example.org/alice/notes.git", "--for", github],
-                           env=env, capture_output=True, text=True)   # owner/repo is GitHub's: another host is chosen
-        self.assertIn("do not name", r.stdout + r.stderr)
-        from core import tools   # GitHub's own (no clone here: the gate's names only)
-        self.assertIn("alice/notes", tools.name_forms("https://github.com/alice/notes.git", bare=False))
-        self.assertIn("alice/notes", tools.name_forms("git@github.com:alice/notes.git", bare=False))
-        r = self.run_hub("add", self.src.bare, "--for", self.word, me="hub")      # names the address
-        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-        self.assertEqual(self.hub.cfg()["modules"]["enabled"], ["hello"])
-        for cmd in (["update"], ["trust", "hello", "--off"], ["dev", "hello", "--off"]):   # within its rights, taking off
+        for cmd in (["trust", "hello"], ["dev", "hello"]):
             with self.subTest(cmd=cmd):
                 r = self.run_hub(*cmd, "--for", other, me="hub")
-                self.assertNotIn("do not name", r.stdout + r.stderr)
-        r = self.run_hub("trust", "hello", "--for", status, me="hub")             # installed: its short name will do
+                self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertIn("do not name", r.stdout + r.stderr)
+        for cmd in (["trust", "hello", "--off"], ["dev", "hello", "--off"]):   # taking off
+            with self.subTest(cmd=cmd):
+                self.assertNotIn("do not name", self.run_hub(*cmd, "--for", other, me="hub").stdout)
+        named = "m" + str(j.append("message.received", None, {"to": "hub", "text": "trust hello",
+                                                               "channel": "cli", "owner": True})["seq"])
+        r = self.run_hub("trust", "hello", "--for", named, me="hub")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
-        r = self.run_hub("update", "--accept", "--for", status, me="hub")         # every module: none is named
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("one module by name", r.stdout + r.stderr)
-
-    def test_an_installed_plugin_is_named_by_its_short_name(self):
-        # 26.11: the owner answered "Check and install" on the hub's card about updating an installed plugin; the
-        # hub's `market install <its link> --for qN` was refused as not named — its short name was chosen by the owner
-        # when he installed it, not by its author. A new source keeps naming itself in full.
-        from core import journal
-        with open(self.hub.cfg_path, "w") as f:
-            json.dump({"extensions": {"alice:owl": {"source": "Alice/hub-plugin-owl", "path": "/p/owl", "commit": "a"},
-                                      "alice:barn": {"source": "alice/hub-plugin-farm", "path": "/p/farm",
-                                                     "commit": "b"}}}, f)
-        j = journal.Journal(os.path.join(self.hub.state, "journal.jsonl"))
-        word = "m" + str(j.append("message.received", None, {"to": "hub", "text": "update owl and barn",
-                                                             "channel": "cli", "owner": True})["seq"])
-        q = {"questions": [{"question": "owl 1.0 -> 1.1: update?", "header": "Plugin",
-                            "options": [{"label": "Check and install"}, {"label": "No need"}]}]}
-        j.append("session.started", "w", {})
-        j.append("turn.started", "w", {"marker": None, "prompt_head": "x"})
-        card = "q" + str(j.append("permission.requested", "w", {"request_id": "r9", "tool": "AskUserQuestion",
-                                                                "interactive": True, "input": q})["seq"])
-        j.append("turn.stopped", "w", {})
-        j.append("permission.answered", "w", {"request_id": "r9", "behavior": "allow", "channel": "web", "owner": True,
-                                              "answers": {q["questions"][0]["question"]: "Check and install"}})
-        env = {k: v for k, v in os.environ.items() if k not in ("HUB_SESSION", "HUB_EXTENSION", "HUB_MODULE")}
-        env.update(HUB_STATE_DIR=self.hub.state, HUB_CONFIG=self.hub.cfg_path, HUB_CLI_WAIT="0", HUB_SESSION="hub")
-        for ref in (word, card):
-            for link, named in (("Alice/hub-plugin-owl", True), ("https://github.com/alice/hub-plugin-owl.git", True),
-                                ("alice/hub-plugin-farm", ref == word),   # its key alice:barn, not the repo
-                                ("evil/owl", False), ("evil/hub-plugin-owl", False),   # someone else's, same name
-                                ("bob/hub-plugin-newt", False)):   # new
-                with self.subTest(ref=ref, link=link):
-                    r = subprocess.run([sys.executable, HUB, "market", "install", link, "--reviewed", "--for", ref],
-                                       env=env, capture_output=True, text=True)
-                    out = r.stdout + r.stderr
-                    self.assertNotEqual(r.returncode, 0, out)   # not reviewed: refused past the gate
-                    (self.assertNotIn if named else self.assertIn)("do not name", out)
-
-    def test_a_link_takes_short_names_only_from_what_it_updates(self):
-        # the short names of an update are the installed record's, not the link's (its last part is the requester's
-        # choice); a skill set entry is <entry>@<catalog>, not its catalog's name; a link installs the repo's root, so
-        # a plugin from a folder of that repo (a catalog's entry keeps the catalog's address) is not what it updates
-        from core import journal
-        with open(self.hub.cfg_path, "w") as f:
-            json.dump({"extensions": {"alice:owl": {"source": "alice/hub-plugin-owl", "path": "/p/owl", "commit": "a"},
-                                      "carol:kite": {"source": "carol/plugins", "subdir": "kite", "path": "/p/kite",
-                                                     "commit": "b", "market": "kites", "entry": "kite"}},
-                       "sets": [{"name": "shop", "entry": "lark", "plugin": True, "source": "dave/hub-plugin-lark",
-                                 "market": "shop", "path": "/p/lark", "commit": "c"},
-                                # a plugin of skills only by link: a set under its key; a whole set is no plugin
-                                {"name": "erin:wren", "source": "erin/hub-plugin-wren", "path": "/p/wren", "commit": "d"},
-                                {"name": "birds", "source": "erin/hub-plugin-wren", "path": "/p/birds"}]}, f)
-        j = journal.Journal(os.path.join(self.hub.state, "journal.jsonl"))
-        env = {k: v for k, v in os.environ.items() if k not in ("HUB_SESSION", "HUB_EXTENSION", "HUB_MODULE")}
-        env.update(HUB_STATE_DIR=self.hub.state, HUB_CONFIG=self.hub.cfg_path, HUB_CLI_WAIT="0", HUB_SESSION="hub")
-        status = "https://github.com/alice/hub-plugin-owl/tree/main/status"
-        for text, link, named in (("show me the status", status, False), ("update owl", status, True),
-                                  ("check the shop catalog", "dave/hub-plugin-lark", False),
-                                  ("update lark", "dave/hub-plugin-lark", True),
-                                  ("update kite", "carol/plugins", False),
-                                  ("update wren", "erin/hub-plugin-wren", True),
-                                  ("check the birds set", "erin/hub-plugin-wren", False)):
-            word = "m" + str(j.append("message.received", None, {"to": "hub", "text": text, "channel": "cli",
-                                                                 "owner": True})["seq"])
-            with self.subTest(text=text, link=link):
-                r = subprocess.run([sys.executable, HUB, "market", "install", link, "--reviewed", "--for", word],
-                                   env=env, capture_output=True, text=True)
-                out = r.stdout + r.stderr
-                self.assertNotEqual(r.returncode, 0, out)   # not reviewed: refused past the gate
-                (self.assertNotIn if named else self.assertIn)("do not name", out)
 
     def test_the_owner_and_the_hub_on_his_word(self):
         r = self.run_hub("add", self.src.bare, "--for", self.word, me="hub")
@@ -734,15 +626,9 @@ class Owner(unittest.TestCase):
         r = self.run_hub("update", "hello", "--accept")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
 
-    def test_remove_is_the_owners_word_too(self):
+    def test_remove_from_the_owners_terminal(self):
         self.assertEqual(self.run_hub("add", self.src.bare).returncode, 0)
-        for me, extra in (("w", []), ("hub", []), ("w", ["--for", self.word])):
-            r = self.run_hub("remove", "hello", *extra, me=me)
-            self.assertNotEqual(r.returncode, 0)
-            out = r.stderr + r.stdout   # the gate answers a session in English; the core's refusal of a word is its own
-            self.assertIn("owner", out)
-        self.assertEqual(self.hub.cfg()["modules"]["enabled"], ["hello"])
-        r = self.run_hub("remove", "hello", "--for", self.word, me="hub")
+        r = self.run_hub("remove", "hello")
         self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
         self.assertEqual(self.hub.cfg()["modules"], {"sources": [], "enabled": []})
         r = self.run_hub("remove", "hello")                                   # already gone — a clear reason, a nonzero code

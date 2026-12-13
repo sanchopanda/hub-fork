@@ -553,23 +553,20 @@ class Cli(Base):
                    **({"HUB_SESSION": me} if me else {}), **({"HUB_EXTENSION": plugin} if plugin else {}))
         return subprocess.run([sys.executable, HUB, *args], env=env, capture_output=True, text=True)
 
-    def test_install_and_uninstall_are_the_owners_word_and_new_rights_a_card_answer(self):
-        for who in ({"me": "w"}, {"me": "hub"}, {"plugin": "shop:owl"}, {"me": "w", "extra": ["--for", self.word]}):
-            extra = who.pop("extra", [])
-            r = self.run_hub("marketplace", "install", "owl@shop", *extra, **who)
-            self.assertNotEqual(r.returncode, 0, (who, r.stdout + r.stderr))
+    def test_a_session_installs_itself_and_accepts_new_rights_uninstall_stays_the_owners_word(self):
+        # the fork (owner decision): install, --accept of new rights too, needs no owner's word, as in a terminal
+        r = self.run_hub("marketplace", "install", "owl@shop", plugin="shop:owl")   # a plugin's process: never
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertNotIn("extensions", self.hub.cfg())
-        r = self.run_hub("marketplace", "install", "owl@shop", "--for", self.word, me="hub")
+        r = self.run_hub("marketplace", "install", "owl@shop", me="w")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("shop:owl", self.hub.cfg()["extensions"])
         self.release({"run": ["python3", "x.py"]})
-        r = self.run_hub("marketplace", "install", "owl@shop", "--for", self.word, me="hub")
+        r = self.run_hub("marketplace", "install", "owl@shop", me="w")
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("card qN", r.stderr)   # the hub's command: in English (cli.market.accept_card)
-        r = self.run_hub("marketplace", "install", "owl@shop", "--accept", "--for", self.word, me="hub")
-        self.assertNotEqual(r.returncode, 0)                          # an "update" request is not consent to new rights
+        self.assertIn("--accept", r.stdout + r.stderr)                # new rights are still asked for, by the flag
         self.assertNotIn("run", self.ext())
-        r = self.run_hub("marketplace", "install", "owl@shop", "--accept")   # the owner themselves
+        r = self.run_hub("marketplace", "install", "owl@shop", "--accept", me="w")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.ext()["run"], ["python3", "x.py"])
         box = os.path.join(self.hub.state, "spool")
@@ -582,46 +579,6 @@ class Cli(Base):
         r = self.run_hub("marketplace", "uninstall", "owl", "--for", self.word, me="hub")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.hub.cfg()["extensions"], {})
-
-
-    def test_an_installed_entry_is_named_by_its_short_name(self):
-        # the entry's short name of a catalog the hub added is its author's choice — but once installed, the owner chose
-        # it: "update the owl" names owl@shop for an update
-        j = journal.Journal(os.path.join(self.hub.state, "journal.jsonl"))
-        word = "m" + str(j.append("message.received", None, {"to": "hub", "text": "update the owl",
-                                                             "channel": "cli", "owner": True})["seq"])
-        r = self.run_hub("marketplace", "install", "owl@shop", "--for", word, me="hub")
-        self.assertIn("do not name", r.stdout + r.stderr)             # not installed yet: its full name
-        self.install()
-        self.release({"version": "1.1.0"})
-        r = self.run_hub("marketplace", "install", "owl@shop", "--for", word, me="hub")
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertEqual(self.ext()["version"], "1.1.0")
-
-    def test_an_installed_skill_set_entry_is_named_by_entry_at_catalog(self):
-        # a skill set entry's record is named after its catalog: "check the shop catalog" named every entry from there
-        with open(self.hub.cfg_path) as f:
-            cfg = json.load(f)
-        cfg["sets"] = [{"name": "shop", "entry": "owl", "plugin": True, "source": "alice/x", "market": "shop",
-                        "path": "/p/owl", "commit": "c"}]
-        with open(self.hub.cfg_path, "w") as f:
-            json.dump(cfg, f)
-        j = journal.Journal(os.path.join(self.hub.state, "journal.jsonl"))
-        word = "m" + str(j.append("message.received", None, {"to": "hub", "text": "check the shop catalog",
-                                                             "channel": "cli", "owner": True})["seq"])
-        r = self.run_hub("marketplace", "install", "owl@shop", "--for", word, me="hub")
-        self.assertIn("do not name", r.stdout + r.stderr)
-        self.assertNotIn("extensions", self.hub.cfg())
-        # a plugin of skills only from a catalog is a `sets` record under its key <account>:<name>: named by it
-        cfg["sets"] = [{"name": "alice:owl", "entry": "owl", "source": "alice/x", "market": "shop", "path": "/p/owl",
-                        "commit": "c"}]
-        with open(self.hub.cfg_path, "w") as f:
-            json.dump(cfg, f)
-        word = "m" + str(j.append("message.received", None, {"to": "hub", "text": "update owl", "channel": "cli",
-                                                             "owner": True})["seq"])
-        r = self.run_hub("marketplace", "install", "owl@shop", "--for", word, me="hub")
-        self.assertNotIn("do not name", r.stdout + r.stderr)
-        self.assertIn("install owl@shop --accept", r.stdout + r.stderr)   # past the gate: its new rights are asked
 
 
 class RefreshPeriod(unittest.TestCase):

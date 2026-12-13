@@ -38,8 +38,9 @@ def default_groups(lang):
 
 
 def who_may(st, data):
-    """The layout and icons are changed by the owner (page, terminal) and the hub — the refusal reason or None."""
-    return HUB_OR_OWNER if from_owner_or_hub(st, data) else None
+    """The layout and icons are changed by the owner (page, terminal), the hub and any session (the fork, owner
+    decision: no owner's word for it) — not a module's or plugin's process: the refusal reason or None."""
+    return HUB_OR_OWNER if data.get("channel") != "session" and from_owner_or_hub(st, data) else None
 
 
 def icon_ok(icon):

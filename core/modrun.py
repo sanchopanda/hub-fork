@@ -488,9 +488,9 @@ def apply(st, ev, data, actions):
         if ev.get("src") != "web" or data.get("channel") not in (None, "web"):   # modmodel.answer has no channel
             raise Rejected("the hub page writes the cost of a model call made by a module")
     elif kind == "module.reset":
-        # the owner from his channels or a hub session; not a plugin or module process (channel plugin): the generic
-        # from_hub_or_owner lets through any channel except a session
-        if guards.from_owner_or_hub(st, data):
+        # the owner from his channels or any session (the fork: no owner's word for it); not a plugin or module process
+        # (channel plugin): a module does not lift its own stop
+        if data.get("channel") != "session" and guards.from_owner_or_hub(st, data):
             raise Rejected(T("core.modrun.reset_by_owner",
                              "a module's stop is lifted by the owner or by the hub on their word"))
         if name not in (st.get("modules") or {}):

@@ -120,9 +120,10 @@ class Fold(unittest.TestCase):
         texts = [a["text"] for a in self.notices()]
         self.assertEqual(len(texts), 2)                     # the first pause and the stop — not every pause
         self.assertIn("hub modules reset m", texts[-1])
-        self.assertIsNotNone(self.put("module.reset", t, module="m", channel="session", owner=False, sender="x"))
         self.assertIsNotNone(self.put("module.reset", t, module="m", channel="plugin", owner=False, sender="mod:m"))
-        self.assertIsNone(self.put("module.reset", t, module="m", **OWNER))
+        self.assertEqual(self.rec()["state"], "error")
+        # the fork (owner decision): any session lifts the stop, without the owner's word
+        self.assertIsNone(self.put("module.reset", t, module="m", channel="session", owner=False, sender="x"))
         self.assertEqual(self.rec()["state"], "ok")
         self.assertEqual(self.rec()["suspensions"], 0)
 

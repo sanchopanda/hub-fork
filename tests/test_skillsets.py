@@ -368,7 +368,9 @@ class Cli(Base):
         self.ok(self.run_hub("marketplace", "install", "tiles@geo", me="agent-dev"))
         self.ok(self.run_hub("marketplace", "install", "atlas@geo", me="hub"))       # the hub — no --for either
         self.assertEqual(sorted(x["entry"] for x in self.sets()), ["atlas", "tiles"])
-        self.assertNotEqual(self.run_hub("marketplace", "install", "tiles@geo", me="maps").returncode, 0)
+        self.ok(self.run_hub("marketplace", "uninstall", "tiles@geo", me="agent-dev"))
+        self.ok(self.run_hub("marketplace", "install", "tiles@geo", me="maps"))   # the fork: any session installs
+        self.assertNotEqual(self.run_hub("marketplace", "uninstall", "tiles@geo", me="maps").returncode, 0)
         self.ok(self.run_hub("marketplace", "uninstall", "tiles@geo", me="agent-dev"))
         self.ok(self.run_hub("marketplace", "remove", "geo", "--uninstall", me="agent-dev"))
         self.assertEqual(self.sets(), [])
@@ -382,13 +384,12 @@ class Cli(Base):
             self.assertNotEqual(r.returncode, 0, r.stdout)
         self.assertEqual(sorted(self.hub.cfg()["marketplaces"]), ["agents-hub", "openai-curated"])
 
-    def test_a_page_plugin_stays_the_owners_word(self):
+    def test_a_session_installs_a_page_plugin_itself(self):
+        # the fork (owner decision): installing needs no owner's word, as in a terminal (a plugin's process never:
+        # test_mpinstall)
         self.ok(self.run_hub("marketplace", "add", self.shop.bare, me="agent-dev"))   # the catalog is a list
-        r = self.run_hub("marketplace", "install", "owl@shop", me="agent-dev")
-        self.assertNotEqual(r.returncode, 0)
         self.assertNotIn("extensions", self.hub.cfg())
-        self.assertNotEqual(self.run_hub("marketplace", "install", "owl@shop", me="hub").returncode, 0)
-        self.ok(self.run_hub("marketplace", "install", "owl@shop"))                   # the owner's terminal
+        self.ok(self.run_hub("marketplace", "install", "owl@shop", me="maps"))
 
     def test_grant_of_an_entry_not_installed_installs_it_and_says_when_the_core_is_late(self):
         self.ok(self.run_hub("marketplace", "add", self.geo.bare, me="agent-dev"))

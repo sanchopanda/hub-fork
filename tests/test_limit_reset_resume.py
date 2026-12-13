@@ -234,13 +234,27 @@ class Resume(Folding, unittest.TestCase):
         self.assertEqual(reducer.forms.code_of(self.resume(ts=AFTER)), "not_paused")
         self.assertEqual(self.continuations("maps"), [])
 
-    def test_only_the_owner_or_the_hub_continue_it(self):
+    def test_any_session_continues_it_as_in_a_terminal_a_plugins_process_does_not(self):
         self.fleet()
         self.cut()
-        self.assertIsNotNone(self.resume(ts=AFTER, who=by("maps")))
+        self.assertIsNotNone(self.resume(ts=AFTER, who={"channel": "plugin", "owner": False}))
         self.assertTrue(self.st["sessions"]["maps"].get("limit_cut"))
-        self.assertIsNone(self.resume(ts=AFTER, who=by("hub")))
+        self.assertIsNone(self.resume(ts=AFTER, who=by("maps")))   # the session itself, without the owner's word
         self.assertEqual(len(self.continuations("maps")), 1)
+
+    def test_hub_session_resume_puts_the_same_fact_as_the_pages_continue(self):
+        import os
+        import subprocess
+        import sys
+        from core import spool
+        hub = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin", "hub")
+        with tempfile.TemporaryDirectory(prefix="resume-cli-") as state:
+            env = {k: v for k, v in os.environ.items() if k not in ("HUB_SESSION", "HUB_EXTENSION", "HUB_MODULE")}
+            subprocess.run([sys.executable, hub, "session", "resume", "maps"], capture_output=True, text=True,
+                           env={**env, "HUB_STATE_DIR": state, "HUB_CLI_WAIT": "0", "HUB_SESSION": "maps"})
+            got = [ev for _, ev in spool.take(os.path.join(state, "spool"))]
+        self.assertEqual([(e["type"], e["entity"], e["data"]["channel"], e["data"].get("sender")) for e in got],
+                         [("session.resume_requested", "maps", "session", "maps")])
 
     def test_a_session_put_to_sleep_is_refused_by_its_state(self):
         self.fleet()

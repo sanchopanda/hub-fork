@@ -18,6 +18,7 @@ OWNER = {"channel": "web", "owner": True}
 CLI = {"channel": "cli", "owner": True}
 FROM_HUB = {"channel": "session", "owner": False, "sender": "hub"}
 FROM_WORKER = {"channel": "session", "owner": False, "sender": "maps"}
+PLUGIN = {"channel": "plugin", "owner": False}
 
 HUB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin", "hub")
 GROUPS = [{"id": "agents", "title": "Specialists"}, {"id": "g-a1", "title": "Clients"}]
@@ -53,10 +54,12 @@ class Core(unittest.TestCase):
         self.assertEqual(lay["groups"], GROUPS)
         self.assertEqual((lay["place"], lay["order"]), ({"maps": "g-a1"}, {"g-a1": ["maps"]}))
 
-    def test_owner_and_hub_only(self):
+    def test_any_session_lays_out_a_plugins_process_does_not(self):
+        # the fork (owner decision): any session, without the owner's word
+        self.assertIn("the hub or the owner", self.lay({"groups": GROUPS}, who=PLUGIN))
         self.assertIsNone(self.lay({"groups": GROUPS}, who=FROM_HUB))
         self.assertIsNone(self.lay({"groups": GROUPS}, who=CLI))
-        self.assertIn("the hub or the owner", self.lay({"groups": GROUPS}, who=FROM_WORKER))
+        self.assertIsNone(self.lay({"groups": GROUPS}, who=FROM_WORKER))
 
     def test_stale_base_rejected(self):
         """Two tabs: the second computed from the old layout, so it is refused instead of silently losing the first."""
@@ -144,7 +147,8 @@ class Core(unittest.TestCase):
             why = self.ev("session.iconed", "maps", icon=bad, **OWNER)
             self.assertIsNotNone(why, repr(bad))
             self.assertNotIn("core failure", why)
-        self.assertIn("the hub or the owner", self.ev("session.iconed", "maps", icon="🚀", **FROM_WORKER))
+        self.assertIn("the hub or the owner", self.ev("session.iconed", "maps", icon="🚀", **PLUGIN))
+        self.assertIsNone(self.ev("session.iconed", "maps", icon="🚀", **FROM_WORKER))   # the fork: any session
         self.assertIsNone(self.ev("session.iconed", "maps", icon="🚀", **FROM_HUB))
         self.assertIsNotNone(self.ev("session.iconed", "nobody", icon="🚀", **OWNER))
 

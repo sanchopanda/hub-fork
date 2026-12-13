@@ -53,14 +53,14 @@ hub session role <name> worker [--for mN|qN]
   System sessions (hub-dev, agent-dev) cannot be dismissed, put to sleep or removed.
 --about "…"  what the agent does
 --icon E  the icon
---for mN|qN  the owner's word (to dismiss from the hub session)
-@ owner, hub — dismissing: on the owner's word
+--for mN|qN  not needed any more: accepted and kept with the fact
+@ session, hub, owner
 $ hub session role maps agent --about "maps" --icon 🗺
 
 hub session icon <name> <emoji>|--clear
 : the session's own icon in the list; --clear removes it
 --clear  remove the icon
-@ owner, hub
+@ session, hub, owner
 $ hub session icon maps 🗺
 
 hub session close <name>
@@ -163,6 +163,12 @@ hub session reload <name>
   An idle one at once; a busy one after its turn. An asleep one — hub session wake.
 @ owner, hub, self
 $ hub session reload maps
+
+hub session resume <name>
+: continue a turn a limit cut, once the window is over (the page's "Continue")
+  Before the reset the core refuses and names the time it continues by itself.
+@ session, hub, owner
+$ hub session resume maps
 
 hub session revive <name>
 : bring back a removed session with its conversation and tools
@@ -682,7 +688,7 @@ hub layout move <session> <group>
 hub layout ungroup <group>
 hub layout reset
 : groups of the session list on the page and who is in them
-@ anyone — move, ungroup, reset: owner, hub
+@ anyone
 $ hub layout move maps "Maps"
 
 hub version
@@ -700,7 +706,7 @@ hub modules touched <name> [--days N]
 : core modules: state, where from, why it does not work
 --json  machine-readable
 --days N  over how many days (touched)
-@ anyone — reset, forget: owner, hub
+@ anyone — forget: owner, hub
 
 = Schedule
 hub schedule add [--session S] (--at "YYYY-MM-DD HH:MM" | --every 30m|2h|1d | --cron "m h dom mon dow") --prompt "…" [--until YYYY-MM-DD] [--id ID] [--check "<command>"]
@@ -805,8 +811,8 @@ hub tools import set|skill <name> [--risk r1,r2]
 hub tools import mcp <name> --about "…" [--risk r1,r2]
 : add to the hub's catalog
 --about "…"  what it can do (MCP)
---risk r1,r2  risks (code, prod, money, external, owner-data); a set's go to every plugin of it; from the hub a risk already set stays, and an MCP without one gets owner-data
-@ hub, owner
+--risk r1,r2  risks (code, prod, money, external, owner-data); a set's go to every plugin of it; from a session a risk already set stays, and an MCP without one gets owner-data
+@ session, hub, owner
 
 hub tools remove <id>
 : take an entry out of the catalog
@@ -1150,10 +1156,10 @@ hub journal compact [--apply] [--backup]
 
 hub market <review|verdict|install|update|remove|search|list> …
 : a plugin by link — through a code review; the rest — synonyms of hub marketplace
---for mN|qN  the owner's word; install — one that names its owner/repo
+--for mN|qN  the owner's word (update, remove); install — not needed
 --accept  an update with new permissions
 --reviewed  exactly the reviewed copy
-@ owner, hub — on the owner's word; verdict: the session the review went to
+@ owner, hub — on the owner's word; install: any session; verdict: the session the review went to
 
 hub marketplace add <owner/repo | git URL | folder> [--ref R] [--for mN|qN]
 hub marketplace list [<catalog>]
@@ -1165,13 +1171,13 @@ hub marketplace uninstall <plugin> [--for mN|qN]
 hub marketplace validate <folder> [--strict]
 : plugin and module catalogs: add, find, install, update
 --ref R  the catalog's branch or commit
---for mN|qN  the owner's word (from a hub session); install — one that names the entry (<entry>@<catalog> outside official catalogs)
---accept  with new permissions (the hub — --for qN of the card)
+--for mN|qN  the owner's word (from a hub session); install — not needed
+--accept  with new permissions
 --despite-revoked  install a revoked one
 --uninstall  also remove what was installed from the catalog
 --auto  update daily (by itself)
 --strict  strict check of your own catalog
-@ anyone — add, update, remove, install, uninstall: owner, hub, agent-dev for catalogs and skill sets; hub plugins and modules — hub on the owner's word; remove, uninstall — his message to any session
+@ anyone — install: any session; add, update, remove, uninstall: owner, hub, agent-dev for catalogs and skill sets; hub plugins and modules — hub on the owner's word; remove, uninstall — his message to any session
 
 hub module add <git-url> [--ref R] [--subdir D] [--for mN|qN]
 hub module add <folder> [--dev] [--for mN|qN]
@@ -1186,8 +1192,8 @@ hub module remove <name>|<url> [--for mN|qN]
 --dev  developer mode (from a folder only)
 --accept  an update that asks for more than was approved
 --off  turn off (dev, trust, model)
---for mN|qN  the owner's word (from a hub session); add — one that names its address (owner/repo); dev, trust, model, update --accept — its name
-@ owner, hub — on the owner's word; remove — his message to any session
+--for mN|qN  the owner's word (from a hub session) for dev, trust, model — its name; add, update, remove — not needed
+@ anyone — add, update, remove; dev, trust, model: owner, hub on the owner's word
 
 hub remote cloudflare [status]
 hub remote cloudflare set [--team T] [--aud A] [--url https://…] [--email E] [--token-id ID] [--no-token-ids] [--metrics 127.0.0.1:N]

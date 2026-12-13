@@ -62,6 +62,20 @@ class Pool(Fleet, unittest.TestCase):
                                   channel="core"))
         self.assertEqual(self.st["codex"]["pool"]["profiles"], ROWS)
 
+    def test_any_session_switches_by_hand_its_other_records_and_a_plugin_are_refused(self):
+        # the fork (owner decision): `hub accounts use` from any session, without the owner's word, as in a terminal;
+        # the core's own records (exhausted, the pool's rows) stay the core's
+        self.fleet()
+        self.pool()
+        maps = {"channel": "session", "owner": False, "sender": "maps"}
+        self.assertIsNotNone(self.ev("codex.switched", None, to="codex-2", restart=True, manual=True, channel="plugin",
+                                     owner=False))
+        self.assertIsNotNone(self.ev("codex.switched", None, to="codex-2", restart=True, **maps))   # not by hand
+        self.assertIsNotNone(self.ev("codex.exhausted", None, until=NOW + H, **maps))
+        self.assertEqual(self.st["codex"]["account"]["active"], "codex-1")
+        self.assertIsNone(self.ev("codex.switched", None, to="codex-2", restart=True, manual=True, **maps))
+        self.assertEqual(self.st["codex"]["account"]["active"], "codex-2")
+
     def test_a_switch_moves_codex_sessions_after_their_turn_and_leaves_claude_alone(self):
         self.fleet()
         self.pool()

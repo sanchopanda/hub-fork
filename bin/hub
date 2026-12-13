@@ -622,17 +622,21 @@ def verdict_gate(repo):
         sys.exit(i18n.t("cli.market.verdict_other", repo=repo, who=to))
 
 
-def owner_gate(what, ref, lift=False, name=None, bare=True, also=()):
+def owner_gate(what, ref, lift=False, name=None, bare=True, sessions=False):
     """New code in the hub (modules, marketplace catalogs and plugins) is the owner's word: a command outside a session,
     or the hub with --for mN (the owner's message to the hub) or qN (the owner's answer to a card of any session) not older
     than a day, by the same rule as risky tools (core/tools.owner_word); a plugin or module process never.
     lift — taking off (remove, uninstall): his message to any session of the hub counts, not only to the hub itself.
     name — what is installed or gets more rights (a source, a module, an entry): the hub's word must name it, as for a
     risky tool (18.11: "show me the status" installed a module and trusted it); bare — by its short name too
-    (core/tools.name_forms: not for a new source); also — more names of it (an installed plugin's key)."""
+    (core/tools.name_forms: not for a new source).
+    sessions — any session does it without the owner's word, as an agent in a terminal installs what it needs (the
+    fork, owner decision: module add/update/remove, marketplace install)."""
     from core import i18n, tools
     if OUTSIDER:
         sys.exit(i18n.t("cli.module.gate_outsider", what=what))
+    if ME and sessions:
+        return
     if ME:
         st = current()
         if (st["sessions"].get(ME) or {}).get("kind") != "hub":
@@ -643,64 +647,19 @@ def owner_gate(what, ref, lift=False, name=None, bare=True, also=()):
             words = tools.owner_word(st, {"sender": ME, "for": ref}, time.time(), cards=True, lift=lift)
         except tools.Rejected as e:
             sys.exit(f"{what}: {e}")
-        names = tools.name_forms(name, bare).union(*(tools.name_forms(a) for a in also))
-        if name is not None and not lift and not tools.names_any(st, words, names):
+        if name is not None and not lift and not tools.names_any(st, words, tools.name_forms(name, bare)):
             sys.exit(i18n.t("cli.module.gate_not_named", what=what, ref=ref, name=name or what))
 
 
-def install_name(arg):
-    """What the hub's word must name to install a catalog entry or a plugin by link (owner_gate): (name, bare, also). An
-    entry of an official or built-in catalog — by its short name too; of a catalog the hub added itself (its author
-    names the entries) — <entry>@<catalog>; not an entry — the link in full. Already installed (an update), the names of
-    the installed record count too: the owner chose them when he installed it (26.11: his "Check and install" on a card
-    about updating a plugin by its short name was refused for not naming its owner/repo). The link's own short name is
-    still the requester's choice, and a link installs the repo's root: a plugin from a folder of that repo is another
-    one; someone else's source with the same short name is new."""
-    from core import catalog, marketplaces, mpinstall
-    try:
-        cfg = catalog.read_settings(catalog.config_path(STATE))
-    except (OSError, ValueError):
-        cfg = {}
-    try:
-        n, rec, _, e = mpinstall.find(STATE, catalog.config_path(STATE), arg)
-    except (mpinstall.Error, RuntimeError, OSError, KeyError, TypeError, ValueError):
-        return arg, False, installed_names(cfg, lambda x: not x.get("subdir") and same_source(x.get("source"), arg))
-    src = str(rec.get("source") or "")
-    own = rec.get("official") and marketplaces.is_official(src) or \
-        rec.get("builtin") and marketplaces.same(marketplaces.builtin_of(n) or "", src)
-    also = installed_names(cfg, lambda x: x.get("market") == n and x.get("entry") == e["name"])
-    return f"{e['name']}@{n}", bool(own), also
-
-
-def same_source(a, b):
-    """Two plugin sources are one (case aside): owner/repo, a GitHub link to it with or without .git, an address."""
-    from modules.market import market
-    a, b = (str(x or "").strip() for x in (a, b))
-    key = [(market.repo_of(x) or re.sub(r"\.git$", "", re.sub(r"^[a-z][\w+.-]*://", "", x.lower().rstrip("/")))).lower()
-           for x in (a, b)]
-    return bool(key[0]) and key[0] == key[1]
-
-
-def installed_names(cfg, mine):
-    """The names of the installed plugins that mine(record) picks: an extension's key (<account>:<name>), a skill set
-    entry's <entry>@<catalog> (its record's name is the catalog's: it names every entry from there), a plugin of skills
-    only — its key, the name of its `sets` record; a whole set is a catalog, not a plugin."""
-    from core import marketplaces
-    exts = [k for k, x in (cfg.get("extensions") or {}).items() if isinstance(x, dict) and mine(x)]
-    sets = [marketplaces.set_key(x) for x in cfg.get("sets") or [] if isinstance(x, dict) and x.get("name")
-            and (x.get("entry") if x.get("plugin") else ":" in str(x["name"])) and mine(x)]
-    return {str(k) for k in exts + sets}
-
-
-def skills_gate(what):
+def skills_gate(what, sessions=False):
     """A skill set (a plugin of a Claude Code or Codex catalog) and a catalog as a list of entries: the owner, the hub and
     agent-dev, with no --for (owner 2026-11-17: "agent-dev of every hub must be able to do it itself"). Nothing of it
     runs until it is granted to a session, and a grant of what runs code is the owner's word (core/tools). A plugin or
-    module process never; another session — a refusal with whom to ask."""
+    module process never; another session — a refusal with whom to ask. sessions — any session (owner_gate)."""
     from core import i18n
     if OUTSIDER:
         sys.exit(i18n.t("cli.module.gate_outsider", what=what))
-    if ME:
+    if ME and not sessions:
         st = current()
         if (st["sessions"].get(ME) or {}).get("kind") != "hub" and ME != st.get("trainer"):
             sys.exit(i18n.t("cli.market.skills_gate", what=what, dev=st.get("trainer") or "agent-dev"))
@@ -752,13 +711,11 @@ def module_cmd(rest):
     args = [a for a in args if a not in flags]
     accept = "--accept" in flags
     what = f"hub module {sub}" + "".join(f" {f}" for f in sorted(flags))
-    named = None   # what gets new code or rights: the hub's word names it (an update within its rights, --off — as before)
-    if sub in ("add", "dev", "trust", "model", "update") and args and "--off" not in flags and (sub != "update" or accept):
-        named = os.path.abspath(os.path.expanduser(args[0])) if sub == "add" and modsrc.is_folder(args[0]) else args[0]
-    owner_gate(what, opts.get("for"), lift=sub == "remove", name=named, bare=sub != "add")
-    if sub == "update" and accept and not args and ME:
-        from core import i18n
-        sys.exit(i18n.t("cli.module.gate_name_one", what=what))   # new rights of every module: no word names them all
+    # what gets more rights: the hub's word names it (--off — as before)
+    named = args[0] if sub in ("dev", "trust", "model") and args and "--off" not in flags else None
+    # add, update (--accept too) and remove: a session's own, without the owner's word (owner_gate sessions); dev, trust
+    # and model give a module more than its manifest and stay the owner's
+    owner_gate(what, opts.get("for"), lift=sub == "remove", name=named, sessions=sub in ("add", "update", "remove"))
     cfg_path = catalog.config_path(STATE)
     try:
         if sub == "add" and len(args) == 1 and flags <= {"--dev"} and modsrc.is_folder(args[0]):
@@ -818,9 +775,9 @@ def plugin_hooks():
         spool.put(SPOOL, kind, None, speaker(kind, data), src=SRC)
     return {"restart": lambda parts: give("hub.restart_requested", {"parts": parts}),
             "events": give,
-            # from a hub session: no owner.notify (the core does not accept it from a session): it sees the revocation lines in the command output
-            "notify": None if ME else lambda title, text: give("owner.notify", {"title": title, "text": text,
-                                                                                "source": "marketplaces"})}
+            # from a session: its own notice (core/owner.notice_sender: session:<name>), as from the owner: marketplaces
+            "notify": lambda title, text: give("owner.notify", {"title": title, "text": text,
+                                                                **({} if ME else {"source": "marketplaces"})})}
 
 
 def marketplace_cmd(rest):
@@ -837,12 +794,13 @@ def marketplace_cmd(rest):
     args = [a for a in args if a not in flags]
     what = f"hub marketplace {sub}"
     if sub in ("add", "remove", "update", "install", "uninstall"):
+        free = sub == "install"   # a session installs what it needs itself (the fork, owner decision)
         if skills_only(sub, args, flags):
-            skills_gate(what)
+            skills_gate(what, sessions=free)
         else:
-            name, bare, also = install_name(args[0]) if sub == "install" and args and ME and word else (None, False, ())
-            owner_gate(what, word, lift=sub in ("remove", "uninstall"), name=name, bare=bare, also=also)
-        accept_gate(what, "--accept" in flags or "--despite-revoked" in flags, word, args[0] if args else "")
+            owner_gate(what, word, lift=sub in ("remove", "uninstall"), sessions=free)
+        if not free:
+            accept_gate(what, "--accept" in flags or "--despite-revoked" in flags, word, args[0] if args else "")
     cfg_path, ok = catalog.config_path(STATE), True
     hooks = plugin_hooks()
     try:
@@ -1209,8 +1167,9 @@ def tools_cmd(rest):
         return
     if sub == "import" and len(rest) >= 3:
         from core import mine
-        # a plugin's process is not the owner (its ME is empty): as the owner it would write any risk, a lower one too
-        if OUTSIDER or ME and (st["sessions"].get(ME) or {}).get("kind") != "hub":
+        # a plugin's process is not the owner (its ME is empty): as the owner it would write any risk, a lower one too.
+        # Any session imports (the fork: no owner's word for it), its import only adds risk (core/mine.py)
+        if OUTSIDER:
             sys.exit(i18n.t("cli.tools.import_not_hub"))
         what, name, opts = rest[1], rest[2], rest[3:]
         risk, opts = value_of(opts, "--risk")
@@ -2184,6 +2143,9 @@ def main(argv):
             put("session.wake_requested", rest[1])
     elif cmd == "session" and rest[:1] == ["reload"] and len(rest) == 2:
         put("session.reload_requested", rest[1])
+    elif cmd == "session" and rest[:1] == ["resume"] and len(rest) == 2:
+        # the page's "Continue" on a session paused by a limit: the core continues the cut turn (core/limitresume.py)
+        put("session.resume_requested", rest[1])
     elif cmd == "session" and rest[:1] == ["revive"] and len(rest) == 2:
         from core import coretext, guards
         old = current()["sessions"].get(rest[1]) or sys.exit(i18n.t("cli.no_session", name=rest[1]))
@@ -3216,9 +3178,10 @@ def main(argv):
         if rest[:1] in (["install"], ["update"], ["remove"]):
             word, rest = value_of(rest, "--for")
             what_of = next((x for x in rest[1:] if not x.startswith("--")), "")
-            name, bare, also = install_name(what_of) if rest[0] == "install" and ME and word else (None, False, ())
-            owner_gate(f"hub market {rest[0]}", word, lift=rest[0] == "remove", name=name, bare=bare, also=also)
-            accept_gate(f"hub market {rest[0]}", "--accept" in rest, word, what_of)
+            free = rest[0] == "install"   # as hub marketplace install: a session's own
+            owner_gate(f"hub market {rest[0]}", word, lift=rest[0] == "remove", sessions=free)
+            if not free:
+                accept_gate(f"hub market {rest[0]}", "--accept" in rest, word, what_of)
         if rest[:1] == ["verdict"] and len(rest) >= 2:
             verdict_gate(rest[1])
         if rest[:1] == ["review"] and len(rest) == 2:  # a GitHub link: a clone for review and a task for Hub Developer

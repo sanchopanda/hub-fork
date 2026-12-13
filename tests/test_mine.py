@@ -137,6 +137,26 @@ class Mine(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertEqual(self.cfg()["mcp"]["tracker"]["risk"], mine.SESSION_RISK)
 
+    def test_any_session_imports_a_plugins_process_does_not(self):
+        # the fork (owner decision): a worker session adds to the catalog itself, marked as a session's import
+        state = os.path.join(self.home, "hub-state")
+        os.makedirs(state)
+        with open(os.path.join(state, "journal.jsonl"), "w", encoding="utf-8", newline="\n") as f:
+            f.write(json.dumps({"seq": 1, "ts": 1000, "src": "web", "type": "session.requested", "entity": "maps",
+                                "data": {"cwd": self.home, "session_id": "s-m", "channel": "web", "owner": True}}) + "\n")
+        base = {k: v for k, v in os.environ.items() if k not in ("HUB_SESSION", "HUB_EXTENSION", "HUB_MODULE",
+                                                                  "CLAUDE_CONFIG_DIR")}
+        run = lambda **who: subprocess.run(
+            [sys.executable, os.path.join(REPO, "bin", "hub"), "tools", "import", "mcp", "tracker", "--about", "Tasks"],
+            env={**base, **self.env, "HUB_STATE_DIR": state, "HUB_CLI_WAIT": "0", **who}, capture_output=True,
+            text=True, encoding="utf-8")
+        r = run(HUB_EXTENSION="alice:x")
+        self.assertNotEqual(r.returncode, 0, r.stdout)
+        self.assertNotIn("tracker", (self.cfg() if os.path.exists(self.cfg_path) else {}).get("mcp") or {})
+        r = run(HUB_SESSION="maps")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(self.cfg()["mcp"]["tracker"]["risk"], mine.SESSION_RISK)
+
     def test_import_twice_and_unknown(self):
         mine.import_set(self.state, "team-tools", self.env)
         mine.import_set(self.state, "team-tools", self.env)

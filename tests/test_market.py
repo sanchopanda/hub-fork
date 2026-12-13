@@ -594,13 +594,19 @@ class Market(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(m.reviews()["alice/hub-mascot"]["state"], "ok")
 
-    def test_a_worker_session_cannot_install(self):
+    def test_a_worker_session_installs_itself_a_plugins_process_does_not(self):
+        # the fork (owner decision): a session installs what it needs without the owner's word, as in a terminal
         hub = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin", "hub")
-        env = {**os.environ, "HUB_CONFIG": self.cfg_path, "HUB_STATE_DIR": self.root, "HUB_SESSION": "worker"}
-        r = subprocess.run([sys.executable, hub, "market", "install", "alice/hub-mascot"], env=env, capture_output=True,
-                           text=True)
+        base = {k: v for k, v in os.environ.items() if k not in ("HUB_SESSION", "HUB_EXTENSION", "HUB_MODULE")}
+        env = {**base, "HUB_CONFIG": self.cfg_path, "HUB_STATE_DIR": self.root, "HUB_CLI_WAIT": "0"}
+        run = lambda **who: subprocess.run([sys.executable, hub, "market", "install", "not-a-repo"],
+                                           env={**env, **who}, capture_output=True, text=True)
+        r = run(HUB_EXTENSION="alice:mascot")
         self.assertEqual(r.returncode, 1)
-        self.assertIn("ask the hub", r.stderr)   # a session's step reads English
+        self.assertNotIn("not-a-repo is not in", r.stdout + r.stderr)   # stopped at the gate
+        r = run(HUB_SESSION="worker")
+        self.assertNotIn("ask the hub", r.stdout + r.stderr)
+        self.assertIn("not-a-repo is not in", r.stdout + r.stderr)   # past the gate: the catalog answers, no network
 
 
 class GithubToken(unittest.TestCase):

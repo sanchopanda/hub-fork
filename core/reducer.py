@@ -4332,27 +4332,20 @@ def _minihub_follows(sess, was, now):
 
 
 def _role_set(st, ev, data):
-    """Appoint as an agent (the hub or the owner), edit the description and icon; demote to a worker: the owner, or the
-    hub on his word (--for with his message to the hub or an answer to the hub's card, as for risky tools)."""
+    """Appoint as an agent, edit the description and icon, demote to a worker: the owner, the hub or any session, with
+    no owner's word (the fork, owner decision); not a module's or plugin's process. A system agent stays an agent."""
     sess = st["sessions"].get(ev.get("entity"))
     if not sess or sess["state"] == "removed":
         raise Rejected("unknown session")
     if sess.get("kind") == "hub":
         raise Rejected(T("core.reducer.role_hub", "the hub is neither an agent nor a worker"))
-    if guards.from_owner_or_hub(st, data):
+    if data.get("channel") != "session" and guards.from_owner_or_hub(st, data):
         raise Rejected(T("core.reducer.role_who", "the hub or the owner assigns roles"))
     role = data.get("role") or sess.get("role") or "worker"
     if role not in ("agent", "worker"):
         raise Rejected(T("core.reducer.role_kind", "the role is agent or worker"))
     if role != "agent" and system.refused(st, sess["name"]):
         raise Rejected(system.refused(st, sess["name"]))
-    if role == "worker" and sess.get("role") == "agent" and guards.from_owner(st, data):
-        if not data.get("for"):
-            raise Rejected(T("core.reducer.role_demote",
-                             "the owner demotes an agent; the hub — on their word: --for mN (their message to you) or qN "
-                             "(the answer to your card)"))
-        # an mN of his message to the hub or a qN, the answer to a card (or a deputy's decision on it)
-        tools.owner_word(st, data, ev["ts"], cards=True, deputy=ev["type"])
     about = data.get("about") or sess.get("about")
     if role == "agent" and not about:
         raise Rejected(T("core.reducer.role_about", "an agent needs --about: what it does, in one line — by it the hub "
@@ -7167,7 +7160,10 @@ def _account(st, ev, data, ctx):
     it (_account_stale)."""
     engine = "codex" if ev["type"].startswith("codex.") else "claude"   # the Codex pool: the same rules (CODEX_POOL_KINDS)
     kind = "account." + ev["type"].split(".", 1)[1]
-    if data.get("channel") != "core" and guards.from_owner_or_hub(st, data):
+    # a switch by hand (hub accounts use): any session too, without the owner's word (the fork, owner decision); the
+    # core's own records (exhausted, waiting…) stay the core's, the owner's or the hub's
+    by_hand = kind == "account.switched" and data.get("manual") is True and data.get("channel") == "session"
+    if data.get("channel") != "core" and not by_hand and guards.from_owner_or_hub(st, data):
         raise Rejected(ACCOUNT_SWITCH_BY.format(engine="Codex" if engine == "codex" else "Claude"))
     from core import i18n
     lang = i18n.state_lang(st)   # the language of the state, not of the hubd process (it reads its own once, at start)
@@ -7711,8 +7707,9 @@ def _resume_requested(st, ev, data, sess):
     """The owner's (or the hub's) "Continue" on a session paused by a limit (POST /api/session/resume): the cut turn continues
     now, the same way the clock (_limit_reset) or the pool (account.switched free) would continue it at the reset - not
     before it (limitresume.held: the window still refuses, the reply names when it continues by itself). The new turn ends
-    the pause as any turn does (turn.started drops limit_cut; modules that hold the session on a limit see it too)."""
-    if guards.from_owner_or_hub(st, data):
+    the pause as any turn does (turn.started drops limit_cut; modules that hold the session on a limit see it too). Any
+    session may ask it too, without the owner's word (the fork, owner decision); not a module's or plugin's process."""
+    if data.get("channel") != "session" and guards.from_owner_or_hub(st, data):
         raise Rejected(T("core.reducer.resume_who", "only the owner or the hub continues a session after a limit"))
     if not sess:
         raise Rejected(refusal(SESSION, "absent", ev["type"]))

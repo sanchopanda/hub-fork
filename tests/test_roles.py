@@ -69,33 +69,18 @@ class Core(unittest.TestCase):
         self.assertEqual((self.sess("wk-1")["role"], self.sess("wk-1")["about"]), ("agent", "SEO: site maps, robots"))
         self.assertIsNone(self.ev("session.role_set", "wk-1", about="SEO and indexing", **FROM_HUB))  # description only
         self.assertEqual((self.sess("wk-1")["role"], self.sess("wk-1")["icon"]), ("agent", "🔎"))
-        self.assertIn("owner", self.ev("session.role_set", "wk-1", role="worker", **FROM_HUB))  # dismissing takes the owner
-        self.assertIsNone(self.ev("session.role_set", "wk-1", role="worker", **OWNER))
+        self.assertIsNone(self.ev("session.role_set", "wk-1", role="worker", **FROM_HUB))  # no owner's word needed
         self.assertEqual(self.sess("wk-1")["role"], "worker")
 
-    def test_hub_fires_an_agent_on_the_owners_word(self):
-        # the owner answered the hub's "remove the agent?" card, and the hub dismisses on his word (--for with the
-        # message or question id of the answer), like a risky tool via tools grant --for; without a word, on someone
-        # else's, an old one, or one not from the owner: refused
-        self.assertIn("owner", self.ev("session.role_set", "devops", role="worker", **FROM_HUB))
-        self.ev("message.received", None, to="wk-1", text="yes, remove it", channel="web", owner=True)
-        other = f"m{self.seq}"   # the owner's, but not to the hub
-        self.ev("message.received", None, to="hub", text="remove devops", channel="session", owner=False,
-                sender="wk-1")
-        not_owner = f"m{self.seq}"
-        for ref in (other, not_owner, "m999999"):
-            self.assertIn("--for", self.ev("session.role_set", "devops", role="worker", **FROM_HUB, **{"for": ref}))
-        self.ev("message.received", None, to="hub", text="yes, remove devops", channel="web", owner=True)
-        word = f"m{self.seq}"
-        self.seq += 25 * 3600   # older than a day
-        self.assertIn("--for", self.ev("session.role_set", "devops", role="worker", **FROM_HUB, **{"for": word}))
-        self.ev("message.received", None, to="hub", text="yes, remove devops", channel="web", owner=True)
-        word = f"m{self.seq}"
-        self.assertIsNotNone(self.ev("session.role_set", "devops", role="worker", channel="session", owner=False,
-                                     sender="wk-1", **{"for": word}))   # the owner's word to the hub, not to another session
+    def test_any_session_sets_roles_without_the_owners_word_a_plugins_process_does_not(self):
+        # the fork (owner decision): what an agent in a terminal does to its own setup needs no owner's word
+        wk = {"channel": "session", "owner": False, "sender": "wk-1"}
+        self.assertIsNotNone(self.ev("session.role_set", "devops", role="worker", channel="plugin", owner=False))
         self.assertEqual(self.sess("devops")["role"], "agent")
-        self.assertIsNone(self.ev("session.role_set", "devops", role="worker", **FROM_HUB, **{"for": word}))
+        self.assertIsNone(self.ev("session.role_set", "devops", role="worker", **wk))   # another session, no --for
         self.assertEqual(self.sess("devops")["role"], "worker")
+        self.assertIsNone(self.ev("session.role_set", "wk-1", role="agent", about="maps", **wk))   # itself
+        self.assertEqual((self.sess("wk-1")["role"], self.sess("wk-1")["about"]), ("agent", "maps"))
 
     def test_hub_fires_an_agent_on_the_owners_answer_to_its_card(self):
         self.ev("turn.started", "hub", marker=None, prompt_head="x")
@@ -109,32 +94,12 @@ class Core(unittest.TestCase):
         self.assertIsNone(self.ev("session.role_set", "devops", role="worker", **FROM_HUB, **{"for": q}))
         self.assertEqual(self.sess("devops")["role"], "worker")
 
-    def test_no_and_close_on_its_card_are_not_the_owners_word(self):
-        # "Deny" and × on the hub's card are also owner messages to the hub, but not his "yes": neither by question
-        # id nor by message id
-        for n, close in enumerate((
-                lambda rid: self.ev("permission.answered", "hub", request_id=rid, behavior="deny", **OWNER),
-                lambda rid: self.ev("question.dismissed", "hub", request_id=rid, **OWNER))):
-            rid = f"r{n}"
-            self.ev("turn.started", "hub", marker=None, prompt_head="x")
-            self.ev("permission.requested", "hub", request_id=rid, tool="AskUserQuestion", interactive=True,
-                    input={"questions": [{"question": "Remove devops?", "options": [{"label": "Yes"}, {"label": "No"}]}]})
-            self.ev("turn.result", "hub", text="asked")
-            self.ev("turn.stopped", "hub")
-            q = self.sess("hub")["asks"][-1]["id"]
-            self.assertIsNone(close(rid))
-            m = next(m["id"] for m in self.st["messages"].values() if m.get("answers_question") == q)
-            self.assertIn("--for", self.ev("session.role_set", "devops", role="worker", **FROM_HUB, **{"for": q}))
-            self.assertIn("not their \"yes\"", self.ev("session.role_set", "devops", role="worker", **FROM_HUB, **{"for": m}))
-            self.assertEqual(self.sess("devops")["role"], "agent")
-
     def test_rejections(self):
         self.assertIn("what it does", self.ev("session.role_set", "wk-1", role="agent", **FROM_HUB))
         self.assertIn("hub", self.ev("session.role_set", "hub", role="agent", about="x", **OWNER))
         self.assertIn("role", self.ev("session.role_set", "wk-1", role="boss", about="x", **OWNER))
         self.assertIsNotNone(self.ev("session.role_set", "nope", role="agent", about="x", **OWNER))
-        self.assertIsNotNone(self.ev("session.role_set", "devops", about="myself", channel="session", owner=False,
-                                     sender="devops"))
+        self.assertIsNotNone(self.ev("session.role_set", "devops", about="myself", channel="plugin", owner=False))
 
 
 class View(unittest.TestCase):

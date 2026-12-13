@@ -940,9 +940,6 @@ def cli_use(args, st, put, me, cfg_path, now=None, state_dir=None, out=None):
         return None
     say = out or (lambda s: print(s))
     rest = [a for a in args[1:] if a != "--token-stdin"]   # the old spelling of add — the built-in CLI strips it
-    if me and (st["sessions"].get(me) or {}).get("kind") != "hub":
-        say(i18n.t("core.profiles.owner_or_hub"))
-        return 1
     if not (len(rest) in (1, 2) and (len(rest) == 1 or rest[1] == "--force")):
         return None
     force = len(rest) == 2

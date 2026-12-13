@@ -373,6 +373,15 @@ class Command(unittest.TestCase):
         r = run_hub("accounts", "use", "work")
         self.assertNotIn("is a command of the", r.stdout + r.stderr)
 
+    def test_accounts_use_from_any_session_goes_on_to_the_pool(self):
+        # the fork (owner decision): a session switches the account itself, as in a terminal; the core checks the rest
+        from core import i18n, profiles, reducer
+        said = []
+        with tempfile.TemporaryDirectory(prefix="open-use-") as d:
+            code = profiles.cli_use(["use", "work"], reducer.empty(), lambda *a: None, "maps",
+                                    os.path.join(d, "hub.json"), state_dir=d, out=said.append)
+        self.assertEqual((code, said), (1, [i18n.t("core.profiles.use_none")]))   # past the session check: no pool here
+
 
 class Repo(unittest.TestCase):
     """A small repo and tools/package/layer.py loaded from this tree."""

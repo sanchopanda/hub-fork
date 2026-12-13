@@ -345,41 +345,22 @@ class Cli(unittest.TestCase):
                    **({"HUB_SESSION": me} if me else {}), **({"HUB_MODULE": module} if module else {}))
         return subprocess.run([sys.executable, HUB, "marketplace", *args], env=env, capture_output=True, text=True)
 
-    def test_only_the_owners_word_installs(self):
-        for who in ({"me": "w"}, {"me": "hub"}, {"me": "hub", "extra": ["--for", "m999"]}, {"module": "x"},
-                    {"me": "w", "extra": ["--for", self.word]}):
-            with self.subTest(who=who):
-                extra = who.pop("extra", [])
-                r = self.run_hub("install", "notes", *extra, **who)
-                self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
-                out = r.stdout + r.stderr   # a session's refusal is in English, a module's in the owner's language
-                self.assertIn("owner", out)
+    def test_a_session_installs_without_the_owners_word_a_modules_process_does_not(self):
+        # the fork (owner decision): any session installs what it needs, as an agent in a terminal
+        r = self.run_hub("install", "notes", module="x")
+        self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertNotIn("modules", self.hub.cfg())
-        # a catalog the hub added itself names its entries as it likes: its entry is named in full (18.11)
-        j = journal.Journal(os.path.join(self.hub.state, "journal.jsonl"))
-        short = "m" + str(j.append("message.received", None, {"to": "hub", "text": "install the notes module",
-                                                               "channel": "cli", "owner": True})["seq"])
-        r = self.run_hub("install", "notes", "--for", short, me="hub")
-        self.assertIn("do not name notes@alice", r.stdout + r.stderr)
-        with catalog.edit_settings(self.hub.cfg_path) as raw:   # the mark alone, not the official address
-            raw["marketplaces"]["alice"]["official"] = True
-        r = self.run_hub("install", "notes", "--for", short, me="hub")
-        self.assertIn("do not name notes@alice", r.stdout + r.stderr)
-        with catalog.edit_settings(self.hub.cfg_path) as raw:
-            raw["marketplaces"]["alice"].pop("official")
-        self.assertNotIn("modules", self.hub.cfg())
-        r = self.run_hub("install", "notes@alice", "--for", self.word, me="hub")
+        r = self.run_hub("install", "notes", me="w")   # a worker session, no --for
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertEqual(self.hub.cfg()["modules"]["sources"][0]["entry"], "notes")
         self.assertEqual(self.hub.cfg()["modules"]["enabled"], ["notes"])
 
-    def test_accept_and_despite_revoked_from_the_hub_need_a_card_answer_for_a_module_too(self):
+    def test_accept_and_despite_revoked_from_a_session_need_no_card_answer(self):
         for flag in ("--accept", "--despite-revoked"):
             with self.subTest(flag=flag):
-                r = self.run_hub("install", "notes@alice", flag, "--for", self.word, me="hub")   # mN is not a card answer
-                self.assertNotEqual(r.returncode, 0, r.stdout + r.stderr)
-                self.assertIn("qN", r.stdout + r.stderr)
-        self.assertNotIn("modules", self.hub.cfg())
+                r = self.run_hub("install", "notes@alice", flag, me="w")
+                self.assertNotIn("qN", r.stdout + r.stderr)
+        self.assertEqual(self.hub.cfg()["modules"]["enabled"], ["notes"])
 
 
 if __name__ == "__main__":

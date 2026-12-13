@@ -96,12 +96,8 @@ class Cli(unittest.TestCase):
             with self.subTest(uninstall=who):
                 self.refused(self.run_hub("marketplace", "uninstall", "x", *extra, **who))
                 self.assertIn("alice:x", self.hub.cfg()["extensions"])
-        for sub in (["install", "x@alice"],):   # not taking off (a catalog as a list is not the owner's word any more)
-            with self.subTest(sub=sub):
-                r = self.run_hub("marketplace", *sub, "--for", elsewhere, me="hub")
-                self.refused(r)
-                self.assertIn("the owner wrote it to w, not to you", r.stdout + r.stderr)
-        r = self.run_hub("module", "add", "https://example.org/m.git", "--for", elsewhere, me="hub")
+        # not taking off: a module's trust (install and module add are a session's own in the fork)
+        r = self.run_hub("module", "trust", "notes", "--for", elsewhere, me="hub")
         self.assertIn("the owner wrote it to w, not to you", r.stdout + r.stderr)
         r = self.run_hub("marketplace", "uninstall", "x", "--for", elsewhere, me="hub")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -132,9 +128,13 @@ class Cli(unittest.TestCase):
         for sub in (["install", "alice/hub-plugin-x"], ["update", "x"], ["remove", "x"]):
             for who in ({"me": "hub"}, {"me": "w"}, {"plugin": "alice:x"}, {"module": "notes"},
                         {"me": "hub", "extra": ["--for", "m999"]}):
+                if sub[0] == "install" and "me" in who:
+                    continue   # the fork: a session installs itself (below)
                 with self.subTest(sub=sub, who=who):
                     extra = who.pop("extra", [])
                     self.refused(self.run_hub("market", *sub, *extra, **who))
+        r = self.run_hub("market", "install", "alice/hub-plugin-x", me="w")   # past the gate: the catalogs answer
+        self.assertIn("is not in the connected catalogs", r.stdout + r.stderr)
         self.assertEqual(self.hub.cfg(), {})
         r = self.run_hub("market", "add", "alice", "--for", self.word, me="hub")   # a GitHub account: gone (S8)
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
