@@ -301,13 +301,15 @@ class Run(Base):
         self.assertEqual((code, out), (0, ""))
         self.assertEqual(len(self.got()), 1)
 
-    def test_a_json_deny_and_an_ask_refuse_too(self):
+    def test_a_json_deny_refuses_and_an_ask_lets_the_patch_through(self):
         self.settings()
         text = patch("*** Add File: jsondeny.txt\n+x\n*** Add File: askme.txt\n+y\n")
         _, out, _ = self.codex_call(self.line(), "PreToolUse", {"command": text})
         why = out["hookSpecificOutput"]["permissionDecisionReason"]
         self.assertIn("json says no", why)
-        self.assertIn("a layer rule", why)
+        self.assertNotIn("a layer rule", why)
+        code, out, _ = self.codex_call(self.line(), "PreToolUse", {"command": patch("*** Add File: askme.txt\n+y\n")})
+        self.assertEqual((code, out), (0, ""))   # the hub's sessions work without asking: the patch is applied
 
     def test_only_the_tools_the_matcher_names(self):
         self.settings(matcher="Write")

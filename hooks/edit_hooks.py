@@ -18,8 +18,9 @@ as itself).
   as Claude gives them. The hook runs once per call whose tool the group's matcher takes (Claude Code 2.1.309's rule:
   `matches`), in Claude's shell (/bin/sh -c: platforms.current.hook_shell), with Claude's input fields.
 - PreToolUse: exit 2 (stderr), permissionDecision deny, decision block, continue false — the patch is refused, the
-  reasons (each with its file) go to the model; ask — refused too (Codex's PreToolUse takes only deny, as for the repo's
-  permission rules, hooks/repo_rules.ASK); updatedInput — refused (a patch cannot be rewritten from an edited call).
+  reasons (each with its file) go to the model; ask — the patch is applied (the hub's sessions work without asking, as
+  for the repo's ask permission rules, hooks/repo_rules.reason); updatedInput — refused (a patch cannot be rewritten
+  from an edited call).
   A refused file refuses the whole patch: apply_patch is one call.
 - PostToolUse: only for the files the patch did change (Codex's "Success. Updated the following files:" list), with
   Claude's tool_response (filePath, content | oldString/newString; originalFile is not known — null); exit 2, decision
@@ -49,9 +50,6 @@ RUNS = 10                        # the whole patch's time is RUNS runs (hosts/co
 MARGIN = 5                       # Codex gives the script RUNS runs + MARGIN s (hosts/codex_set._edit_hook)
 LONGEST = 24 * 3600 - MARGIN     # ...at most: Codex's limit of a hook (hosts/codex_set.MAX_TIMEOUT) less the margin
 DONE = "Success. Updated the following files:"
-ASK = ("Repo hook `{cmd}` asks for the owner's \"yes\" on this edit ({path}): {why}. The Codex hub cannot ask him with "
-       "a card from a hook, so the patch was not applied. If you need it, ask the owner with a form what to do; do "
-       "not work around it yourself")
 REWRITE = ("Repo hook `{cmd}` wants to rewrite the edit of {path} (updatedInput) — not possible on Codex, the patch "
            "was not applied. Make the edit the way the hook requires")
 LATE = ("The repo hooks did not manage to check all files of the patch within {s} s — the patch was not applied. "
@@ -283,8 +281,6 @@ def pre_verdict(code, out, err, cmd, tool, path):
     decision = spec.get("permissionDecision")
     if decision == "deny" or got.get("decision") == "block":
         return f"PreToolUse:{tool} hook error ({path}): {why or 'blocked'}", ctx
-    if decision == "ask":
-        return ASK.format(cmd=cmd, path=path, why=why or "no reason given"), ctx
     if got.get("continue") is False:
         return f"PreToolUse:{tool} hook stopped ({path}): {why or 'continue: false'}", ctx
     if spec.get("updatedInput") is not None:

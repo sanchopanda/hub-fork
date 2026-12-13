@@ -17,7 +17,8 @@ Anthropic API with a fake shell; tests/test_codex_repo_rules.py holds its verdic
   the file tools (apply_patch, view_image here), not the shell; a word with a glob or `$` is not a path, as with
   Claude. Paths are gitignore patterns: `//x` absolute (`//c/x` — C:\\x), `~/x` the home, `/x` and `./x` and `x/y`
   from the project root, a name without `/` at any depth; `**` any folders; a match of a folder holds its contents;
-- precedence deny > ask > allow; one denied simple command denies the whole command.
+- precedence deny > ask > allow; one denied simple command denies the whole command. Only deny refuses: an ask rule
+  runs the call, as the hub's sessions work without asking (reason).
 
 Stricter than Claude Code (the safe side): a pattern is also tried on the command without quotes (`git push origin
 'main'` with `git push * main`), a rule names a wrapper too (`timeout:*`), a path is also tried by its real path and
@@ -768,17 +769,13 @@ def call(tool, tool_input, rules, root, cwd=None, home=None):
 DENY = ("Denied by the repo rule `{rule}` ({file}): this is not allowed in this repo — Claude Code would refuse it "
         "the same way. Do not get around the ban with another command; if you need exactly this, tell the owner or "
         "whoever gave you the task why")
-ASK = ("The repo rule `{rule}` ({file}) requires the owner's \"yes\" on every such call. The Codex hub cannot ask him "
-       "with a card from a hook, so the call was not run. If you need it, ask the owner with a form what to do; do "
-       "not work around it yourself")
-
-
 def reason(tool, tool_input, settings, root, cwd=None, home=None):
-    """The refusal text for a Codex call by the repo's rules (deny and ask both refuse), or None."""
+    """The refusal text for a Codex call by the repo's deny rules, or None. An ask rule runs the call: the hub's
+    sessions work without asking (Codex's "never"), as with Claude's permissions.auto_allow; a deny still refuses."""
     if not settings or not root:
         return None
     hit = call(tool, tool_input, load(settings), root, cwd, home)
-    if not hit or hit[0] == "allow":
+    if not hit or hit[0] != "deny":
         return None
     kind, rule, path = hit
     rel = path
@@ -786,4 +783,4 @@ def reason(tool, tool_input, settings, root, cwd=None, home=None):
         if p.startswith(r.rstrip(os.sep) + os.sep):
             rel = os.path.relpath(p, r)
             break
-    return (DENY if kind == "deny" else ASK).format(rule=rule, file=rel.replace("\\", "/"))
+    return DENY.format(rule=rule, file=rel.replace("\\", "/"))

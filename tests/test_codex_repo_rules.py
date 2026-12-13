@@ -272,8 +272,8 @@ class Files(unittest.TestCase):
 
 
 class Hook(unittest.TestCase):
-    """The core's hook on a Codex call: the repo's deny and ask refuse with a reason (Codex's PreToolUse takes only
-    deny); with Claude the hook does not read the repo's rules — Claude Code holds them itself."""
+    """The core's hook on a Codex call: the repo's deny refuses with a reason, an ask rule runs the call (the hub's
+    sessions do not ask); with Claude the hook does not read the repo's rules — Claude Code holds them itself."""
 
     def setUp(self):
         self.state = tempfile.mkdtemp(prefix="hubcxh-")
@@ -324,16 +324,19 @@ class Hook(unittest.TestCase):
         self.assertEqual(spec["permissionDecision"], "deny")
         self.assertIn("Bash(git push:*)", spec["permissionDecisionReason"])
 
-    def test_deny_and_ask_refuse_on_codex(self):
+    def test_deny_refuses_and_ask_runs_on_codex(self):
         code, decision, why = self.run_hook("Bash", {"command": "cd x && git push origin main"})
         self.assertEqual((code, decision), (0, "deny"))
         self.assertIn("Bash(git push:*)", why)
         self.assertIn(".claude/settings.json", why)
-        code, decision, why = self.run_hook("Bash", {"command": "docker compose up -d"})
-        self.assertEqual((code, decision), (0, "deny"))
-        self.assertIn('the owner\'s "yes"', why)
+        # an ask rule: the hub's sessions work without asking (Codex's "never") — the call runs
+        self.assertEqual(self.run_hook("Bash", {"command": "docker compose up -d"}), (0, None, None))
+        self.assertEqual(self.run_hook("apply_patch", {"command": "*** Begin Patch\n*** Add File: .env.dev\n+x\n"
+                                                                  "*** End Patch\n"}), (0, None, None))
         self.assertEqual(self.run_hook("apply_patch", {"command": "*** Begin Patch\n*** Add File: Dockerfile\n+x\n"
                                                                   "*** End Patch\n"})[1], "deny")
+        # a deny in one part of the line still refuses next to an ask in another
+        self.assertEqual(self.run_hook("Bash", {"command": "docker compose up -d && git push"})[1], "deny")
         self.assertEqual(self.run_hook("Bash", {"command": "git status && echo ok"}), (0, None, None))
         self.assertEqual(self.run_hook("Bash", {"command": "pkill -f x"})[1], "deny")   # the core's own bans stay
 
