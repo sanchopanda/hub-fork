@@ -404,6 +404,40 @@ class Prepare(unittest.TestCase):
         self.assertEqual(self.archives(), [])
         self.assertTrue(worktree.remove(info, archive=True, cwds=set())[0])
 
+    def test_an_untracked_secret_keeps_the_copy_and_goes_into_no_archive(self):
+        for rel in (".env", "config/.env.local", "deploy/server.PEM", "keys/id_rsa_work", "aws-credentials.json",
+                    "my_secret.txt", "cert.p12", "tls.key"):
+            _, info, _ = worktree.prepare(self.repo, "arch-s")
+            full = os.path.join(info["path"], rel)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, "w") as f:
+                f.write("TOKEN=x\n")
+            with open(os.path.join(info["path"], "notes.md"), "w") as f:
+                f.write("work\n")
+            ok, why = worktree.remove(info, archive=True)
+            self.assertFalse(ok, rel)
+            self.assertIn(rel, why)
+            self.assertIn("looks like a secret", why)
+            self.assertTrue(os.path.isfile(full), rel)
+            self.assertEqual(self.archives(), [], rel)
+            platforms.current.rmtree(info["path"])
+            git(self.repo, "worktree", "prune")
+            git(self.repo, "branch", "-D", "task/arch-s")
+        # an ignored .env (the repo's .worktreeinclude copy) is not work: the copy goes, the archive holds no .env
+        with open(os.path.join(self.repo, ".gitignore"), "w") as f:
+            f.write(".env\n")
+        git(self.repo, "add", ".gitignore")
+        git(self.repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "ignore")
+        _, info, _ = worktree.prepare(self.repo, "arch-i")
+        with open(os.path.join(info["path"], ".env"), "w") as f:
+            f.write("TOKEN=x\n")
+        with open(os.path.join(info["path"], "notes.md"), "w") as f:
+            f.write("work\n")
+        ok, why = worktree.remove(info, archive=True)
+        self.assertTrue(ok, why)
+        (ref,) = self.archives()
+        self.assertEqual(git(self.repo, "ls-tree", "--name-only", ref).split(), [".gitignore", "notes.md"])
+
     def test_untracked_beyond_the_ceiling_keeps_the_copy(self):
         _, info, _ = worktree.prepare(self.repo, "arch-6")
         with open(os.path.join(info["path"], "big.bin"), "wb") as f:

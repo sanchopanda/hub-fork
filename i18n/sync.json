@@ -62522,6 +62522,7 @@
   "core.worktree.kept_dirty": "008c4b5d27d8",
   "core.worktree.kept_junction": "8fd835d03966",
   "core.worktree.kept_nested": "2c5b690430df",
+  "core.worktree.kept_secret": "c845c8798872",
   "core.worktree.lock_busy": "5047f89c8f53",
   "core.worktree.no_branch": "ea3aba8ab323",
   "core.worktree.no_dot_git": "024f2c256db1",

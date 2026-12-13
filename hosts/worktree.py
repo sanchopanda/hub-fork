@@ -82,6 +82,8 @@ KEPT_DIRTY = T("core.worktree.kept_dirty", "{path} has uncommitted changes — k
 ARCHIVED = T("core.worktree.archived", "uncommitted work and loose commits saved to {ref}")
 KEPT_NESTED = T("core.worktree.kept_nested", "{path} holds a repository of its own ({inner}) — keeping the copy: "
                 "its work can't be saved from the parent")
+KEPT_SECRET = T("core.worktree.kept_secret", "{path} holds an untracked file that looks like a secret ({file}) — "
+                "keeping the copy: a secret does not go into a git commit; move or delete it, then remove the copy")
 KEPT_BIG = T("core.worktree.kept_big", "{path} holds {size} MB of untracked files ({file} the biggest) — keeping the "
              "copy: too much to save in git")
 KEPT_JUNCTION = T("core.worktree.kept_junction", "a junction in {path} cannot be cut ({error}) — keeping the copy: git would "
@@ -1175,6 +1177,13 @@ def remove(info, owner=None, foreign=None, cwds=frozenset(), archive=False):
 
 
 ARCHIVE_MAX = 100 << 20   # bytes of untracked files an archive commit takes; more keeps the copy (build output, media)
+# names of untracked files that look like secrets: never put into an archive commit — the copy stays (case-insensitive)
+SECRET_NAMES = (".env*", "*.pem", "*.key", "*credential*", "*secret*", "id_rsa*", "*.p12")
+
+
+def _secret_name(rel):
+    name = os.path.basename(rel.rstrip("/")).lower()
+    return any(fnmatch.fnmatch(name, pattern) for pattern in SECRET_NAMES)
 ARCHIVE_AUTHOR = {"GIT_AUTHOR_NAME": "hub", "GIT_AUTHOR_EMAIL": "hub@localhost", "GIT_COMMITTER_NAME": "hub",
                   "GIT_COMMITTER_EMAIL": "hub@localhost"}
 
@@ -1200,6 +1209,8 @@ def _archive(repo, path, info, dirty):
         for rel in filter(None, out.split("\0")):
             if rel.endswith("/"):   # git does not enter a repository of its own: only a link to it would be saved
                 return "", KEPT_NESTED.format(path=path, inner=rel.rstrip("/"))
+            if _secret_name(rel):
+                return "", KEPT_SECRET.format(path=path, file=rel)
             try:
                 size = os.lstat(os.path.join(path, rel)).st_size
             except OSError:

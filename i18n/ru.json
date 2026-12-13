@@ -3295,6 +3295,7 @@
  "core.worktree.kept_dirty": "в {path} незакоммиченные правки — копию оставляю",
  "core.worktree.kept_junction": "в {path} не снять junction ({error}) — копию оставляю: git пошёл бы по ней и стёр то, на что она ведёт",
  "core.worktree.kept_nested": "в {path} свой вложенный репозиторий ({inner}) — копию оставляю: его работу не сохранить из родительского",
+ "core.worktree.kept_secret": "в {path} неотслеживаемый файл, похожий на секрет ({file}) — копию оставляю: секрет не кладу в коммит git; перенесите или удалите его, затем снимите копию",
  "core.worktree.no_branch": "нет ветки {branch} в {top} (ни своей, ни на origin)",
  "core.worktree.no_dot_git": "в {path} нет .git — не трогаю: работу в ней проверьте сами",
  "core.worktree.no_folder": "папки {path} нет",
