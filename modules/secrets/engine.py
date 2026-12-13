@@ -9,7 +9,9 @@ site's origin before the value leaves (`secret.requested`) and after it.
 
 The vault and Chrome are injected from outside in tests (`store`, `targets`, `connect`)."""
 import json
+import os
 import re
+import sys
 import threading
 import urllib.parse
 
@@ -90,12 +92,50 @@ def items(cfg):
     return {}
 
 
-def browser_url(cfg):
-    """CDP address of the agents' browser: `secrets.browser` is a name from `browsers` in hub.json; without a name, "agents", then the first one."""
+def browser_urls(cfg):
+    """CDP addresses of configured browsers: explicit `secrets.browser` alone, else "agents" first and then the rest."""
     found = {n: b for n, b in browsers.configured(cfg).items() if not b.get("problem")}
     name = settings(cfg).get("browser")
-    pick = found.get(name) if name else (found.get("agents") or next(iter(found.values()), None))
-    return pick["url"] if pick else None
+    if name:
+        pick = found.get(name)
+        return [pick["url"]] if pick and pick.get("url") else []
+    order = (["agents"] if "agents" in found else []) + [n for n in found if n != "agents"]
+    return [found[n]["url"] for n in order if found[n].get("url")]
+
+
+def browser_url(cfg):
+    """CDP address of the agents' browser: `secrets.browser` is a name from `browsers` in hub.json; without a name, "agents", then the first one."""
+    urls = browser_urls(cfg)
+    return urls[0] if urls else None
+
+
+def chrome_active_port(paths=None):
+    """Browser WebSocket URL from Chrome's DevToolsActivePort (remote debugging enabled in the owner's main Chrome)."""
+    if paths is None:
+        home = os.path.expanduser("~")
+        if sys.platform == "darwin":
+            paths = [os.path.join(home, "Library", "Application Support", "Google", "Chrome", "DevToolsActivePort")]
+        elif sys.platform == "win32":
+            base = os.environ.get("LOCALAPPDATA") or os.path.join(home, "AppData", "Local")
+            paths = [os.path.join(base, "Google", "Chrome", "User Data", "DevToolsActivePort")]
+        else:
+            paths = [
+                os.path.join(home, ".config", "google-chrome", "DevToolsActivePort"),
+                os.path.join(home, ".config", "chromium", "DevToolsActivePort"),
+            ]
+    for path in paths:
+        try:
+            with open(path, encoding="utf-8") as f:
+                lines = [line.strip() for line in f.read().splitlines() if line.strip()]
+        except OSError:
+            continue
+        if len(lines) < 2 or not lines[0].isdigit():
+            continue
+        port = int(lines[0])
+        ws_path = lines[1]
+        if 1 <= port <= 65535 and ws_path.startswith("/devtools/browser/"):
+            return f"ws://127.0.0.1:{port}{ws_path}"
+    return None
 
 
 class Vault:
@@ -126,9 +166,12 @@ class Session:
         self.ws = cdp.Socket(ws_url, timeout=timeout)
         self.n = 0
 
-    def call(self, method, params=None):
+    def call(self, method, params=None, session_id=None):
         self.n += 1
-        self.ws.send(json.dumps({"id": self.n, "method": method, "params": params or {}}))
+        req = {"id": self.n, "method": method, "params": params or {}}
+        if session_id:
+            req["sessionId"] = session_id
+        self.ws.send(json.dumps(req))
         while True:
             msg = json.loads(self.ws.recv())
             if msg.get("id") == self.n:
@@ -136,30 +179,52 @@ class Session:
                     raise cdp.Error(f"{method}: {msg['error'].get('message')}")
                 return msg.get("result") or {}
 
-    def js(self, expr, context=None):
+    def js(self, expr, context=None, session_id=None):
         out = self.call("Runtime.evaluate", {"expression": expr, "returnByValue": True,
-                                             **({"contextId": context} if context else {})})
+                                             **({"contextId": context} if context else {})}, session_id=session_id)
         if out.get("exceptionDetails"):
             raise cdp.Error("the expression in the tab failed")
         return (out.get("result") or {}).get("value")
 
-    def insert(self, value, origin, types):
+    def insert(self, value, origin, types, session_id=None):
         """INSERT in an isolated world of the tab's main frame: "ok", "changed" (the site changed the value) or "moved"."""
-        frame = self.call("Page.getFrameTree")["frameTree"]["frame"]["id"]
-        ctx = self.call("Page.createIsolatedWorld", {"frameId": frame, "worldName": WORLD})["executionContextId"]
+        frame = self.call("Page.getFrameTree", session_id=session_id)["frameTree"]["frame"]["id"]
+        ctx = self.call("Page.createIsolatedWorld", {"frameId": frame, "worldName": WORLD},
+                        session_id=session_id)["executionContextId"]
         # json.dumps with ensure_ascii: a JS string literal with no line separators in it
         return self.js(INSERT % {"value": json.dumps(value), "origin": json.dumps(origin), "types": json.dumps(list(types))},
-                       ctx)
+                       ctx, session_id=session_id)
 
     def close(self):
         self.ws.close()
+
+
+class FlatSession:
+    """One Chrome tab attached over a browser-level CDP WebSocket (DevToolsActivePort, flatten=True)."""
+
+    def __init__(self, browser, session_id):
+        self.browser = browser
+        self.session_id = session_id
+
+    def js(self, expr, context=None):
+        return self.browser.js(expr, context=context, session_id=self.session_id)
+
+    def insert(self, value, origin, types):
+        return self.browser.insert(value, origin, types, session_id=self.session_id)
+
+    def close(self):
+        try:
+            self.browser.call("Target.detachFromTarget", {"sessionId": self.session_id})
+        except Exception:
+            pass
+        self.browser.close()
 
 
 class Engine:
     """`backends` and `approve` are what an earlier page server passes: ignored — the store is the hub's vault."""
 
     def __init__(self, load_cfg, put, backends=None, approve=None, targets=None, connect=Session, state_dir=None,
-                 store=None):
+                 store=None, active_port=None):
         if store is None:
             if state_dir is None:
                 from core.daemon import default_state_dir
@@ -168,6 +233,7 @@ class Engine:
         self.load_cfg, self.put, self.store = load_cfg, put, store
         self.targets = targets or (lambda url: browsers.tabs(url))
         self.connect = connect
+        self.active_port = active_port if active_port is not None else ((lambda: None) if targets is not None else chrome_active_port)
         self.waiting, self.lock = set(), threading.Lock()
 
     def fact(self, kind, who, item, field, origin=None, why=None, **extra):
@@ -179,33 +245,90 @@ class Engine:
         """The reason in a fact: the owner reads it (the page, Telegram) — in his language."""
         return i18n.tr(i18n.owner(), e.key, **e.params)
 
-    def place(self, cfg, field):
-        """The tab of the agents' Chrome with the cursor in a field of the right type: (tab session, origin)."""
-        url = browser_url(cfg)
-        if not url:
-            raise Refused("cli.secrets.no_browser")
+    def _place_active_port(self, ws_url, field):
+        """Search tabs of the main Chrome via browser-level CDP WebSocket (DevToolsActivePort).
+        Returns (FlatSession, origin), or (None, status) where status is 'cursor' or 'no_page'."""
+        browser = self.connect(ws_url)
+        keep = False
         try:
-            pages = [t for t in self.targets(url) if t.get("type") == "page" and origin_of(t.get("url"))
-                     and t.get("webSocketDebuggerUrl")]
-        except (OSError, ValueError):
-            raise Unavailable("cli.secrets.browser_down")
-        if not pages:
-            raise Refused("cli.secrets.no_page")
-        for t in pages:
-            page = self.connect(t["webSocketDebuggerUrl"])
-            try:
+            infos = (browser.call("Target.getTargets") or {}).get("targetInfos") or []
+            pages = [t for t in infos if t.get("type") == "page" and origin_of(t.get("url")) and t.get("targetId")]
+            if not pages:
+                return None, "no_page"
+            for t in pages:
+                attached = browser.call("Target.attachToTarget", {"targetId": t["targetId"], "flatten": True}) or {}
+                sid = attached.get("sessionId")
+                if not sid:
+                    continue
                 try:
-                    now = json.loads(page.js(PROBE) or "{}")
-                except ValueError:
+                    now = json.loads(browser.js(PROBE, session_id=sid) or "{}")
+                except (ValueError, cdp.Error, OSError):
                     now = {}
                 origin = origin_of(t["url"])
                 if (now.get("o") == origin and now.get("f") and now.get("t") == "INPUT"
                         and now.get("ty") in FIELD_TYPES[field]):
-                    return page, origin
-            except Exception:
+                    keep = True
+                    return FlatSession(browser, sid), origin
+                try:
+                    browser.call("Target.detachFromTarget", {"sessionId": sid})
+                except Exception:
+                    pass
+            return None, "cursor"
+        finally:
+            if not keep:
+                try:
+                    browser.close()
+                except Exception:
+                    pass
+
+    def place(self, cfg, field):
+        """The tab of a configured Chrome or the main Chrome (DevToolsActivePort) with the cursor in a field of the right type: (tab session, origin)."""
+        urls = browser_urls(cfg)
+        active_ws = self.active_port()
+        if not urls and not active_ws:
+            raise Refused("cli.secrets.no_browser")
+        had_pages = False
+        had_live = False
+        for url in urls:
+            try:
+                pages = [t for t in self.targets(url) if t.get("type") == "page" and origin_of(t.get("url"))
+                         and t.get("webSocketDebuggerUrl")]
+            except (OSError, ValueError):
+                continue
+            had_live = True
+            if not pages:
+                continue
+            had_pages = True
+            for t in pages:
+                page = self.connect(t["webSocketDebuggerUrl"])
+                try:
+                    try:
+                        now = json.loads(page.js(PROBE) or "{}")
+                    except ValueError:
+                        now = {}
+                    origin = origin_of(t["url"])
+                    if (now.get("o") == origin and now.get("f") and now.get("t") == "INPUT"
+                            and now.get("ty") in FIELD_TYPES[field]):
+                        return page, origin
+                except Exception:
+                    page.close()
+                    raise
                 page.close()
-                raise
-            page.close()
+        if active_ws:
+            try:
+                page, info = self._place_active_port(active_ws, field)
+            except (OSError, ValueError, cdp.Error):
+                page, info = None, "down"
+            if page is not None:
+                return page, info
+            if info != "down":
+                had_live = True
+            if info == "cursor":
+                had_pages = True
+        if not had_live:
+            raise Unavailable("cli.secrets.browser_down")
+        if not had_pages:
+            raise Refused("cli.secrets.no_page")
         raise Refused("cli.secrets.cursor_password" if field == "password" else "cli.secrets.cursor_text")
 
     def fill(self, who, item, field):

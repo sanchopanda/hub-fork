@@ -1326,5 +1326,87 @@ class InChrome(unittest.TestCase):
         self.assertEqual(self.tab.js("document.getElementById('pass').value"), v)
 
 
+class MainChromeActivePortTests(unittest.TestCase):
+    def test_chrome_active_port_reads_valid_loopback_ws_and_rejects_bad_paths(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "DevToolsActivePort")
+            with open(p, "w", encoding="utf-8") as f:
+                f.write("9222\n/devtools/browser/abc-123\n")
+            self.assertEqual(engine.chrome_active_port([p]), "ws://127.0.0.1:9222/devtools/browser/abc-123")
+            with open(p, "w", encoding="utf-8") as f:
+                f.write("9222\n/not-browser/abc\n")
+            self.assertIsNone(engine.chrome_active_port([p]))
+            with open(p, "w", encoding="utf-8") as f:
+                f.write("99999\n/devtools/browser/abc\n")
+            self.assertIsNone(engine.chrome_active_port([p]))
+
+    def test_fill_falls_back_to_main_chrome_via_devtools_active_port(self):
+        class FakeBrowserSession:
+            def __init__(self, ws_url):
+                self.ws_url = ws_url
+                self.closed = False
+                self.detached = []
+                self.inserted = []
+
+            def call(self, method, params=None, session_id=None):
+                if method == "Target.getTargets":
+                    return {"targetInfos": [
+                        {"targetId": "t1", "type": "page", "url": "https://other.example/home"},
+                        {"targetId": "t2", "type": "page", "url": "https://chrome.google.com/webstore/devconsole"},
+                    ]}
+                if method == "Target.attachToTarget":
+                    return {"sessionId": "sid-" + params["targetId"]}
+                if method == "Target.detachFromTarget":
+                    self.detached.append(params["sessionId"])
+                    return {}
+                raise AssertionError(f"unexpected call: {method}")
+
+            def js(self, expr, context=None, session_id=None):
+                if session_id == "sid-t1":
+                    return json.dumps({"o": "https://other.example", "t": "DIV", "ty": None, "f": False})
+                if session_id == "sid-t2":
+                    return json.dumps({"o": "https://chrome.google.com", "t": "INPUT", "ty": "password", "f": True})
+                return "{}"
+
+            def insert(self, value, origin, types, session_id=None):
+                self.inserted.append((session_id, value, origin, tuple(types)))
+                return "ok"
+
+            def close(self):
+                self.closed = True
+
+        opened = []
+
+        def connect(ws_url):
+            s = FakeBrowserSession(ws_url)
+            opened.append(s)
+            return s
+
+        class FakeStore:
+            def meta(self, name):
+                return {"value": True, "login": "dev"} if name == "cws" else None
+
+            def value(self, name, field):
+                return "top-secret-pass"
+
+        facts = []
+        eng = engine.Engine(
+            lambda: {"browsers": {"laptop": {"kind": "local", "port": 9231}}},
+            lambda *a, **k: facts.append((a, k)),
+            targets=lambda url: (_ for _ in ()).throw(OSError("agents browser down")),
+            connect=connect,
+            store=FakeStore(),
+            active_port=lambda: "ws://127.0.0.1:9222/devtools/browser/main-uuid",
+        )
+        code, body = eng.fill("skribo-cws", "cws", "password")
+        self.assertEqual(code, 200, body)
+        self.assertEqual(len(opened), 1)
+        self.assertEqual(opened[0].ws_url, "ws://127.0.0.1:9222/devtools/browser/main-uuid")
+        self.assertEqual(opened[0].inserted, [("sid-t2", "top-secret-pass", "https://chrome.google.com", ("password",))])
+        self.assertEqual(opened[0].detached, ["sid-t1", "sid-t2"])
+        self.assertTrue(opened[0].closed)
+        self.assertTrue(any(a[0] == "secret.filled" and a[2]["origin"] == "https://chrome.google.com" for a, _ in facts))
+
+
 if __name__ == "__main__":
     unittest.main()

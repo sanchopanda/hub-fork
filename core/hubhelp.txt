@@ -882,9 +882,9 @@ hub secret exec --env VAR=<name>[:login] … -- <command> [args]
   the owner pointed you to or a command gave you in this task (.env, an export; `-` — stdin) straight into the vault:
   never open, cat or grep that file. Without --key, a file of several keys answers with their names only. An existing
   name gets the new value; the owner sees who changed it and can return the old one. Removing — only the owner.
-  `fill` puts one into the form field where your cursor is in the agents' browser, on any site; `exec` runs the
-  command with any secret in VAR and masks it in the output. Never ask the owner for a value and never print it. From
-  a command's output: `gh auth token | hub secret add gh-token --from-file -`.
+  `fill` puts one into the form field where your cursor is in the agents' browser or the main Chrome (remote
+  debugging), on any site; `exec` runs the command with any secret in VAR and masks it in the output. Never ask the
+  owner for a value and never print it. From a command's output: `gh auth token | hub secret add gh-token --from-file -`.
 --from-file F  the value: without --key — the file's one line as it is; with --key — a .env line or a top-level JSON field; `-` — stdin
 --key KEY  which .env line or JSON field
 --login-key KEY  the login from the same file
