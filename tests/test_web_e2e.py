@@ -11688,6 +11688,7 @@ class PageInChrome(test_web.WebTest):
     def test_a_limit_cut_gets_one_card_and_a_window_with_the_other_providers(self):
         # the sessions one provider's limit cut: a card under the limit plates, a window with the other providers that have room and
         # "Wait for the reset"; the choice is one fact for the group, with the answers about the pinned executors below
+        self.seed_engine_catalogs()
         now = time.time()
         self.ev("account.limits", None, engine="codex", status="allowed", windows={"five_hour": {"used": 0.62, "resets": now + 7800}})
         self.ev("limits.read", None, provider="agy", channel="core", error=None, windows=[
@@ -11708,7 +11709,9 @@ class PageInChrome(test_web.WebTest):
                         {"eval": card}, {"eval": "(document.querySelector('#cutcards .cutcard .btn').click(), 1)"},
                         {"until": "document.querySelector('.cut-dlg .eng-pin')", "ms": 8000},
                         {"eval": opts}, {"eval": pins},
-                        {"eval": "(document.querySelector('.cut-dlg .cut-opt[data-provider=codex]').click(), 1)"}, {"sleep": 800})
+                        {"eval": "(document.querySelector('.cut-dlg .cut-opt[data-provider=codex]').click(), 1)"},
+                        {"until": "document.querySelector('.cut-dlg .cut-model')", "ms": 8000},
+                        {"eval": "(document.querySelector('.cut-dlg .cut-model').click(), 1)"}, {"sleep": 800})
         self.assertIn("Antigravity: the limit cut your sessions", got[2]["eval"])
         self.assertIn("Cut: lead", got[2]["eval"])
         names = json.loads(got[5]["eval"])
@@ -11717,7 +11720,7 @@ class PageInChrome(test_web.WebTest):
         self.assertEqual(names[-1], "Wait for the reset")
         self.assertEqual(json.loads(got[6]["eval"]), [["p · Antigravity", ["keep", "move to the new choice*"]]])   # its limit is used up: marked "move"
         asked = [e["data"] for e in self.spooled() if e["type"] == "cut.decided"]
-        self.assertEqual([(d["choice"], d["decisions"]) for d in asked], [("codex", {"p": "move"})])
+        self.assertEqual([(d["choice"], d["decisions"]) for d in asked], [("codex/gpt-6.2-sol", {"p": "move"})])
 
     def test_projects_split_the_directions_and_the_project_has_its_own_model_window(self):
         # stage 5: in the Directions group a header per project (name, model, menu) and "No project"; the project's menu opens the model

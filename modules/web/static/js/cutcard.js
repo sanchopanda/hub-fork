@@ -8,7 +8,7 @@ import { banner, post } from "./api.js";
 import { locale, t } from "./i18n.js";
 import { S, render } from "./state.js";
 import { plate } from "./limbar.js";
-import { providerName } from "./enginepicker.js";
+import { modelString, modelsOf, providerName } from "./enginepicker.js";
 
 const open = { key: null };
 
@@ -50,13 +50,27 @@ export function openCut(g) {
     dlg.close();
     render();
   };
-  const list = el("div", "cut-options");
+  const list = el("div", "cut-options"), models = el("div", "cut-models");
   for (const o of g.options) {
     const lim = plate(o.provider, S.snap?.provider_limits?.[o.provider], Date.now() / 1000);
     const b = el("button", "eng-opt cut-opt", `${providerName(o.provider)} · ${o.pay ? t("web.cut.pay") : lim.short}`);
     b.type = "button";
     b.dataset.provider = o.provider;
-    b.onclick = () => send(o.provider);
+    b.onclick = () => {
+      const draw = () => {
+        const rows = modelsOf(o.provider, draw);
+        models.replaceChildren();
+        if (!rows) { models.textContent = t("web.engines.loading"); return; }
+        if (!rows.length) { models.textContent = t("web.engines.load_failed"); return; }
+        for (const m of rows) {
+          const button = el("button", "eng-opt cut-model", m.label || m.id);
+          button.type = "button";
+          button.onclick = () => send(modelString(o.provider, m.id));
+          models.append(button);
+        }
+      };
+      draw();
+    };
     list.append(b);
   }
   const wait = el("button", "eng-opt cut-opt cut-wait", t("web.cut.wait"));
@@ -70,7 +84,7 @@ export function openCut(g) {
   foot.append(cancel);
   dlg.append(el("h3", "eng-title", t("web.cut.head", { provider: providerName(g.provider) })),
     el("div", "eng-follow-line", t("web.cut.cut", { names: g.sessions.join(", ") })),
-    el("div", "eng-follow-line", t("web.cut.continue_on")), list, pins, status, foot);
+    el("div", "eng-follow-line", t("web.cut.continue_on")), list, models, pins, status, foot);
   dlg.addEventListener("close", () => dlg.remove());
   document.body.append(dlg);
   dlg.showModal();
