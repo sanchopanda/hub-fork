@@ -1,15 +1,15 @@
 {
  "channels": {
   "stable": {
-   "version": "1.14.2",
-   "commit": "43a67bc9fe0951ed4a4f1b489dac2989370be2db",
+   "version": "1.14.3",
+   "commit": "c04581386534dfeaa6c47df13240aa2e5e5c02f7",
    "runtime_min": 1,
-   "notes": "",
-   "published_at": "2026-12-13T18:47:26Z",
+   "notes": "- hub secret fill now supports focused fields in the owner's main Chrome via DevToolsActivePort.\n- Journal masking and hub journal scrub now mask full userinfo in proxy URLs and special-char URL passwords.",
+   "published_at": "2026-12-15T08:29:12Z",
    "layer": {
-    "url": "/v1/layer/code-1.14.2-open.tar.gz",
-    "sha256": "8b0f39fee9f9cadb79b8f2c8a2d4a63a9479779a10a928e2b5f4d93a9e36efd6",
-    "size": 17210143
+    "url": "/v1/layer/code-1.14.3-open.tar.gz",
+    "sha256": "302636ae93035feddeef2a4b986079d76e1934041cdddd6dfec7936668d5ddda",
+    "size": 17000719
    }
   }
  },
