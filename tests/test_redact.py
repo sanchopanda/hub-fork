@@ -103,8 +103,8 @@ class Mask(unittest.TestCase):
                 f"HTTPS_PROXY=https://{redact.MASK}@de.proxy.example.com:443",
             "http_proxy='http://u:p$1(x)@proxy.example.com:8080'":
                 f"http_proxy='http://{redact.MASK}@proxy.example.com:8080'",
-            '{"ALL_PROXY": "socks5h://tokonly@10.0.0.1:1080"}':
-                f'{{"ALL_PROXY": "socks5h://{redact.MASK}@10.0.0.1:1080"}}',
+            '{"ALL_PROXY": "socks5h://tokonly@192.0.2.10:1080"}':
+                f'{{"ALL_PROXY": "socks5h://{redact.MASK}@192.0.2.10:1080"}}',
             "curl --proxy https://user:secret@proxy.example.com:443 https://example.com":
                 f"curl --proxy https://{redact.MASK}@proxy.example.com:443 https://example.com",
             "curl -x http://user:secret@proxy.example.com:8080 https://example.com":
