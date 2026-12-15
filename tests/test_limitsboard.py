@@ -105,7 +105,9 @@ class OnlyForShowing(unittest.TestCase):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         # modclaims: the list of snapshot keys; switch.py: marks the choice the owner's window offers beforehand (keep or move, the
         # providers with room) — he confirms it, nothing changes by the limit alone (stage 4)
-        shown = {"limitsboard.py", "reducer.py", "views.py", "modclaims.py", "switch.py"}
+        # executors.py: the queue admits a request by the limit of its own provider's route (a closed window of that provider
+        # holds the request, an open one lets it through), instead of applying the Claude pool mode to every request
+        shown = {"limitsboard.py", "reducer.py", "views.py", "modclaims.py", "switch.py", "executors.py"}
         readers = []
         for path in glob.glob(os.path.join(root, "core", "*.py")) + glob.glob(os.path.join(root, "hosts", "*.py")):
             with open(path, encoding="utf-8") as f:

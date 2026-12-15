@@ -646,7 +646,7 @@ def _apply(st, ev, actions):
         eco = delegations.pinned(data["economy"], catalog.codex_state(st)) if isinstance(data.get("economy"), dict) else {}   # (named by the owner only: pinned() above)
         mode = budget.mode(st)
         live = bool(mode and (owner_word or _live(st, raiser)))
-        wait = executors.waits(st, raiser, owner_word, now=ev["ts"], live=live, asked=True)
+        wait = executors.waits(st, raiser, owner_word, now=ev["ts"], live=live, asked=True, run=pin)
         run = st.setdefault("runs", {})[name] = {"by": raiser, "task": str(data["task"]).strip(), "repo": data.get("repo"),
                                                  "ts": ev["ts"], "owner_ok": owner_word,
                                                  "state": "queued" if wait else "ready", **forms.why_fields(wait),
@@ -673,9 +673,10 @@ def _apply(st, ev, actions):
                                                     and not data.get("for") else {}),
                                                  **({"tools": list(data["tools"])} if data.get("tools") else {}),
                                                  **({"board": link} if link else {})}
-        if not wait:
+        provider, _ = engines.queue_target(st, run, st["sessions"].get(raiser or ""))
+        if not wait and engines.queue_uses_budget(st, provider):
             budget.economize(st, run)
-        held = executors.budget_waits(st, owner_word, ev["ts"], live)
+        held = executors.budget_waits(st, owner_word, ev["ts"], live) if engines.queue_uses_budget(st, provider) else None
         if wait and (minihub.on(st, me) and not held or held and mode):
             pass   # a mini-hub raises many: room frees up by itself, nothing for the hub to decide (the queue number is
             #        in the hub task run output); those waiting on limit economy go in a card to the owner
@@ -800,7 +801,7 @@ def _apply(st, ev, actions):
             else:
                 run["force"] = True
         wait = executors.waits(st, run.get("by"), run.get("owner_ok"), run.get("force"), now=ev["ts"],
-                               live=run.get("live"))
+                               live=run.get("live"), run=run, sleeper=st["sessions"].get(name) if run.get("wake") else None)
         if wait and data.get("queue"):
             run.pop("why_code", None)
             run.pop("why_l10n", None)
@@ -814,7 +815,9 @@ def _apply(st, ev, actions):
         run.pop("held", None)   # raised out of turn: the module is asked again before the launch
         run.pop("why_code", None)
         run.pop("why_l10n", None)
-        budget.economize(st, run)
+        provider, _ = engines.queue_target(st, run, st["sessions"].get(run.get("by") or ""))
+        if engines.queue_uses_budget(st, provider):
+            budget.economize(st, run)
         return
     if kind == "task.adopted":
         # migration (spec section 8): a live worker becomes an executor (raised by the hub); with a backlog it does not leave by itself
@@ -7788,7 +7791,7 @@ def _wake_cut(st, ev, sess, text=LIMIT_RESET):
                         (CUT_STAYS_ASLEEP_POOL if _woken_elsewhere(text) else CUT_STAYS_ASLEEP).format(name=name, did=did, why=why),
                         ev["ts"], origin=forms.ORIGIN_CORE)
         return
-    wait = executors.waits(st, by, now=ev["ts"]) if by else None
+    wait = executors.waits(st, by, now=ev["ts"], sleeper=sess) if by else None
     runs = st.setdefault("runs", {})
     if wait and name not in runs:
         runs[name] = {"by": by, "task": str(text), "ts": ev["ts"], "state": "queued", **forms.why_fields(wait),
@@ -7830,7 +7833,7 @@ def _job_wakes(st, ev, job, text):
     if not by or job.get("by") not in (name, raiser or by) or d.get("for_session") != (raiser or by) \
             or not _handed(st, d.get("id")) or _wake_refusal(st, sess, direct=by != raiser):
         return False
-    wait = executors.waits(st, by, now=ev["ts"])
+    wait = executors.waits(st, by, now=ev["ts"], sleeper=sess)
     if wait:   # raised by itself when there is room, as its raiser's wake (_wake_ready)
         mini = minihub.on(st, st["sessions"].get(by))
         st.setdefault("runs", {})[name] = {
@@ -8866,7 +8869,7 @@ def revive_worktree(old):
 def revive_wait(st, old, sender, now):
     """Why the raiser cannot bring its executor back now (the places of a new request: without them a revive would be a way
     round the ceilings, as for a wake with a job), as a phrase, or None. The command asks it before it restores the copy."""
-    wait = executors.waits(st, sender, now=now)
+    wait = executors.waits(st, sender, now=now, sleeper=old)
     return REVIVE_WAITS.format(name=old["name"], why=wait) if wait else None
 
 
@@ -8904,7 +8907,7 @@ def _raiser_terms(st, ev, data, sleeper):
     # the budget is the limit economy mode (core/budget.py; those waiting on it go in one card to the owner, not as a line
     # to the hub): a rework on the owner's live word, or the raiser's turn on it, goes at once
     live = bool(budget.mode(st) and (_live(st, me) or chain.task_root(d) and not d.get("via_schedule")))
-    return about, mini, live, executors.waits(st, me, now=ev["ts"], live=live)
+    return about, mini, live, executors.waits(st, me, now=ev["ts"], live=live, sleeper=sleeper)
 
 
 def _free(st, name):
@@ -9087,7 +9090,7 @@ def _route(st, ev, data, ctx, actions):
         # limit economy (core/budget.py): a task on the owner's live word or an urgent one goes at once
         live = bool(budget.mode(st) and (chain.root(st, msg["id"]) and not chain.scheduled(st, msg["id"])
                                          or msg.get("urgent")))
-        wait = executors.waits(st, name, now=ev["ts"], live=live)
+        wait = executors.waits(st, name, now=ev["ts"], live=live, run=pin)
         msg.pop("held", None)
         msg["handover"] = run   # no longer deliver to the specialist: the executor takes it
         st.setdefault("runs", {})[run] = {"by": name, "task": d.get("context") or msg["text"], "message": msg["id"],
@@ -9096,7 +9099,8 @@ def _route(st, ev, data, ctx, actions):
                                           **({"work": work} if work in ("normal", "risky") else {}),
                                           **({"economy": dict(eco)} if eco else {}),
                                           **({"live": True} if live else {})}
-        if not wait:
+        provider, _ = engines.queue_target(st, pin, st["sessions"].get(name))
+        if not wait and engines.queue_uses_budget(st, provider):
             budget.economize(st, st["runs"][run])
         return
     if how == "queue":

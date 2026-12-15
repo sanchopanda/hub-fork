@@ -1242,6 +1242,7 @@
  "core.delegations.trail_spec_accepted": "spec accepted ({who}): {copy}",
  "core.delegations.trail_spec_dropped": "spec dropped ({who})",
  "core.executors.held": "held by the module {module}: {reason}",
+ "core.executors.provider_limit": "{provider} limit: waits for the window to reset",
  "core.executors.revivers_raiser": "(the hub, the owner or whoever raised it)",
  "core.guards.hub_run": "a hub run is going: {ids} — its result comes as a message (to stop it: hub run stop <id>)",
  "core.guards.spec_accepted_already": "the spec of {id} is already accepted",

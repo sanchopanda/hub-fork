@@ -209,6 +209,95 @@ class Core(Delegating):
         return r.snapshot(now=self.events[-1]["ts"])
 
 
+class ProviderQueue(Core):
+    def test_codex_default_is_not_held_by_claude_pool(self):
+        self.eco()
+        self.ev("catalog.loaded", None, tools={}, routing={"default": "codex", "alias": {"claude": "stream"},
+                "hosts": ["stream", "codex"], "model": "codex/gpt-9-sol"}, **CORE)
+        self.mode("owner")
+        self.assertIsNone(self.run_task("notes-codex"))
+        self.assertEqual(self.state_of("notes-codex"), "ready")
+
+    def test_queue_skips_exhausted_provider_and_resumes_after_reset(self):
+        self.eco()
+        self.st["engine_routing"] = {"default": "stream", "alias": {"claude": "stream"},
+                                     "hosts": ["stream", "codex", "agy"], "model": ""}
+        self.mode("owner")
+        self.assertIsNone(self.run_task("notes-first"))
+        self.st["sessions"]["api-x"]["model"] = "codex/gpt-9-sol"
+        self.assertIsNone(self.run_task("api-x-second", who="api-x"))
+        self.assertEqual(self.state_of("notes-first"), "queued")
+        self.assertEqual(self.state_of("api-x-second"), "ready")
+        self.assertEqual(executors.promotable(self.st, 2000), [])
+        self.mode("normal")
+        self.assertEqual(executors.promotable(self.st, 2000), ["notes-first"])
+
+    def test_alias_selects_actual_host(self):
+        self.eco()
+        self.st["engine_routing"] = {"default": "codex", "alias": {"claude": "codex"},
+                                     "hosts": ["codex"], "model": ""}
+        self.st["sessions"]["notes"]["model"] = "opus"
+        self.mode("owner")
+        self.assertIsNone(self.run_task("notes-alias"))
+        self.assertEqual(self.state_of("notes-alias"), "ready")
+
+    def test_promotable_skips_first_provider_without_reserving_its_place(self):
+        self.eco()
+        self.st["engine_routing"] = {"default": "stream", "alias": {"claude": "stream"},
+                                     "hosts": ["stream", "codex"], "model": ""}
+        self.mode("owner")
+        self.assertIsNone(self.run_task("notes-first"))
+        self.st["queue_paused"] = {"why": "pause"}
+        self.st["sessions"]["api-x"]["model"] = "codex/gpt-9-sol"
+        self.assertIsNone(self.run_task("api-x-second", who="api-x"))
+        self.assertEqual(self.state_of("api-x-second"), "queued")
+        self.st.pop("queue_paused")
+        self.assertEqual(executors.promotable(self.st, 2000), ["api-x-second"])
+
+    def test_codex_pool_does_not_confuse_active_account_with_the_whole_pool(self):
+        self.eco()
+        self.st["engine_routing"] = {"default": "codex", "alias": {}, "hosts": ["codex"], "model": ""}
+        self.st["provider_limits"] = {"codex": {"windows": [{"key": "five_hour", "used": 1, "resets": 5000}]}}
+        self.st.setdefault("codex", {})["pool"] = {"on": True}
+        self.assertIsNone(self.run_task("notes-open"))
+        self.assertEqual(self.state_of("notes-open"), "ready")
+        self.st["codex"]["account"] = {"exhausted": {"until": 5000}}
+        self.assertIsNone(self.run_task("notes-closed"))
+        self.assertEqual(self.state_of("notes-closed"), "queued")
+        self.assertEqual(executors.promotable(self.st, 5000), ["notes-closed"])
+
+    def test_own_provider_window_is_respected(self):
+        self.eco()
+        self.st["engine_routing"] = {"default": "stream", "alias": {"claude": "stream"},
+                                     "hosts": ["stream", "codex", "agy"], "model": ""}
+        self.st["sessions"]["notes"]["model"] = "agy/gemini-4-neon-high"
+        self.st["provider_limits"] = {"agy": {"windows": [{"key": "gemini_five_hour", "used": 1, "resets": 5000}]}}
+        self.assertIsNone(self.run_task("notes-agy"))
+        self.assertEqual(self.state_of("notes-agy"), "queued")
+        self.assertEqual(executors.promotable(self.st, 5000), ["notes-agy"])
+
+    def test_journal_replay_skips_blocked_request_and_promotes_it_once(self):
+        self.eco()
+        self.assertIsNone(self.ev("codex.host", None, on=True, **CORE))
+        self.assertIsNone(self.ev("catalog.loaded", None, tools={}, routing={"default": "stream",
+                          "alias": {"claude": "stream"}, "hosts": ["stream", "codex"], "model": ""}, **CORE))
+        self.assertIsNone(self.ev("session.model_set", "api-x", model="codex/gpt-9-sol", **OWNER))
+        self.mode("owner")
+        self.assertIsNone(self.run_task("notes-first"))
+        self.assertIsNone(self.run_task("api-x-second", who="api-x"))
+        self.mode("normal")
+        self.assertEqual(executors.promotable(self.st, 2000), ["notes-first"])
+        self.assertIsNone(self.ev("task.run_ready", "notes-first", **CORE))
+        self.assertEqual(executors.promotable(self.st, 2000), [])
+        replay = reducer.empty()
+        for event in self.events:
+            replay, _, why = reducer.reduce(replay, event)
+            self.assertIsNone(why, (event["type"], why))
+        self.assertEqual({name: run["state"] for name, run in replay["runs"].items()},
+                         {"notes-first": "ready", "api-x-second": "ready"})
+        self.assertEqual(executors.promotable(replay, 2000), [])
+
+
 class WithoutMinihubs(Core):
     def test_the_old_rule_stays(self):
         # a journal from before parallelism: the active account's week from 85%; the 5 h window sets no threshold
@@ -527,6 +616,21 @@ class Rework(Core):
 
     def wake(self, sub, text="finish the test"):
         return self.ev("message.received", None, to="notes-ci", text=text, wake=True, about=sub["id"], **by("notes"))
+
+    def test_wake_uses_sleepers_provider_and_resumes_on_its_reset(self):
+        sub, _ = self.asleep()
+        self.st["engine_routing"] = {"default": "stream", "alias": {"claude": "stream"},
+                                     "hosts": ["stream", "codex"], "model": ""}
+        self.st["sessions"]["notes-ci"]["model"] = "codex/gpt-9-sol"
+        self.st["provider_limits"] = {"codex": {"windows": [{"key": "five_hour", "used": 1, "resets": 5000}]}}
+        self.mode("owner")
+        self.assertIsNone(self.wake(sub))
+        self.assertEqual(self.state_of("notes-ci"), "queued")
+        self.assertEqual(executors.promotable(self.st, 4999), [])
+        self.assertEqual(executors.promotable(self.st, 5000), ["notes-ci"])
+        self.assertIsNone(self.ev("task.run_ready", "notes-ci", ts=5000, **CORE))
+        self.assertNotIn("notes-ci", self.st["runs"])
+        self.assertEqual(self.st["sessions"]["notes-ci"]["model"], "codex/gpt-9-sol")
 
     def test_a_rework_not_by_the_owners_word_waits_without_a_line_to_the_hub(self):
         sub, _ = self.asleep()

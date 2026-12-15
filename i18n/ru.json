@@ -1256,6 +1256,7 @@
  "core.delegations.trail_spec_accepted": "спека принята ({who}): {copy}",
  "core.delegations.trail_spec_dropped": "спека снята ({who})",
  "core.executors.held": "удержано модулем {module}: {reason}",
+ "core.executors.provider_limit": "лимит {provider}: ждёт сброса окна",
  "core.executors.revivers_raiser": "(хаб, владелец или тот, кто поднял)",
  "core.guards.hub_run": "идёт hub run: {ids} — итог придёт сообщением (остановить: hub run stop <id>)",
  "core.guards.spec_accepted_already": "спека {id} уже принята",

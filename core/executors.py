@@ -363,7 +363,11 @@ def budget_waits(st, owner_ok=False, now=None, live=False, mode=Ellipsis):
     return None
 
 
-def waits(st, raiser, owner_ok=False, force=False, extra=0, now=None, extra_all=0, live=False, asked=False, index=None):
+PROVIDER_LIMIT = T("core.executors.provider_limit", "{provider} limit: waits for the window to reset")
+
+
+def waits(st, raiser, owner_ok=False, force=False, extra=0, now=None, extra_all=0, live=False, asked=False, index=None,
+          run=None, sleeper=None):
     """Why the request waits in the queue, or None — it can be raised (owner decision 2026-10-04: the queue lives in the core and the hub sees it):
     the budget waits for the owner's word; places under the raiser wait until someone sleeps (or the hub/owner raises it at once).
     now is the event time (fold) or the daemon clock: a window share whose reset has passed is stale. Ceilings come from settings
@@ -372,9 +376,19 @@ def waits(st, raiser, owner_ok=False, force=False, extra=0, now=None, extra_all=
     raised in this queue pass; live — a task from the owner's live word or an urgent one (limit saving); asked —
     the request itself (hub task run), not a queue pass: the pause lets through only it, by the owner's word, and hub task go;
     index — places(st) of this queue pass (the same counts without a walk of the state per request)."""
-    held = budget_waits(st, owner_ok, now, live, index["mode"] if index else Ellipsis)
+    from core import engines
+    provider, model = engines.queue_target(st, run or {}, st["sessions"].get(raiser or ""), sleeper)
+    held = budget_waits(st, owner_ok, now, live, index["mode"] if index else Ellipsis) if engines.queue_uses_budget(st, provider) else None
     if held:   # before the pause: the budget reason code is counted by the saving card and the mini-hub (budget.view)
         return held
+    clock = now or 0
+    prefix = engines.queue_window_prefix(provider, model)
+    windows = ((st.get("provider_limits") or {}).get(provider) or {}).get("windows") or []
+    if engines.queue_pool_exhausted(st, provider, clock) or (not engines.queue_uses_budget(st, provider)
+            and engines.queue_uses_board(st, provider) and any(
+                (w.get("used") or 0) >= 0.999 and str(w.get("key") or "").startswith(prefix)
+                and (w.get("resets") is None or w["resets"] > clock) for w in windows)):
+        return PROVIDER_LIMIT.format(provider=engines.NAMES.get(provider, provider))
     paused = st.get("queue_paused")
     if paused and not (force or (owner_ok and asked)):   # explicit pause: the queue itself raises nobody, not even a request
         # by the owner's word that waited for a place; the hub/owner use hub task go
@@ -427,13 +441,14 @@ def yielders(st, now, after=YIELD_AFTER):
     def idle(s):
         return max(s.get("since") or now, s.get("background_done") or 0)
 
-    for _, run in sorted((st.get("runs") or {}).items(), key=lambda kv: kv[1].get("ts") or 0):
+    for name, run in sorted((st.get("runs") or {}).items(), key=lambda kv: kv[1].get("ts") or 0):
         if run.get("state") != "queued" or run.get("held"):
             continue
         by, index = run.get("by"), index or places(st)
         args = (taken.get(by, 0), now, sum(n for k, n in taken.items()
                                            if k and (st["sessions"].get(k) or {}).get("kind") != "hub"))
-        wait = waits(st, by, run.get("owner_ok"), run.get("force"), *args, run.get("live"), index=index)
+        wait = waits(st, by, run.get("owner_ok"), run.get("force"), *args, run.get("live"), index=index,
+                     run=run, sleeper=st["sessions"].get(name) if run.get("wake") else None)
         if not wait:
             taken[by] = taken.get(by, 0) + 1
             continue
@@ -467,7 +482,7 @@ def promotable(st, now=None):
         by, index = run.get("by"), index or places(st)   # one walk of the state for the whole pass
         if not waits(st, by, run.get("owner_ok"), run.get("force"), taken.get(by, 0), now,
                      sum(n for k, n in taken.items() if k and (st["sessions"].get(k) or {}).get("kind") != "hub"),
-                     run.get("live"), index=index):
+                     run.get("live"), index=index, run=run, sleeper=st["sessions"].get(name) if run.get("wake") else None):
             out.append(name)
             taken[by] = taken.get(by, 0) + 1   # one place, one executor: count the next with the already raised one
     return out
@@ -477,14 +492,14 @@ def recount(st, now):
     """Queued requests get their reason anew, in request order and counting those already being raised in this pass (as
     promotable does): otherwise with one free place "will rise by itself" would be written to everyone. No reason — it waits only for the daemon."""
     taken, index = {}, None
-    for _, run in sorted((st.get("runs") or {}).items(), key=lambda kv: kv[1].get("ts") or 0):
+    for name, run in sorted((st.get("runs") or {}).items(), key=lambda kv: kv[1].get("ts") or 0):
         if run.get("state") != "queued" or run.get("held"):   # a held one keeps the module's reason
             continue
         by = run.get("by")
         index = index or places(st)   # one walk of the state for the whole pass
         wait = waits(st, by, run.get("owner_ok"), run.get("force"), taken.get(by, 0), now,
                      sum(n for k, n in taken.items() if k and (st["sessions"].get(k) or {}).get("kind") != "hub"),
-                     run.get("live"), index=index)
+                     run.get("live"), index=index, run=run, sleeper=st["sessions"].get(name) if run.get("wake") else None)
         if not wait:
             taken[by] = taken.get(by, 0) + 1
         run.pop("why_code", None)

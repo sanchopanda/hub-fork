@@ -119,6 +119,39 @@ def routed_provider(st, sess):
     return ""
 
 
+def queue_target(st, run, raiser, sleeper=None):
+    """The model and actual host of a queued launch, using the same inheritance as session.requested."""
+    sess = sleeper if sleeper is not None else {"model": run.get("model") or (raiser or {}).get("model")}
+    model = sess.get("model") or ""
+    routing = st.get("engine_routing")
+    if routing:
+        model, key = route_choice(model, routing, bool(sess.get("liaison")))
+        return key if key != "stream" else DEFAULT_PROVIDER, model or ""
+    return routed_provider(st, sess) or DEFAULT_PROVIDER, model
+
+
+def queue_uses_budget(st, provider):
+    """The existing budget follows the host whose limits feed the global budget."""
+    return provider == ("codex" if (st.get("codex") or {}).get("whole") else DEFAULT_PROVIDER)
+
+
+def queue_window_prefix(provider, model):
+    return limit_group(provider, parse(model).model)
+
+
+def queue_pool_exhausted(st, provider, now):
+    if provider != "codex":
+        return False
+    codex = st.get("codex") or {}
+    account = codex.get("account") or {}
+    return bool((codex.get("pool") or {}).get("on") and any(
+        ((account.get(key) or {}).get("until") or 0) > now for key in ("exhausted", "waiting")))
+
+
+def queue_uses_board(st, provider):
+    return not (provider == "codex" and ((st.get("codex") or {}).get("pool") or {}).get("on"))
+
+
 def reported_provider(info):
     """Native hosts name themselves. The stream host reports a model without a host."""
     host = info.get("host")
