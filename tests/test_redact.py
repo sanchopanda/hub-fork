@@ -93,6 +93,31 @@ class Mask(unittest.TestCase):
                          f"git clone https://bot:{redact.MASK}@git.example.com/r.git")
         self.assertEqual(redact.mask("DATABASE_URL=postgres://app:s3cret@db:5432/app"),
                          f"DATABASE_URL=postgres://app:{redact.MASK}@db:5432/app")
+        # Passwords containing special characters (@, $, parens) in generic URLs are masked too
+        self.assertEqual(redact.mask("{'https': 'https://u1:p@ss$1(x)!@proxy.example.com:443'}"),
+                         f"{{'https': 'https://u1:{redact.MASK}@proxy.example.com:443'}}")
+
+    def test_proxy_url_userinfo_is_masked_whole_and_idempotent(self):
+        cases = {
+            "HTTPS_PROXY=https://proxyuser:p@ss!123@de.proxy.example.com:443":
+                f"HTTPS_PROXY=https://{redact.MASK}@de.proxy.example.com:443",
+            "http_proxy='http://u:p$1(x)@proxy.example.com:8080'":
+                f"http_proxy='http://{redact.MASK}@proxy.example.com:8080'",
+            '{"ALL_PROXY": "socks5h://tokonly@10.0.0.1:1080"}':
+                f'{{"ALL_PROXY": "socks5h://{redact.MASK}@10.0.0.1:1080"}}',
+            "curl --proxy https://user:secret@proxy.example.com:443 https://example.com":
+                f"curl --proxy https://{redact.MASK}@proxy.example.com:443 https://example.com",
+            "curl -x http://user:secret@proxy.example.com:8080 https://example.com":
+                f"curl -x http://{redact.MASK}@proxy.example.com:8080 https://example.com",
+        }
+        for raw, want in cases.items():
+            with self.subTest(raw):
+                got = redact.mask(raw)
+                self.assertEqual(got, want)
+                self.assertEqual(redact.mask(got), want)
+        # Proxy URL without userinfo stays untouched
+        plain = "HTTPS_PROXY=https://proxy.example.com:443"
+        self.assertEqual(redact.mask(plain), plain)
 
     def test_names_and_references_are_not_values(self):
         # code, placeholders, variables, paths and numbers next to a "key-like" name stay as they are

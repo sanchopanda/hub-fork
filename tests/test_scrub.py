@@ -120,6 +120,24 @@ class Archives(unittest.TestCase):
         self.assertEqual(cleaned[7]["data"]["input"], ask)
         self.assertTrue(cleaned[9]["data"]["state"]["sessions"]["w1"]["pending"][0]["masked"])
 
+    def test_proxy_url_userinfo_is_cleaned_in_journal_events(self):
+        write(self.old, [
+            ev(1, "turn.tool", "w1", "host", id="t1", name="Bash",
+               input={"command": "HTTPS_PROXY=https://proxyuser:p@ss$word(1)@proxy.example.com:8443 curl -I https://example.com"}),
+            ev(2, "turn.tool_result", "w1", "host", id="t1",
+               output="http_proxy=http://tok3n@proxy.example.com:8080\n"),
+        ])
+        self.assertEqual(scrub.run(self.state), [(self.old, 2)])
+        scrub.run(self.state, apply=True)
+        cleaned = journal.read(self.old)
+        cmd = cleaned[0]["data"]["input"]["command"]
+        out = cleaned[1]["data"]["output"]
+        self.assertEqual(cmd, f"HTTPS_PROXY=https://{redact.MASK}@proxy.example.com:8443 curl -I https://example.com")
+        self.assertEqual(out, f"http_proxy=http://{redact.MASK}@proxy.example.com:8080\n")
+        for secret in ("proxyuser", "p@ss$word(1)", "tok3n"):
+            self.assertNotIn(secret, cmd + out)
+        self.assertEqual(scrub.count(self.old), 0)
+
     def test_the_start_of_a_turn_is_cleaned(self):
         # an earlier hook put the start of a turn into the journal as written: a notification about a background
         # command with a token in it

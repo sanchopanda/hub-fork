@@ -81,10 +81,19 @@ def mask_links(value):
 _TOKEN = re.compile("|".join(f"(?:{p})" for p in _TOKENS))
 # the value after the Authorization scheme: the header name and the scheme stay readable
 _AUTH = re.compile(r"(?i)(authorization[\"']?\s*[:=]\s*[\"']?(?:bearer|basic|token)\s+)[A-Za-z0-9._~+/=\-]{8,}")
+# Full userinfo (user:pass or token) in proxy URLs (HTTP_PROXY, HTTPS_PROXY, ALL_PROXY, --proxy, -x): neither the
+# proxy login nor the password (even with special characters like @, $, parens) stays in the journal.
+_URL_HOST_AFTER_AT = r"(?=@[A-Za-z0-9.\-\[\]]+(?::\d{1,5})?(?:[/?#\"'` ,;)}\]\s]|$))"
+_PROXY_USERINFO = re.compile(
+    r"""(?i)((?:(?<![A-Za-z0-9_.\-])(?:http|https|all|ftp|socks)_?proxy["']?\s*[:=]\s*"""
+    r"""|(?:--proxy(?:=|\s+)|(?<!\S)-x\s+))["']?(?:https?|socks[45]h?)://)"""
+    rf"""([^\s/"'<>\\]+){_URL_HOST_AFTER_AT}"""
+)
 # the password in the user:password@host of an address; the user and host stay readable. The scheme starts a word (the
 # lookbehind keeps parsing of long dotted words linear)
-_URL_PASSWORD = re.compile(r"""(?<![A-Za-z0-9+.\-])(\b[A-Za-z][A-Za-z0-9+.\-]*://[^\s:/@]+:)"""
-                           r"""([^\s@/$`()\[\]{};|&<>"'\\]+)(?=@)""")
+_URL_PASSWORD = re.compile(
+    rf"""(?<![A-Za-z0-9+.\-])(\b[A-Za-z][A-Za-z0-9+.\-]*://[^\s:/@"'<>\\]+:)([^\s/"'<>\\]+){_URL_HOST_AFTER_AT}"""
+)
 # NAME=value (shell, .env, address query, --flag=), name: value (YAML, JSON, header) — whether it is a key is decided by
 # _secret_key. Not taken, as code and text: `NAME = "…"` with spaces (a constant), a name with a dot (translation
 # catalog), a value with spaces (a phrase), ==, :=, ::. The name starts a word (the lookbehind keeps parsing linear).
@@ -370,7 +379,9 @@ def mask(text):
         return text
     text = _TOKEN.sub(MASK, text)
     text = _AUTH.sub(lambda m: m.group(1) + MASK, text)
-    text = _URL_PASSWORD.sub(lambda m: m.group(1) + MASK, text)
+    if "://" in text and "@" in text:
+        text = _PROXY_USERINFO.sub(lambda m: m.group(1) + MASK, text)
+        text = _URL_PASSWORD.sub(lambda m: m.group(1) + MASK, text)
     from core import langdata
     key = tuple(id(langdata._cache.get(x)) for x in langdata.LANGS)
     if key not in _SAID:
