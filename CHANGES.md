@@ -6,6 +6,8 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-16 — The queue of executors admits a request by the limit of the provider it really runs on (its model, an alias or the model it wakes with): a Codex or OpenCode executor no longer waits behind a closed Claude pool, and an Antigravity or Codex executor waits while its own provider's window is used up ("Codex limit: waits for the window to reset") and starts after the reset. Restart the hub after the update.
+- 2026-12-16 — The card of sessions cut by a limit: pressing another provider shows its models in the same window, and the cut sessions continue on the model you choose instead of the provider's default. Reload the page after the update.
 - 2026-12-16 — The "Enjoying Hub? Star on GitHub" card is gone from the session list on every device. Reload the page after the update.
 - 2026-12-15 — Journal masking and `hub journal scrub` now mask the entire `userinfo` (`user:pass` or token, including special characters) in proxy URLs (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `--proxy`, `-x`) and handle special characters in passwords of other URLs. Restart the hub after the update.
 - 2026-12-13 — `hub secret fill` now also fills focused fields in the owner's main Chrome (via `DevToolsActivePort` browser-level CDP) when the focused field is not in the agents' browser, without revealing the secret value to the session. Restart the hub after the update.
