@@ -1,15 +1,15 @@
 {
  "channels": {
   "stable": {
-   "version": "1.14.3",
-   "commit": "c04581386534dfeaa6c47df13240aa2e5e5c02f7",
+   "version": "1.14.4",
+   "commit": "2b0551fdaa50d1e3422670deed7c1dbf01c01a9f",
    "runtime_min": 1,
-   "notes": "- hub secret fill now supports focused fields in the owner's main Chrome via DevToolsActivePort.\n- Journal masking and hub journal scrub now mask full userinfo in proxy URLs and special-char URL passwords.",
-   "published_at": "2026-12-15T08:29:12Z",
+   "notes": "- The executor queue admits a request by the limit of the provider it really runs on.\n- The limit-cut card lets you pick a model of the other provider.\n- The \"Star on GitHub\" card is gone from the session list.",
+   "published_at": "2026-12-16T15:08:52Z",
    "layer": {
-    "url": "/v1/layer/code-1.14.3-open.tar.gz",
-    "sha256": "302636ae93035feddeef2a4b986079d76e1934041cdddd6dfec7936668d5ddda",
-    "size": 17000719
+    "url": "/v1/layer/code-1.14.4-open.tar.gz",
+    "sha256": "482520212b5094c1249d35d87998938991e245879f58748ed806b6703ceb6ac2",
+    "size": 17215342
    }
   }
  },
