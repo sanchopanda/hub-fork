@@ -6,6 +6,7 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-16 — The "Enjoying Hub? Star on GitHub" card is gone from the session list on every device. Reload the page after the update.
 - 2026-12-15 — Journal masking and `hub journal scrub` now mask the entire `userinfo` (`user:pass` or token, including special characters) in proxy URLs (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `--proxy`, `-x`) and handle special characters in passwords of other URLs. Restart the hub after the update.
 - 2026-12-13 — `hub secret fill` now also fills focused fields in the owner's main Chrome (via `DevToolsActivePort` browser-level CDP) when the focused field is not in the agents' browser, without revealing the secret value to the session. Restart the hub after the update.
 - 2026-12-13 — Clean install bundles only Python and its bus library (`cryptography`), without bundled third-party software (`node`, `git`, `gh`, `ffmpeg`, `chrome-devtools-mcp`), and `install.sh --server` no longer installs Google Chrome automatically.

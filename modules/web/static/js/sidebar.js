@@ -13,7 +13,6 @@ import { hubsDue, hubsGroup } from "./hubs.js";
 import { clearSessionQuery, extNavs, ordered, searchHeld, sessionQuery, slotNodes, subgroups, syncSearch, viewQuery }
   from "./ext.js";
 import { claim, mergeInto, stand } from "./reconcile.js";
-import { starCard } from "./starcard.js";
 import { isOpen, setOpen, foldDefault } from "./fold.js";
 import { matcher, setKeyboards } from "./names.js";
 import { layout, explicitGroup, hasGroup, addGroup, resetLayout, renaming, renameField, keepingEditor, startRenaming,
@@ -899,7 +898,6 @@ function buildList() {
   renderLimbar($("limbar"));   // the four engines' limits, one plate each
   renderCutcard($("cutcards"));   // sessions a limit cut: the owner chooses another provider or waits
   tabSignal();
-  starCard();   // "Star on GitHub" over ☰ and the limits, after the hub's first answer
   placeNodes($("aside-foot"), [...slotNodes("sidebar.footer"), stateCounts()]);   // plugin nodes stay in place: a field in the footer keeps focus
   if (list.scrollTop !== keep) list.scrollTop = keep;   // once more after the footer plugins: they may reorder the rows
 }

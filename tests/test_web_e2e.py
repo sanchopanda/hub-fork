@@ -19091,112 +19091,20 @@ class PageInChrome(test_web.WebTest):
         self.assertIn("a:work", got[2]["eval"])
         self.assertFalse(got[-1]["eval"])
 
-    # the "Star on GitHub" card over the footer of the list: what it is, and where it stands
-    STAR = ("(() => { const c = document.getElementById('star-card'); if (!c) return null; const a = c.querySelector('a');"
-            " return [c.querySelector('.star-t')?.textContent, a?.textContent, a?.getAttribute('href'), a?.target, a?.rel,"
-            " c.previousElementSibling?.id, c.nextElementSibling?.id, localStorage.getItem('hub.star'), c.dataset.state]; })()")
-    STAR_NO_TAB = "(document.addEventListener('click', (e) => { if (e.target.closest('.star-go')) e.preventDefault(); }, true), 1)"   # the tests open no GitHub
-
-    def star_stand(self):
+    def test_the_fork_shows_no_star_card_even_after_the_hubs_answer(self):
+        # the fork dropped the "Star on GitHub" card: the hub has answered, the list and its footer carry no such card
         self.ev("session.requested", "hub", session_id="s-h", cwd="/h", kind="hub", channel="cli", owner=True)
         self.ev("session.started", "hub", session_id="s-h")
         self.ev("session.requested", "maps", session_id="s-m", cwd="/w", channel="cli", owner=True)
         self.ev("session.started", "maps", session_id="s-m")
-
-    def star_answer(self, name="hub"):
-        e = self.j.append("message.received", None, {"to": name, "text": "do it", "channel": "web", "owner": True})
-        self.ev("turn.started", name, marker=f"m{e['seq']}", prompt_head="x")
-        self.ev("turn.result", name, text="Done")
-        self.ev("turn.stopped", name)
-
-    def test_the_star_card_waits_for_the_hubs_first_answer_and_the_cross_closes_it_for_good(self):
-        # the card "Star on GitHub" (js/starcard.js): not at install but once the hub's chat has answered; another session's
-        # answer does not count; the cross hides it for good in this browser (it comes back after neither a redraw nor a reload)
-        self.star_stand()
-        url = f"http://127.0.0.1:{self.port}/#/"
-        self.star_answer("maps")
-        got = self.page({"go": url}, {"until": "!!document.querySelector('#list li[data-m=\"hub\"]')"}, {"sleep": 500}, {"eval": self.STAR})
-        self.assertIsNone(got[-1]["eval"])   # a session answered, the hub did not: nothing to ask about yet
-        self.star_answer()
-        got = self.page({"until": "!!document.getElementById('star-card')", "ms": 8000}, {"eval": self.STAR},
-                        {"eval": "[...document.getElementById('star-card').querySelectorAll('button, a')].map((b) => b.className)"})
-        self.assertTrue(got[0]["until"])
-        # the text, a plain link to the repository in a new tab with no opener, the place: the list, the card, then the footer
-        self.assertEqual(got[1]["eval"], ["Enjoying Hub?", "Star on GitHub", "https://github.com/icons8/hub", "_blank",
-                                         "noopener noreferrer", "list", "aside-foot", None, "ask"])
-        self.assertEqual(got[2]["eval"], ["star-x", "btn solid star-go"])   # the order of Tab: the cross, then the button
-        got = self.page({"eval": "(document.querySelector('.star-x').click(), 1)"}, {"until": "!document.getElementById('star-card')"},
-                        {"eval": "localStorage.getItem('hub.star')"}, {"go": "about:blank"}, {"go": url},
-                        {"until": "!!document.querySelector('#list li[data-m=\"hub\"]')"}, {"sleep": 800}, {"eval": self.STAR})
+        e = self.j.append("message.received", None, {"to": "hub", "text": "do it", "channel": "web", "owner": True})
+        self.ev("turn.started", "hub", marker=f"m{e['seq']}", prompt_head="x")
+        self.ev("turn.result", "hub", text="Done")
+        self.ev("turn.stopped", "hub")
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/"}, {"until": "document.querySelectorAll('#list li').length >= 2"},
+                        {"sleep": 800}, {"eval": "[!!document.getElementById('star-card'), document.querySelectorAll('.star-go, .star-x').length]"})
         self.assertTrue(got[1]["until"])
-        self.assertEqual(got[2]["eval"], "gone")
-        self.assertIsNone(got[-1]["eval"])   # reloaded: the hub has answered, the card does not return
-
-    def test_the_star_button_opens_the_repository_says_thanks_and_goes_for_good(self):
-        # the button is a link; after the click "Thanks for the star" for 3 s, then the card leaves and stays away
-        self.star_stand()
-        self.star_answer()
-        url = f"http://127.0.0.1:{self.port}/#/"
-        got = self.page({"go": url}, {"until": "!!document.getElementById('star-card')", "ms": 8000}, {"eval": self.STAR_NO_TAB},
-                        {"eval": "(document.querySelector('.star-go').click(), 1)"},
-                        {"until": "document.getElementById('star-card')?.dataset.state === 'thanks'"}, {"eval": self.STAR},
-                        {"eval": "document.getElementById('star-card').innerText.trim()"},
-                        {"until": "!document.getElementById('star-card')", "ms": 8000}, {"eval": self.STAR},
-                        {"eval": "localStorage.getItem('hub.star')"}, {"go": "about:blank"}, {"go": url},
-                        {"until": "!!document.querySelector('#list li[data-m=\"hub\"]')"}, {"sleep": 800}, {"eval": self.STAR})
-        self.assertTrue(got[4]["until"])
-        self.assertEqual(got[5]["eval"][-1], "thanks")
-        self.assertEqual(got[5]["eval"][-2], "gone")   # written at the click: a reload during the 3 s does not bring the card back
-        self.assertEqual(got[6]["eval"], "Thanks for the star")
-        self.assertTrue(got[7]["until"])
-        self.assertIsNone(got[8]["eval"])
-        self.assertEqual(got[9]["eval"], "gone")
-        self.assertIsNone(got[-1]["eval"])
-
-    def test_the_star_card_in_classic_draws_the_pages_own_icons(self):
-        # Classic: the star and the cross are the sprite's icons (m_outlined, like every other sign of the page), not masks of Clean's files
-        self.star_stand()
-        self.star_answer()
-        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/"}, {"until": "!!document.getElementById('star-card')", "ms": 8000},
-                        {"eval": "(() => { const c = document.getElementById('star-card'); return [c.querySelector('.star-ic use')?.getAttribute('href'),"
-                                 " c.querySelector('.star-x use')?.getAttribute('href'), c.querySelectorAll('[class*=\"-ic\"]:not(svg)').length,"
-                                 " getComputedStyle(c.querySelector('.star-ic')).fill]; })()"})
-        self.assertTrue(got[1]["until"])
-        icons = got[-1]["eval"]
-        self.assertTrue(icons[0].endswith("#i-star"), icons)
-        self.assertTrue(icons[1].endswith("#i-close"), icons)
-        self.assertEqual(icons[2], 0)   # no span drawn by a mask
-        self.assertEqual(icons[3], "rgb(229, 161, 0)")   # the star's yellow
-
-    def test_a_middle_click_answers_the_star_card_like_a_click(self):
-        # a middle click gives no `click` (only `auxclick`): on the cross it closes the card, on the button it opens the tab
-        # and the card says thanks, so the person is not asked again
-        self.star_stand()
-        self.star_answer()
-        url = f"http://127.0.0.1:{self.port}/#/"
-        middle = "(document.querySelector('%s').dispatchEvent(new MouseEvent('auxclick', {button: 1, bubbles: true, cancelable: true})), 1)"
-        got = self.page({"go": url}, {"until": "!!document.getElementById('star-card')", "ms": 8000}, {"eval": self.STAR_NO_TAB},
-                        {"eval": middle % ".star-x"}, {"until": "!document.getElementById('star-card')", "ms": 8000},
-                        {"eval": "localStorage.getItem('hub.star')"}, {"eval": "localStorage.removeItem('hub.star')"},
-                        {"go": "about:blank"}, {"go": url}, {"until": "!!document.getElementById('star-card')", "ms": 8000},
-                        {"eval": self.STAR_NO_TAB}, {"eval": middle % ".star-go"},
-                        {"until": "document.getElementById('star-card')?.dataset.state === 'thanks'"},
-                        {"eval": "localStorage.getItem('hub.star')"})
-        self.assertTrue(got[4]["until"])
-        self.assertEqual(got[5]["eval"], "gone")
-        self.assertTrue(got[12]["until"])
-        self.assertEqual(got[-1]["eval"], "gone")
-
-    def test_the_focus_goes_to_the_session_list_when_the_star_card_closes(self):
-        # the cross (or the button) had the focus and leaves with the card: the focus stays on the page, in the list, not on <body>
-        self.star_stand()
-        self.star_answer()
-        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/"}, {"until": "!!document.getElementById('star-card')", "ms": 8000},
-                        {"eval": "(document.querySelector('.star-x').focus(), 1)"}, {"key": "Enter"},
-                        {"until": "!document.getElementById('star-card')", "ms": 8000},
-                        {"eval": "[document.activeElement.id, document.activeElement === document.body]"})
-        self.assertTrue(got[4]["until"])
-        self.assertEqual(got[-1]["eval"], ["list", False])
+        self.assertEqual(got[-1]["eval"], [False, 0])
 
     def test_active_keeps_the_hub_pinned_on_top_in_any_state(self):
         # owner decision: the hub must always be shown, in the active view too: first row on top, as in "All"; the section by
@@ -26111,44 +26019,6 @@ class CleanTheme(PageInChrome):
 
     def go(self, where="#/", **kw):
         return {"go": f"http://127.0.0.1:{self.port}/{where}", "look": None, **kw}
-
-    def test_the_star_card_is_a_warm_plate_in_both_clean_themes_and_tab_reaches_the_cross_and_the_button(self):
-        # Clean: the plate is the star's yellow at 14% (light) / 16% (dark) — the --c-star-soft token; the list's own fade runs under
-        # the card, so the card draws no gradient of its own; one key press moves the focus: the cross, then the button
-        self.star_answer("hub")
-        probe = ("(() => { const c = document.getElementById('star-card'), cs = getComputedStyle(c), ic = getComputedStyle(c.querySelector('.star-ic')),"
-                 " a = c.getBoundingClientRect(), aside = document.querySelector('aside').getBoundingClientRect(),"
-                 " foot = document.getElementById('aside-foot').getBoundingClientRect();"
-                 " return [document.documentElement.classList.contains('th-clean-dark'), cs.backgroundColor.match(/\\/ ([0-9.]+)\\)/)?.[1],"
-                 " ic.backgroundColor, getComputedStyle(c, '::before').display, c.scrollWidth <= c.clientWidth,"
-                 " a.left >= aside.left && a.right <= aside.right, a.bottom <= foot.top + 1, getComputedStyle(c.querySelector('.star-go')).backgroundColor]; })()")
-        for theme, alpha, star, dark in (("core:clean-light", "0.14", "rgb(229, 161, 0)", False), ("core:clean-dark", "0.16", "rgb(242, 179, 61)", True)):
-            with self.subTest(theme=theme):
-                got = self.page({"go": "about:blank"}, {"local": {"hub.theme": json.dumps({"id": theme})}},
-                                {"go": f"http://127.0.0.1:{self.port}/#/"},
-                                {"until": "!!document.getElementById('star-card')", "ms": 8000}, {"sleep": 400}, {"eval": probe},
-                                {"eval": "(document.querySelector('.star-x').focus(), 1)"}, {"key": "Tab"},
-                                {"eval": "document.activeElement.className"})
-                self.assertTrue(got[3]["until"])
-                self.assertEqual(got[-1]["eval"], "btn solid star-go")
-                seen = got[5]["eval"]
-                self.assertEqual(seen[0], dark)
-                self.assertEqual(seen[1], alpha)
-                self.assertEqual(seen[2], star)
-                self.assertEqual(seen[3:7], ["none", True, True, True])   # no own gradient, nothing runs out of the card, it sits above the footer
-
-    def test_the_star_card_in_clean_uses_the_themes_star_and_cross(self):
-        # Clean: the star and the cross are the theme's icons (Forma), masked and coloured by the text: the star yellow, the cross grey
-        self.star_answer("hub")
-        got = self.page({"go": "about:blank"}, {"local": {"hub.theme": json.dumps({"id": "core:clean-light"})}},
-                        {"go": f"http://127.0.0.1:{self.port}/#/"},
-                        {"until": "!!document.querySelector('#star-card .star-ic[data-clean-mask]')", "ms": 8000},
-                        {"eval": "(() => { const c = document.getElementById('star-card'), s = c.querySelector('.star-ic'), x = c.querySelector('.star-x .icon');"
-                                 " const has = (n, f) => [n.style.backgroundImage, n.style.getPropertyValue('--clean-mask')].join(' ').includes(f);"
-                                 " return [has(s, '/clean/i/star.svg'), has(x, '/clean/i/close.svg'),"
-                                 " getComputedStyle(s).backgroundColor, getComputedStyle(x).backgroundColor === getComputedStyle(c.querySelector('.star-x')).color]; })()"})
-        self.assertTrue(got[3]["until"])
-        self.assertEqual(got[-1]["eval"], [True, True, "rgb(229, 161, 0)", True])
 
     def test_away_typed_in_the_field_is_answered_in_clean_too(self):
         # Clean hides the hint under the field altogether: the answer to a typed command (/away) must still be there, and the
