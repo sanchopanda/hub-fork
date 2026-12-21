@@ -1,11 +1,10 @@
 """The bans of a hub session on Antigravity: agy runs a PreToolUse hook (hooks/agy_hook.py) that holds the same rules as the Claude
-and Codex sessions (hooks/deny_hint.reason — one source), and the Antigravity host puts it into agy's hooks file itself."""
+and Codex sessions (hooks/deny_hint.reason — one source)."""
 import tests  # noqa: F401 — keep the machine's settings out, see tests/__init__.py
 import json
 import os
 import subprocess
 import sys
-import tempfile
 import unittest
 
 import platforms
@@ -56,55 +55,3 @@ class Hook(unittest.TestCase):
         done = subprocess.run([sys.executable, HOOK], input="not json", capture_output=True, text=True,
                               env={**os.environ, "HUB_SESSION": "s1"}, timeout=30)
         self.assertEqual((done.returncode, done.stdout.strip()), (0, ""))
-
-
-class Connected(unittest.TestCase):
-    """The host puts the hook into agy's hooks file (~/.gemini/config/hooks.json: agy reads it for every session of the machine)."""
-
-    def setUp(self):
-        self.dir = tempfile.mkdtemp(prefix="agy-hook-")
-        self.addCleanup(platforms.current.rmtree, self.dir)
-        self.path = os.path.join(self.dir, "hooks.json")
-
-    def commands(self):
-        with open(self.path, encoding="utf-8") as f:
-            data = json.load(f)
-        return data, [h["command"] for g in data.get("agents-hub", {}).get("PreToolUse", []) for h in g["hooks"]]
-
-    def test_a_missing_file_is_made_with_the_hook(self):
-        from hosts import agy
-        self.assertTrue(agy.connect_hook(self.path))
-        data, commands = self.commands()
-        self.assertEqual(len(commands), 1)
-        self.assertIn(HOOK, commands[0])
-        self.assertEqual(data["agents-hub"]["PreToolUse"][0]["matcher"], "*")
-
-    def test_the_other_hooks_stay_and_a_second_call_changes_nothing(self):
-        from hosts import agy
-        other = {"orca-status": {"Stop": [{"type": "command", "command": "orca", "timeout": 10}]}}
-        with open(self.path, "w", encoding="utf-8") as f:
-            json.dump(other, f)
-        self.assertTrue(agy.connect_hook(self.path))
-        data, _ = self.commands()
-        self.assertEqual(data["orca-status"], other["orca-status"])
-        before = open(self.path, encoding="utf-8").read()
-        self.assertTrue(agy.connect_hook(self.path))
-        self.assertEqual(open(self.path, encoding="utf-8").read(), before)
-        self.assertTrue(os.path.exists(self.path + ".bak-hub"))                    # the owner's file, kept once
-
-    def test_a_stale_path_of_the_hook_is_put_right(self):
-        from hosts import agy
-        with open(self.path, "w", encoding="utf-8") as f:
-            json.dump({"agents-hub": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "python3 /old/agy_hook.py"}]}]}}, f)
-        agy.connect_hook(self.path)
-        _, commands = self.commands()
-        self.assertEqual(len(commands), 1)
-        self.assertIn(HOOK, commands[0])
-
-    def test_a_file_that_cannot_be_written_or_read_is_a_no_not_a_failure(self):
-        from hosts import agy
-        with open(self.path, "w", encoding="utf-8") as f:
-            f.write("{not json")
-        self.assertFalse(agy.connect_hook(self.path))                            # the owner's broken file is left alone
-        self.assertEqual(open(self.path, encoding="utf-8").read(), "{not json")
-        self.assertFalse(agy.connect_hook(os.path.join(self.dir, "no", "such", "hooks.json")))   # no agy folder: nothing is made

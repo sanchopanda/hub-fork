@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """PreToolUse hook of Antigravity (agy) for a hub session: the same bans as the Claude and Codex sessions have.
 
-agy calls it with {"toolCall": {"name", "args"}, "conversationId", …} on stdin (the hooks file ~/.gemini/config/hooks.json, which the
-Antigravity host fills, hosts/agy.connect_hook) and takes {"decision": "deny", "reason": …} on stdout as a refusal; no output is a
+agy calls it with {"toolCall": {"name", "args"}, "conversationId", …} on stdin (the session's added directory declares it in
+.agents/hooks.json) and takes {"decision": "deny", "reason": …} on stdout as a refusal; no output is a
 pass. The rules are not written here: a shell call (agy's `run_command`, its line is `CommandLine`) goes to hooks/deny_hint.reason
 as Claude's Bash call does — pkill and killall, a kill of the hub's own pid, a backtick in `hub send "…"` — so a rule changed there holds
 on every engine.

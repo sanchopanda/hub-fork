@@ -2315,6 +2315,7 @@ class Web:
         for row in rows.values():
             row["auth"] = "unknown"
         rows["codex"]["auth"] = self.codex_auth()
+        rows["agy"]["auth"] = enginecatalog.agy_auth(rows["agy"])
         if rows["claude"]["installed"] and enginecatalog._native(rows["claude"]["real_path"]):
             from core import claudeauth
             from core import ownclaude

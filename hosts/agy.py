@@ -15,8 +15,8 @@ process gone — is one line in turn.result with is_error, once: the process is 
 The conversation continues across processes by `--conversation <id>`: a change of model between turns (the model id with
 its level is the launch's --model) closes the process cleanly and starts the next one on the same conversation. The hub's
 instructions go in front of the first message of a new conversation. The ceiling of live processes is `agy.max_sessions` in
-hub.json (default 5). The bans of a hub session (pkill…) are the PreToolUse hook hooks/agy_hook.py, which the host puts into agy's
-hooks file (connect_hook). MCP: agy's own (global, workspace and plugin customizations) stay as in a terminal; the hub's
+hub.json (default 5). The bans of a hub session (pkill…) are the PreToolUse hook hooks/agy_hook.py, declared in
+`.agents/hooks.json` in the session's added directory. MCP: agy's own customizations stay as in a terminal; the hub's
 set (base, the hub's own, grants, a plugin's servers, the project's .mcp.json) goes to agy's documented place —
 `.agents/mcp_config.json` in a folder of the session given by `--add-dir` (mcp_workspace; agy 1.5.30 raises its servers
 on a new conversation and with `--conversation` alike). A grant or a revoke mid-session takes effect at the next launch
@@ -27,7 +27,6 @@ import collections
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 import time
@@ -81,52 +80,28 @@ def agy_names(servers):
     return out
 
 
-HOOKS_GROUP = "agents-hub"  # our group in agy's hooks file: the owner's others (Orca's) are not touched
 HOOK = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hooks", "agy_hook.py")
 
 
-def hooks_file():
-    """agy's hooks file: it runs the hooks listed there for every session of the machine."""
-    return os.path.join(os.path.expanduser("~"), ".gemini", "config", "hooks.json")
+def workspace_hooks():
+    command = {"type": "command", "command": f'"{sys.executable}" "{HOOK}"', "timeout": 10}
+    return {"agents-hub": {"PreToolUse": [{"matcher": "*", "hooks": [command]}]}}
 
 
-def connect_hook(path=None):
-    """Put the hub's PreToolUse hook (hooks/agy_hook.py: the bans of a hub session) into agy's hooks file -> whether it stands there.
-    Our own group only, the rest of the file as the owner has it (kept once beside it, .bak-hub); written whole and atomically. No agy
-    folder, a file that is not JSON, a folder that cannot be written (a copy under a sandbox) — nothing is touched and it is a no:
-    the session starts all the same, only without the hook's bans."""
-    path = path or hooks_file()
+def session_hooks(env):
+    """Reuse the legacy hook when it already runs this command. Agy loads both scopes independently."""
+    want = workspace_hooks()
+    home = env.get("USERPROFILE" if os.name == "nt" else "HOME")
+    if not home:
+        return want
     try:
-        if not os.path.isdir(os.path.dirname(path)):
-            return False
-        try:
-            with open(path, encoding="utf-8") as f:
-                data = json.load(f)
-        except FileNotFoundError:
-            data = {}
-        if not isinstance(data, dict):
-            return False
-        entry = {"type": "command", "command": _command(), "timeout": 10}
-        want = [{"matcher": "*", "hooks": [entry]}]
-        group = data.get(HOOKS_GROUP) if isinstance(data.get(HOOKS_GROUP), dict) else {}
-        if group.get("PreToolUse") == want and len(group) == 1:
-            return True
-        new = {**data, HOOKS_GROUP: {"PreToolUse": want}}
-        if os.path.exists(path) and not os.path.exists(path + ".bak-hub"):
-            shutil.copy2(path, path + ".bak-hub")
-        tmp = path + ".hub-part"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(new, f, ensure_ascii=False, indent=2)
-            f.write("\n")
-        platforms.current.replace(tmp, path)
-        return True
+        with open(os.path.join(home, ".gemini", "config", "hooks.json"), encoding="utf-8") as f:
+            global_hooks = json.load(f)
     except (OSError, ValueError):
-        return False
-
-
-def _command():
-    """The hook's command line: this Python (the same as the core's) and the hook's file."""
-    return f'"{sys.executable}" "{HOOK}"'
+        return want
+    if isinstance(global_hooks, dict) and global_hooks.get("agents-hub") == want["agents-hub"]:
+        return {}
+    return want
 
 
 class AgyProcess(StreamProcess):
@@ -159,7 +134,6 @@ class AgyHost(StreamHost):
         super().__init__(state_dir, env=env)
         self._fresh = True   # we assemble the instructions ourselves, `claude --help` is not needed
         self._agy = agy      # a command given (tests); None — enginecatalog.binary at every launch
-        self.hooked = None   # whether the hub's hook stands in agy's hooks file (connect_hook, once per host)
         self.max_sessions = max_sessions
 
     # --- launch -----------------------------------------------------------------------------------------------------
@@ -193,9 +167,11 @@ class AgyHost(StreamHost):
         this same file rewritten. 0600: the servers' env may hold keys."""
         from core import catalog
         servers = agy_names(codex_set.flag_servers(flags, env))
-        ws =os.path.join(self.state_dir, "sessions", name, "agy-ws")
-        os.makedirs(os.path.join(ws, ".agents"), exist_ok=True)
-        catalog.write_private(os.path.join(ws, ".agents", "mcp_config.json"), {"mcpServers": servers})
+        ws = os.path.join(self.state_dir, "sessions", name, "agy-ws")
+        settings = os.path.join(ws, ".agents")
+        os.makedirs(settings, exist_ok=True)
+        catalog.write_private(os.path.join(settings, "mcp_config.json"), {"mcpServers": servers})
+        catalog.write_private(os.path.join(settings, "hooks.json"), session_hooks(env))
         return ws
 
     def spawn(self, name, session_id, resume=False, cwd=None, mode=None, tools=(), project="all", kind="work",
@@ -211,8 +187,6 @@ class AgyHost(StreamHost):
             raise RuntimeError(f"Antigravity: {len(live)} agy processes already run (agy.max_sessions in hub.json is "
                                f"{self.limit()}) — one of those sessions must finish first")
         self.end_orphans(name)
-        if self.hooked is None:   # the bans of a hub session (hooks/agy_hook.py); not for a given test command, not for a copy of the hub
-            self.hooked = False if self._agy or os.environ.get("HUB_ISOLATED") else connect_hook()
         agent_file = self.agent_file(profile, name, about, ui_lang) if profile else None
         env = native.environment(self, name, agent_file, {"cwd": cwd, "kind": kind, "model": model, "account": None,
                                                            "agent": profile, "resume": bool(resume)})

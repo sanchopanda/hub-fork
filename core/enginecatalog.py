@@ -253,6 +253,20 @@ def _run(argv, timeout=TIMEOUT):
     return done.returncode, done.stdout
 
 
+def agy_auth(installation, run=subprocess.run):
+    """Check the selected native CLI's login without loading a model or starting an interactive sign-in."""
+    path, version = installation.get("real_path"), installation.get("version")
+    # Only use the status flag on releases known to support it.
+    if not path or not version or tuple(map(int, version.split("."))) < (1, 6, 1) or not _native(path):
+        return "unknown"
+    try:
+        done = run([path, "login", "--status"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    return {0: "known", 1: "profile_out"}.get(done.returncode, "unknown")
+
+
 def parse_agy(text):
     """`agy models` lines `<id>\\t<label>` -> models grouped by the id without its level suffix. A level suffix is low,
     medium or high (xhigh is not offered: it hangs more often and costs more); an id with none (an orchestrator) is a model

@@ -2,6 +2,7 @@
 import tests  # noqa: F401 — don't see the machine's settings
 import json
 import os
+from pathlib import Path
 import re
 import signal
 import sys
@@ -377,25 +378,52 @@ class Agy(unittest.TestCase):
         self.assertEqual((host.all_sessions, host.default_model), (True, "m1"))   # what the core reads of a hub on Codex
         self.assertIs(type(host).codex_models, True)
 
-    def test_the_hook_is_connected_once_for_a_real_agy_and_never_for_a_given_command_or_a_copy(self):
-        from unittest import mock
-        with mock.patch("hosts.agy.connect_hook", return_value=True) as connect:
-            h = self.host()                                 # a command given (the fake): the machine's hooks file is not touched
-            self.spawn(h)
-            self.assertEqual((connect.call_count, h.hooked), (0, False))
-            real = AgyHost(self.state)
-            self.hosts.append(real)
-            self.addCleanup(real.shutdown, 3.0)
-            with mock.patch("hosts.agy.enginecatalog.binary", return_value=FAKE):
-                self.spawn(real, "r1")
-                self.spawn(real, "r2")
-            self.assertEqual((connect.call_count, real.hooked), (1, True))   # once per host, not per session
-            copy = AgyHost(self.state)
-            self.hosts.append(copy)
-            self.addCleanup(copy.shutdown, 3.0)
-            with mock.patch("hosts.agy.enginecatalog.binary", return_value=FAKE), mock.patch.dict(os.environ, {"HUB_ISOLATED": "1"}):
-                self.spawn(copy, "c1")
-            self.assertEqual((connect.call_count, copy.hooked), (1, False))
+    def test_native_profile_hooks_stay_untouched(self):
+        home = Path(self.state, "home")
+        global_hooks = home / ".gemini" / "config" / "hooks.json"
+        global_hooks.parent.mkdir(parents=True)
+        original = b'{"user":{}}\n'
+        global_hooks.write_bytes(original)
+        host = AgyHost(self.state)
+        self.addCleanup(host.shutdown, 3.0)
+        with mock.patch("hosts.agy.enginecatalog.binary", return_value=FAKE), mock.patch.dict(
+                os.environ, {"HOME": str(home), "USERPROFILE": str(home), "HUB_ISOLATED": ""}):
+            self.spawn(host)
+        self.assertEqual(global_hooks.read_bytes(), original)
+        self.assertEqual(list(global_hooks.parent.iterdir()), [global_hooks])
+        workspace = Path(self.state, "sessions", "a", "agy-ws", ".agents")
+        hooks = json.loads((workspace / "hooks.json").read_text(encoding="utf-8"))
+        commands = hooks["agents-hub"]["PreToolUse"][0]["hooks"]
+        self.assertIn("agy_hook.py", commands[0]["command"])
+
+    def test_exact_legacy_hook_is_reused_and_a_disabled_or_removed_hook_is_replaced(self):
+        from hosts import agy
+
+        h = self.host()
+        home = Path(self.state, "home")
+        global_hooks = home / ".gemini" / "config" / "hooks.json"
+        global_hooks.parent.mkdir(parents=True)
+        workspace = Path(self.workspace("a"), ".agents", "hooks.json")
+        old_hub = agy.workspace_hooks()
+        user = {"user": {"Stop": [{"type": "command", "command": "user-command"}]}}
+        legacy = {**user, **old_hub}
+        disabled = {**user, "agents-hub": {**old_hub["agents-hub"], "enabled": False}}
+
+        # A previous release installed the global hook. The upgrade reuses it
+        # and the previous release can resume using exactly the same file.
+        original = json.dumps(legacy).encode()
+        global_hooks.write_bytes(original)
+        h.mcp_workspace("a", [], {"HOME": str(home), "USERPROFILE": str(home)})
+        self.assertEqual(json.loads(workspace.read_text(encoding="utf-8")), {})
+        self.assertEqual(global_hooks.read_bytes(), original)
+
+        for contents in (disabled, user):
+            with self.subTest(contents=contents):
+                original = json.dumps(contents).encode()
+                global_hooks.write_bytes(original)
+                h.mcp_workspace("a", [], {"HOME": str(home), "USERPROFILE": str(home)})
+                self.assertEqual(json.loads(workspace.read_text(encoding="utf-8")), old_hub)
+                self.assertEqual(global_hooks.read_bytes(), original)
 
     def test_problem_lines(self):
         self.assertIn("not signed in", problem("Error: authentication required"))

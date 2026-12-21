@@ -31,6 +31,18 @@ openrouter/~moonshotai/kimi-latest
 
 
 class Parsing(unittest.TestCase):
+    def test_agy_login_status_uses_the_installed_cli_and_only_the_status_command(self):
+        run = mock.Mock(return_value=subprocess.CompletedProcess([], 0))
+        with mock.patch.object(enginecatalog, "_native", return_value=True):
+            self.assertEqual(enginecatalog.agy_auth({"real_path": "test-agy", "version": "1.6.1"}, run=run), "known")
+            run.assert_called_once_with(["test-agy", "login", "--status"], stdin=subprocess.DEVNULL,
+                                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5)
+            run.return_value.returncode = 1
+            self.assertEqual(enginecatalog.agy_auth({"real_path": "test-agy", "version": "1.6.1"}, run=run), "profile_out")
+            run.reset_mock()
+            self.assertEqual(enginecatalog.agy_auth({"real_path": "old-agy", "version": "1.5.30"}, run=run), "unknown")
+            run.assert_not_called()
+
     def test_agy_models_are_grouped_by_level(self):
         models = {m["id"]: m for m in enginecatalog.parse_agy(AGY_OUT)}
         self.assertEqual(models["gemini-4-neon"]["efforts"], ["low", "medium", "high"])   # xhigh is not offered
