@@ -6,6 +6,7 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-21 — A Claude session no longer stalls after a big turn with a message stuck in "typing" until `hub session reload`. The hub no longer sends Claude Code `/recap`: it is a local command that holds the session's input queue while its own model call over the whole conversation lasts (minutes on a long one), so the next message started no turn. Claude sessions have no "※ recap" line in the timeline any more; "what it is working on" from the watchdog stays, and Codex sessions keep their recap. Restart the hub after the update.
 - 2026-12-16 — The queue of executors admits a request by the limit of the provider it really runs on (its model, an alias or the model it wakes with): a Codex or OpenCode executor no longer waits behind a closed Claude pool, and an Antigravity or Codex executor waits while its own provider's window is used up ("Codex limit: waits for the window to reset") and starts after the reset. Restart the hub after the update.
 - 2026-12-16 — The card of sessions cut by a limit: pressing another provider shows its models in the same window, and the cut sessions continue on the model you choose instead of the provider's default. Reload the page after the update.
 - 2026-12-16 — The "Enjoying Hub? Star on GitHub" card is gone from the session list on every device. Reload the page after the update.

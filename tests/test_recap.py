@@ -195,11 +195,13 @@ class Recap(unittest.TestCase):
 
 
 class ClaudeRecap(unittest.TestCase):
-    """The original Claude Code recap (owner decision 2026-10-03): the /recap command works in -p stream-json too, as a
-    synthetic reply and a result with num_turns 0, without hooks (not a turn). The core asks for it after a big turn;
-    the host recognizes the reply and writes session.recap."""
+    """The host's recap after a big turn (owner decision 2026-10-03) comes only from an engine whose host makes it without
+    blocking the session: Codex (the core's model over the thread's tail, hosts/codex_life). Claude Code's /recap is a
+    local command that holds its input queue for as long as its own request to the model lasts (a full call of the
+    session's model over the whole conversation): a message the core typed meanwhile waited minutes, or until a reload,
+    with no turn started. "What it is working on" for a Claude session comes from the watchdog (Recap above)."""
 
-    def test_host_turns_the_recap_reply_into_a_fact_not_a_turn(self):
+    def test_the_stream_host_does_not_type_recap(self):
         from hosts.streamjson import StreamHost, StreamProcess
 
         class Pipe:
@@ -212,39 +214,47 @@ class ClaudeRecap(unittest.TestCase):
         host = StreamHost(tempfile.mkdtemp(prefix="cr-"))
         popen = type("P", (), {"stdin": Pipe(), "poll": lambda self: None, "pid": 1})()
         host.procs["a"] = StreamProcess(popen)
-        self.assertEqual(host.recap("a"), "sent")
-        self.assertIn('"/recap"', popen.stdin.lines[0])
-        # first the real turn finishes (its result as always), then the /recap reply
-        host.inbox.put(("a", {"type": "result", "result": "done", "num_turns": 7}))
-        host.inbox.put(("a", {"type": "assistant", "message": {"model": "<synthetic>", "content": [
-            {"type": "text", "text": "Fixing the feed on the page. Next, run the tests."}]}}))
-        host.inbox.put(("a", {"type": "result", "result": "Fixing the feed on the page. Next, run the tests.",
-                              "num_turns": 0}))
-        facts = host.poll()
-        self.assertEqual([f[0] for f in facts], ["turn.result", "session.recap"])
-        self.assertEqual(facts[1][2], {"text": "Fixing the feed on the page. Next, run the tests.", "by": "claude"})
+        self.assertEqual(host.recap("a"), "unsupported")
+        self.assertEqual(popen.stdin.lines, [])                          # nothing queued ahead of the next message
+        # a synthetic reply (an API error Claude Code prints without a turn) stays an ordinary remark
         host.inbox.put(("a", {"type": "assistant", "message": {"model": "<synthetic>", "content": [
             {"type": "text", "text": "API Error"}]}}))
-        self.assertEqual([f[0] for f in host.poll()], ["session.said"])    # without a request: an ordinary reply
+        self.assertEqual([f[0] for f in host.poll()], ["session.said"])
 
-    def test_core_asks_after_a_big_turn_and_keeps_it(self):
-        st = reducer.empty()
-        seq = [0]
-
-        def ev(t, e, **d):
-            seq[0] += 1
+    def run_turn(self, st, name, info, tools):
+        def ev(t, **d):
             nonlocal st
-            st, acts, why = reducer.reduce(st, {"seq": seq[0], "ts": seq[0], "type": t, "entity": e, "data": d})
+            ev.n += 1
+            st, acts, why = reducer.reduce(st, {"seq": ev.n, "ts": ev.n, "type": t, "entity": name, "data": d})
             return acts, why
-        ev("session.requested", "a", cwd="/w", session_id="s", channel="web", owner=True)
-        ev("session.started", "a")
-        ev("turn.started", "a", marker=None)
-        for k in range(reducer.RECAP_TOOLS):
-            ev("turn.tool", "a", name="Bash")
-        acts, _ = ev("turn.result", "a", text="done")
-        self.assertIn({"do": "recap", "session": "a"}, acts)
-        ev("turn.stopped", "a")
-        _, why = ev("session.recap", "a", text="Fixed the feed. Next, the tests.", by="claude", channel="host")
+        ev.n = st.get("_test_seq", 0)
+        ev("session.requested", cwd="/w", session_id="s-" + name, channel="web", owner=True)
+        ev("session.started")
+        if info:
+            ev("session.info", **info)
+        ev("turn.started", marker=None)
+        for _ in range(tools):
+            ev("turn.tool", name="Bash")
+        acts, _ = ev("turn.result", text="done")
+        ev("turn.stopped")
+        st["_test_seq"] = ev.n
+        return st, acts
+
+    def test_core_asks_only_an_engine_whose_host_makes_it(self):
+        st, acts = self.run_turn(reducer.empty(), "a", {"model": "claude-opus-5-5"}, reducer.RECAP_TOOLS)
+        self.assertNotIn({"do": "recap", "session": "a"}, acts)          # Claude Code: never /recap in its stdin
+        st, acts = self.run_turn(reducer.empty(), "c", {"host": "codex", "model": "gpt-6.2-sol"}, reducer.RECAP_TOOLS)
+        self.assertIn({"do": "recap", "session": "c"}, acts)
+        st, acts = self.run_turn(reducer.empty(), "g", {"host": "agy", "model": "gemini-4-neon-high"}, reducer.RECAP_TOOLS)
+        self.assertNotIn({"do": "recap", "session": "g"}, acts)          # agy and OpenCode have none: no error each turn
+        st, acts = self.run_turn(reducer.empty(), "s", {"host": "codex", "model": "gpt-6.2-sol"}, 0)
+        self.assertNotIn({"do": "recap", "session": "s"}, acts)          # a small turn: do not ask
+
+    def test_a_recap_of_the_journal_is_still_kept_and_shown(self):
+        st, _ = self.run_turn(reducer.empty(), "a", {"model": "claude-opus-5-5"}, 0)
+        st, _, why = reducer.reduce(st, {"seq": 99, "ts": 99, "type": "session.recap", "entity": "a",
+                                         "data": {"text": "Fixed the feed. Next, the tests.", "by": "claude",
+                                                  "channel": "host"}})
         self.assertIsNone(why)
         self.assertEqual(st["sessions"]["a"]["away"]["text"], "Fixed the feed. Next, the tests.")
         r = views.Reader()
@@ -253,13 +263,6 @@ class ClaudeRecap(unittest.TestCase):
                    "data": {"text": "Fixed the feed.", "by": "claude", "channel": "host"}}]:
             r.feed(e)
         self.assertIn("Fixed the feed.", [it.get("text") for it in r.timelines["a"]][-1])
-        small = reducer.empty()
-        st = small
-        ev("session.requested", "b", cwd="/w", session_id="s2", channel="web", owner=True)
-        ev("session.started", "b")
-        ev("turn.started", "b", marker=None)
-        acts, _ = ev("turn.result", "b", text="ok")                       # a small turn: do not ask
-        self.assertNotIn({"do": "recap", "session": "b"}, acts)
 
 
 if __name__ == "__main__":

@@ -1251,8 +1251,10 @@ def _apply(st, ev, actions):
             _codex_let_in(st, ev, data)   # a model turn, not a command's answer (turns 0)
         # closed an assignment or did a big piece of work (many steps): ask it to finish its own CLAUDE.md
         tools_in_turn = (sess or {}).get("turn_tools", 0)
-        if sess and tools_in_turn >= RECAP_TOOLS and not data.get("is_error") and sess.get("kind") != "operator":
-            # a big turn ended: ask for a Claude Code recap (goal, where it is now, next; owner decision 2026-10-03)
+        if sess and tools_in_turn >= RECAP_TOOLS and not data.get("is_error") and sess.get("kind") != "operator" \
+                and engines.host_recap(sess.get("turn_by") or _provider_key(st, sess)):
+            # a big turn ended: ask the host for a recap (goal, where it is now, next; owner decision 2026-10-03) — only
+            # an engine whose host makes it beside the session (core/engines.CAPS: Claude Code's /recap holds its queue)
             actions.append({"do": "recap", "session": sess["name"]})
         if sess and (sess.pop("turn_tools", 0) >= REFLECT_TOOLS or any(
                 d["state"] == "replied" and d["id"] not in replied and d["session"] == sess["name"]

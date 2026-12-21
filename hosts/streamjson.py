@@ -207,10 +207,8 @@ class StreamProcess:
         self.popen = popen
         self.sent = set()  # ids of messages already written to stdin: a repeat will not double them
         self.lock = threading.Lock()
-        self.recaps = 0       # /recap requested, no answer yet (Claude Code recap, 2026-10-03)
         self.compacts = 0     # /compact requested, no answer yet (2026-10-05); compact is what Claude Code said
         self.compact = {}
-        self.recap_text = ""
         self.effort = None    # the --effort it was started with (for the page, next to the model)
         self.tree = None      # the session's process tree: claude and its background commands (platforms.session_tree)
         self.context = None   # tokens in the context of the last model call: the conversation length
@@ -782,10 +780,6 @@ class StreamHost(Trees):
             fact = self._mcp_answer(name, msg.get("response") or {})
             if fact:
                 facts.append(fact)
-        elif kind == "assistant" and self._recap_wait(name) and (msg.get("message") or {}).get("model") == "<synthetic>":
-            # the answer to /recap (synthetic, no turn) is not a session remark but a recap
-            self.procs[name].recap_text = " ".join(b.get("text", "") for b in (msg.get("message") or {}).get("content")
-                                                   or [] if b.get("type") == "text").strip()
         elif kind == "user" and msg.get("isReplay"):
             pass   # a repeat of what already happened (a retelling after /compact) is not new: no background, no steps
         elif kind == "system" and msg.get("subtype") == "status" and msg.get("status") == "compacting" and name in self.procs:
@@ -808,12 +802,6 @@ class StreamHost(Trees):
             done, proc.compact = proc.compact, {}
             facts.append(("session.compacted", name, {"ok": bool(done.get("ok", not msg.get("is_error"))),
                                                       "before": done.get("before"), "after": done.get("after")}))
-        elif kind == "result" and self._recap_wait(name) and not msg.get("num_turns"):
-            proc = self.procs[name]
-            proc.recaps -= 1
-            text, proc.recap_text = (proc.recap_text or msg.get("result") or "").strip(), ""
-            if text and not text.startswith(("Nothing to recap", "Couldn't generate", "Recap cancelled")):
-                facts.append(("session.recap", name, {"text": text[:600], "by": "claude"}))
         elif kind == "system" and msg.get("subtype") == "model_fallback" and name in self.procs:
             self.procs[name].refused = self.procs[name].refused or "other"   # not the filter (availability): no fact
         elif kind == "system" and msg.get("subtype") == "model_refusal_fallback":
@@ -1531,10 +1519,6 @@ class StreamHost(Trees):
             "subtype": "success", "request_id": request_id, "response": response}})
         return "answered"
 
-    def _recap_wait(self, name):
-        proc = self.procs.get(name)
-        return bool(proc and proc.recaps > 0)
-
     def _refused(self, name, asked, got, msg, prompt=None, notice=False):
         """session.model_refused, once per process: what was asked, what answers, and `at` — the entry just before the
         prompt of the turn the filter stopped (its parent in the conversation on disk), where the next raise cuts it
@@ -1561,14 +1545,11 @@ class StreamHost(Trees):
                                                 **({"category": cat[:40]} if isinstance(cat, str) else {})})
 
     def recap(self, name, **_):
-        """Claude Code recap (the /recap command, like "while you were away" in Claude Code; owner decision 2026-10-03): one or two sentences:
-        the goal, where it is now, the next step. In stream-json it is not a turn and calls no hooks; poll learns the answer."""
-        if not self.alive(name):
-            raise RuntimeError("no process")
-        proc = self.procs[name]
-        proc.write({"type": "user", "message": {"role": "user", "content": "/recap"}})
-        proc.recaps += 1
-        return "sent"
+        """No host recap on Claude Code: /recap is a local command that holds the input queue while its own model call
+        over the whole conversation lasts (2.1.353: minutes on a long one, sometimes until a reload), so the next message
+        the core typed started no turn. The core does not ask (core/engines.CAPS recap); "what it is working on" comes
+        from the watchdog."""
+        return "unsupported"
 
     def compact(self, name, text=None, **_):
         """Claude Code /compact: compact the conversation (owner decision 2026-10-05). The core sends it when the

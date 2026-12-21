@@ -35,26 +35,30 @@ Choice = namedtuple("Choice", "provider model effort")
 EMPTY = Choice("", "", "")   # nothing chosen: the session inherits (from whoever raised it, then the hub)
 
 Capabilities = namedtuple("Capabilities", "limits_source resume model_change steer deny_style mcp_style hooks efforts "
-                                          "shared_server prewarm")
+                                          "shared_server prewarm recap")
 # Data only. limits_source: where the engine's limits come from; resume: how a conversation is continued; model_change:
 # what a change of model inside the engine costs; steer: whether a message can join a running turn; deny_style: how
 # bans are put; mcp_style: how MCP servers are attached; hooks: how the core's hooks are called; efforts: the levels
 # the page may offer (a model may have fewer: the catalog says); shared_server: one daemon of the engine for all its
-# sessions (else a process per session); prewarm: what starting early may do without spending tokens.
+# sessions (else a process per session); prewarm: what starting early may do without spending tokens; recap: whether
+# the core asks the host for a recap after a big turn ("host": made beside the session, which stays free) or not
+# ("none"). Claude Code's /recap is "none": a local command that holds its input queue while its own full model call
+# over the conversation lasts, so a message typed meanwhile started no turn for minutes, or until a reload.
 CAPS = {
     "claude": Capabilities(limits_source="claude-usage", resume="flag", model_change="restart-resume", steer=True,
                            deny_style="disallowed-tools", mcp_style="config-file", hooks="settings",
-                           efforts=("low", "medium", "high", "xhigh", "max"), shared_server=False, prewarm="resume"),
+                           efforts=("low", "medium", "high", "xhigh", "max"), shared_server=False, prewarm="resume",
+                           recap="none"),
     "codex": Capabilities(limits_source="rate-limits", resume="thread", model_change="per-turn", steer=True,
                           deny_style="rules", mcp_style="thread-config", hooks="app-server",
                           efforts=("low", "medium", "high", "xhigh", "max", "ultra"), shared_server=False,
-                          prewarm="resume"),
+                          prewarm="resume", recap="host"),
     "agy": Capabilities(limits_source="usage-command", resume="conversation", model_change="restart-resume",
                         steer=False, deny_style="pre-tool-hook", mcp_style="add-dir", hooks="pre-tool",
-                        efforts=("low", "medium", "high"), shared_server=False, prewarm="resume"),
+                        efforts=("low", "medium", "high"), shared_server=False, prewarm="resume", recap="none"),
     "opencode": Capabilities(limits_source="token-spend", resume="session-id", model_change="per-message", steer=False,
                              deny_style="permissions", mcp_style="unsupported", hooks="none", efforts=(),
-                             shared_server=True, prewarm="server"),
+                             shared_server=True, prewarm="server", recap="none"),
 }
 
 # the providers whose model strings the core's older gate (catalog.known_model) judges; a string of any other provider is
@@ -77,6 +81,11 @@ def caps(provider):
         return CAPS[provider]
     except KeyError:
         raise KeyError(f"unknown provider {provider!r}: one of {', '.join(PROVIDERS)}") from None
+
+
+def host_recap(provider):
+    """Whether the core asks this engine's host for a recap after a big turn (CAPS.recap); an unknown name — no."""
+    return getattr(CAPS.get(provider), "recap", None) == "host"
 
 
 def route_key(model, routing, liaison=False):
