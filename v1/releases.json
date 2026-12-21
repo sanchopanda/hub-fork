@@ -1,15 +1,15 @@
 {
  "channels": {
   "stable": {
-   "version": "1.14.4",
-   "commit": "2b0551fdaa50d1e3422670deed7c1dbf01c01a9f",
+   "version": "1.14.5",
+   "commit": "279890b8a0edb0e1adaf1f92f08ea68502005b25",
    "runtime_min": 1,
-   "notes": "- The executor queue admits a request by the limit of the provider it really runs on.\n- The limit-cut card lets you pick a model of the other provider.\n- The \"Star on GitHub\" card is gone from the session list.",
-   "published_at": "2026-12-16T15:08:52Z",
+   "notes": "- Claude sessions keep accepting messages after long turns. The Hub no longer sends Claude Code /recap.\n- Antigravity uses a session-local Hub hook or reuses an equivalent hook from an earlier release. Settings → Engines recognizes native sign-in on agy 1.6.1 and later.\nRestart the Hub after updating.",
+   "published_at": "2026-12-21T12:20:22Z",
    "layer": {
-    "url": "/v1/layer/code-1.14.4-open.tar.gz",
-    "sha256": "482520212b5094c1249d35d87998938991e245879f58748ed806b6703ceb6ac2",
-    "size": 17215342
+    "url": "/v1/layer/code-1.14.5-open.tar.gz",
+    "sha256": "fbebe8a3012c503524fc876c78ef48936ae6f5be9337a6f5edf1eb8a3e61e667",
+    "size": 17216145
    }
   }
  },
