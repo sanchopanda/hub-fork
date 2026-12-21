@@ -23,7 +23,9 @@ on a new conversation and with `--conversation` alike). A grant or a revoke mid-
 (the core restarts the session after its turn, as with Codex). Not here yet (later stages): quota groups, hand-over
 from another engine.
 """
+import ast
 import collections
+import filecmp
 import json
 import os
 import re
@@ -83,9 +85,40 @@ def agy_names(servers):
 HOOK = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "hooks", "agy_hook.py")
 
 
-def workspace_hooks():
-    command = {"type": "command", "command": f'"{sys.executable}" "{HOOK}"', "timeout": 10}
-    return {"agents-hub": {"PreToolUse": [{"matcher": "*", "hooks": [command]}]}}
+def workspace_hooks(command=None):
+    line = command or f'"{sys.executable}" "{HOOK}"'
+    handler = {"type": "command", "command": line, "timeout": 10}
+    return {"agents-hub": {"PreToolUse": [{"matcher": "*", "hooks": [handler]}]}}
+
+
+def _guard_body(path):
+    with open(path, encoding="utf-8") as f:
+        tree = ast.parse(f.read())
+    if ast.get_docstring(tree, clean=False) is not None:
+        del tree.body[0]
+    return ast.dump(tree)
+
+
+def _same_legacy_hook(group, current):
+    if group == current:
+        return True
+    try:
+        command = group["PreToolUse"][0]["hooks"][0]["command"]
+        if group != workspace_hooks(command)["agents-hub"]:
+            return False
+        match = re.fullmatch(r'"([^"]+)" "([^"]+)"', command)
+        if not match:
+            return False
+        python, hook = match.groups()
+        if not os.path.isabs(python) or not os.path.isabs(hook) or os.path.basename(hook) != "agy_hook.py":
+            return False
+        if not os.access(python, os.X_OK) or not filecmp.cmp(python, sys.executable, shallow=False):
+            return False
+        rules = os.path.join(os.path.dirname(hook), "deny_hint.py")
+        current_rules = os.path.join(os.path.dirname(HOOK), "deny_hint.py")
+        return filecmp.cmp(rules, current_rules, shallow=False) and _guard_body(hook) == _guard_body(HOOK)
+    except (OSError, ValueError, SyntaxError, KeyError, IndexError, TypeError):
+        return False
 
 
 def session_hooks(env):
@@ -99,7 +132,7 @@ def session_hooks(env):
             global_hooks = json.load(f)
     except (OSError, ValueError):
         return want
-    if isinstance(global_hooks, dict) and global_hooks.get("agents-hub") == want["agents-hub"]:
+    if isinstance(global_hooks, dict) and _same_legacy_hook(global_hooks.get("agents-hub"), want["agents-hub"]):
         return {}
     return want
 

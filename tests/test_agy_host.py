@@ -425,6 +425,35 @@ class Agy(unittest.TestCase):
                 self.assertEqual(json.loads(workspace.read_text(encoding="utf-8")), old_hub)
                 self.assertEqual(global_hooks.read_bytes(), original)
 
+    def test_equivalent_legacy_hook_survives_python_and_layer_path_changes(self):
+        from hosts import agy
+
+        base = Path(self.state)
+        settings = base / ".gemini" / "config"
+        settings.mkdir(parents=True)
+        python = []
+        hooks = []
+        for layer in ("previous layer", "current layer"):
+            directory = base / layer / "hooks"
+            directory.mkdir(parents=True)
+            exe = directory.parent / "python3"
+            exe.write_bytes(b"synthetic Python binary")
+            exe.chmod(0o700)
+            python.append(exe)
+            hook = directory / "agy_hook.py"
+            hook.write_text(f'"""{layer} hook documentation."""\nprint("guard")\n', encoding="utf-8")
+            (directory / "deny_hint.py").write_text('RULE = "deny"\n', encoding="utf-8")
+            hooks.append(hook)
+
+        with mock.patch.object(agy.sys, "executable", str(python[0])), mock.patch.object(agy, "HOOK", str(hooks[0])):
+            legacy = agy.workspace_hooks()
+        (settings / "hooks.json").write_text(json.dumps(legacy), encoding="utf-8")
+        environment = {"HOME": str(base), "USERPROFILE": str(base)}
+        with mock.patch.object(agy.sys, "executable", str(python[1])), mock.patch.object(agy, "HOOK", str(hooks[1])):
+            self.assertEqual(agy.session_hooks(environment), {})
+            hooks[0].write_text('print("different behavior")\n', encoding="utf-8")
+            self.assertEqual(agy.session_hooks(environment), agy.workspace_hooks())
+
     def test_problem_lines(self):
         self.assertIn("not signed in", problem("Error: authentication required"))
         self.assertTrue(problem("some \n multi line\nerror").count("\n") == 0)
