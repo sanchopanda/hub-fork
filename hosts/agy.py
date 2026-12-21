@@ -124,7 +124,7 @@ def _same_legacy_hook(group, current):
 def session_hooks(env):
     """Reuse the legacy hook when it already runs this command. Agy loads both scopes independently."""
     want = workspace_hooks()
-    home = env.get("USERPROFILE" if os.name == "nt" else "HOME")
+    home = env.get("USERPROFILE" if platforms.current.APP_OS == "windows" else "HOME")
     if not home:
         return want
     try:
