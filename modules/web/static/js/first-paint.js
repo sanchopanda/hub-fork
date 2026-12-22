@@ -23,7 +23,8 @@
   // not a chosen width" rule): with them in CSS from the first frame the list does not narrow under the reader once main.js runs
   try {
     const left = Number(localStorage.getItem("hub.leftW")) || 0, right = Number(localStorage.getItem("hub.rightW")) || 0;
-    if (left && left !== 272) root.style.setProperty("--saved-left-w", `${Math.round(Math.min(520, Math.max(200, left)))}px`);
+    // a folded list is not shown at its saved width for the first frames and then folded: the width waits for main.js
+    if (left && left !== 272 && localStorage.getItem("hub.leftFolded") !== "1") root.style.setProperty("--saved-left-w", `${Math.round(Math.min(520, Math.max(200, left)))}px`);
     if (right) root.style.setProperty("--saved-right-w", `${Math.round(Math.min(760, Math.max(300, right)))}px`);
   } catch { /* no storage: the defaults */ }
   scale = OLD[scale] || scale;

@@ -25736,6 +25736,22 @@ class PageInChrome(test_web.WebTest):
             self.assertTrue(got[4]["until"] and got[6]["until"], theme)
             self.assertEqual(got[-1]["eval"], ["none"], theme)
 
+    def test_a_folded_list_does_not_show_its_saved_width_for_the_first_frames(self):
+        # a list folded after the person gave it a width: the saved width in CSS would show it at that width for a few frames
+        # and then fold it away; first-paint.js leaves the left width out while hub.leftFolded is "1" (the right one stays)
+        for theme in ("core:classic", "core:clean"):
+            got = self.page({"go": "about:blank", "look": None},
+                            {"local": {"hub.theme": json.dumps({"id": theme}), "hub.leftW": "340", "hub.rightW": "500", "hub.leftFolded": "1"}},
+                            {"go": f"http://127.0.0.1:{self.port}/#/", "look": None,
+                             "init": "document.addEventListener('DOMContentLoaded', () => { const r = getComputedStyle(document.documentElement); "
+                                     "window.__early = [r.getPropertyValue('--saved-left-w'), r.getPropertyValue('--saved-right-w'), "
+                                     "Math.round(document.querySelector('aside').getBoundingClientRect().width)]; }, { once: true });"},
+                            {"until": "!!window.__early", "ms": 8000},
+                            {"eval": "window.__early"})
+            left, right, width = got[-1]["eval"]
+            self.assertEqual((left, right), ("", "500px"), theme)
+            self.assertNotEqual(width, 340, theme)
+
 class CodexModels(PageInChrome):
     """Codex (experimental): the model under the input field on a hub entirely on Codex — its Codex
     models by name (model/list of the hub's Codex, core/codexcli.models), the efforts of the session's model, /model
