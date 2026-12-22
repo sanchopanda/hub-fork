@@ -1260,7 +1260,7 @@ def _apply(st, ev, actions):
             # a big turn ended: ask the host for a recap (goal, where it is now, next; owner decision 2026-10-03) — only
             # an engine whose host makes it beside the session (core/engines.CAPS: Claude Code's /recap holds its queue)
             actions.append({"do": "recap", "session": sess["name"]})
-        if sess and (sess.pop("turn_tools", 0) >= REFLECT_TOOLS or any(
+        if sess and (sess.pop("turn_tools", 0) >= REFLECT_TOOLS or sess.get("reflect_owed") or any(
                 d["state"] == "replied" and d["id"] not in replied and d["session"] == sess["name"]
                 for d in st["delegations"].values())):
             _reflect(st, sess, ev)
@@ -1268,7 +1268,7 @@ def _apply(st, ev, actions):
             _settle(st, sess, data, ev)
         if sess and data.get("turns") != 0:   # a built-in command (/compact) is no end of the turn
             sess.pop("turn_worded", None)
-        if sess and not blocked and profile_of(sess):
+        if sess and not blocked and profile_of(sess) and not delegations.bg_waiting(st, sess["name"]):
             # the size cap of its own CLAUDE.md: the daemon looks at the file after the agent's turn, not every tick
             actions.append({"do": "profile_check", "session": sess["name"], "profile": profile_of(sess)})
         if sess and tools.answered(data):
@@ -4664,9 +4664,15 @@ def _reflect(st, sess, ev):
     """An agent closed an assignment: ask it to add durable notes to its own CLAUDE.md (owner decision 2026-10-01:
     in a day no agent wrote a single line there, one instruction is not enough). No more often than once per
     REFLECT_EVERY; not for executors and workers (the file is not theirs or does not exist); not for a network operator
-    (it has no tools, the owner maintains the file)."""
+    (it has no tools, the owner maintains the file). While a task of the agent waits for its background the ask is
+    owed, not sent (its turn would take that end, delegations.bg_waiting): it goes at the end of the agent's first turn
+    after the hold, also when the hold ended with no turn of its own (BG_HOLD)."""
     if sess.get("role") != "agent" or ev["ts"] - sess.get("reflected", -REFLECT_EVERY) < REFLECT_EVERY:
         return
+    if delegations.bg_waiting(st, sess["name"]):
+        sess["reflect_owed"] = True
+        return
+    sess.pop("reflect_owed", None)
     sess["reflected"] = ev["ts"]
     # the path comes from the session environment: the hub's state folder is its own (02.10: a demo hub got someone
     # else's ~/.hub-core/...)

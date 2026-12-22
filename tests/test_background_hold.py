@@ -333,5 +333,83 @@ class NoBackground(Delegating):
         self.assertEqual(self.st["delegations"][did]["state"], "replied")
 
 
+class AgentHeld(unittest.TestCase):
+    """An agent's long turn on the owner's task ends with "—" while its render runs in the background (journal 09.12).
+    The result was held as interim, but the same turn result also sent the agent the core's "Task closed. Reread…"
+    (a big turn, REFLECT_TOOLS) and the CLAUDE.md size check, whose "fold it below the cap" turn swallowed the
+    background's end: its line "CLAUDE.md folded" went to the owner as the task's reply. While the agent's task waits
+    for its background, neither is asked; the turn on the background's end is the task's, then they come."""
+
+    def setUp(self):
+        from core import reducer
+        self.reducer, self.st, self.seq, self.actions, self.later = reducer, reducer.empty(), 0, [], 0
+        self.ev("session.requested", "hub", cwd="/h", session_id="s-hub", kind="hub", channel="cli", owner=True)
+        self.ev("session.requested", "maps", cwd="/m", session_id="s-maps", role="agent", about="Maps",
+                channel="cli", owner=True)
+        self.ev("session.started", "maps")
+        self.ev("message.received", None, to="hub", text="animate the logo", channel="web", owner=True)
+        word = f"m{self.seq}"
+        self.ev("delegation.created", None, session="maps", context="animate the logo", **{"for": word}, **by("hub"))
+        self.did = f"d{self.seq}"
+
+    def ev(self, type, entity=None, **data):
+        self.seq += 1
+        self.st, acts, why = self.reducer.reduce(self.st, {"seq": self.seq, "ts": 1000 + self.seq + self.later,
+                                                           "type": type, "entity": entity, "data": data})
+        self.actions += acts
+        return why
+
+    def test_a_dash_with_the_render_running_asks_neither_lessons_nor_the_size_check(self):
+        self.ev("turn.started", "maps", marker=self.st["delegations"][self.did]["message"])
+        for _ in range(self.reducer.REFLECT_TOOLS + 5):
+            self.ev("turn.tool", "maps", name="Bash")
+        self.ev("session.background", "maps", **WAIT)
+        since, acts = self.seq, len(self.actions)
+        self.ev("turn.result", "maps", text="—")
+        self.ev("turn.stopped", "maps")
+        d = self.st["delegations"][self.did]
+        self.assertEqual(d["state"], "working")
+        self.assertIn("bg_held", d)
+        reflect = [m for m in self.st["messages"].values() if m["session"] == "maps"
+                   and int(m["id"][1:].split("x")[0]) > since and "Reread this piece of work" in m["text"]]
+        self.assertEqual(reflect, [])
+        self.assertEqual([a for a in self.actions[acts:] if a.get("do") == "profile_check"], [])
+        # the render ends: that turn is the task's reply, and only now the lessons and the size check
+        self.ev("session.background", "maps", tasks=[])
+        self.ev("turn.started", "maps", marker=None, notice={"ended": ["bw1"]})
+        since, acts = self.seq, len(self.actions)
+        self.ev("turn.result", "maps", text="logo animated: /x/logo.mp4")
+        self.ev("turn.stopped", "maps")
+        d = self.st["delegations"][self.did]
+        self.assertEqual((d["state"], d["reply"]), ("replied", "logo animated: /x/logo.mp4"))
+        self.assertEqual(len([a for a in self.actions[acts:] if a.get("do") == "profile_check"]), 1)
+        self.assertTrue([m for m in self.st["messages"].values() if m["session"] == "maps"
+                         and int(m["id"][1:].split("x")[0]) > since and "Reread this piece of work" in m["text"]])
+
+    def test_a_hold_ended_with_no_turn_still_gets_the_lessons_ask(self):
+        """The render's end brings no turn (or an empty one): BG_HOLD releases the held line as the reply. The lessons
+        ask owed by the held big turn comes at the end of the agent's next turn, small as it is, once."""
+        self.ev("turn.started", "maps", marker=self.st["delegations"][self.did]["message"])
+        for _ in range(self.reducer.REFLECT_TOOLS + 5):
+            self.ev("turn.tool", "maps", name="Bash")
+        self.ev("session.background", "maps", **WAIT)
+        self.ev("turn.result", "maps", text="—")
+        self.ev("turn.stopped", "maps")
+        self.ev("session.background", "maps", tasks=[])
+        self.later = delegations.BG_HOLD + 1
+        self.ev("timer.fired", self.did)
+        self.assertNotIn("bg_held", self.st["delegations"][self.did])
+        reflect = lambda since: [m for m in self.st["messages"].values() if m["session"] == "maps"  # noqa: E731
+                                 and int(m["id"][1:].split("x")[0]) > since and "Reread this piece of work" in m["text"]]
+        self.assertEqual(reflect(0), [])
+        for n in (1, 2):
+            self.ev("message.received", None, to="maps", text="and the favicon?", channel="web", owner=True)
+            since = self.seq
+            self.ev("turn.started", "maps", marker=f"m{since}")
+            self.ev("turn.result", "maps", text="it is in /x")
+            self.ev("turn.stopped", "maps")
+            self.assertEqual(len(reflect(since)), 1 if n == 1 else 0)
+
+
 if __name__ == "__main__":
     unittest.main()

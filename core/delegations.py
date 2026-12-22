@@ -1029,6 +1029,14 @@ def bg_holds(sess, d, now):
         and (d.get("spec") or {}).get("state") != "open" and bool(_bg_own(sess, d, now))
 
 
+def bg_waiting(st, name):
+    """A task of this session holds its result until its background ends (_bg_hold): the turn on that end is the
+    task's, so meanwhile the reducer neither asks for lessons (owed till after the hold) nor checks the CLAUDE.md size
+    at a turn's end — such a turn would take that end and its line would go out as the task's reply (journal 09.12)."""
+    return any(d.get("bg_held") and d["session"] == name and d["state"] == "working"
+               for d in st["delegations"].values())
+
+
 def _answered(st, sess, did, ev, data, ctx, aside=False):
     """aside: a task whose background ended in a turn on other work (bg_also). Only a text result is its reply: an
     error or an empty result of that turn leaves the task as it was, and the task is not pinned to the session's next
