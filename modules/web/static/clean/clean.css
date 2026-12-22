@@ -2906,7 +2906,8 @@ html.th-clean main > .fsearch .fs-status { padding-inline-start: 0; }
 }
 
 /* press feedback (core css/base.css) in the theme's own tones: one step stronger than the hover plate, in the frame of the press */
-html.th-clean :is(.srow:not([aria-current="true"]), .navmenu, .menu .menu-item:not([aria-disabled="true"]), .chat-head):active { background-color: var(--c-badge); transition: none; }
+html.th-clean :is(.srow:not([aria-current="true"]), .navmenu, .menu .menu-item:not([aria-disabled="true"]), .chat-head, .gpop-i:not(:disabled),
+  .active-bar button:not([aria-pressed="true"])):active { background-color: var(--c-badge); transition: none; }
 html.th-clean .linkbtn:active:not(:disabled) { color: var(--c-t1); }   /* group heads stay pale: no rule for them */
 /* ---- "Chat avatars" ("Look" setting, on by default; clean.js rowFaces): the row type is data-clean-k (agent / exec / other / dir / hub).
    Two sizes, by level, not by type: the first level ("Hub", specialists, directions) and the second (executors under a parent, inside
