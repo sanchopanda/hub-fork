@@ -565,6 +565,13 @@ def on_turn(st, name, marker, head=None, fresh=True, now=None, also=None, ended=
         _also_woke(sess, woke, fresh)
         return
     _expect_answer(st, sess, msg, fresh)
+    # the riders of the core's batch (reducer._batch) route as the head, so each asker waits for this turn too. Not any
+    # line read along (Claude Code glues stdin lines): a letter read with an answer that makes the turn a task's is
+    # answered by the task's result (test_followup_once)
+    for mid in msg.get("batch") or ():
+        m = st["messages"].get(mid) or {}
+        if m.get("session") == name and m.get("state") == "delivered" and mid in (also or ()):
+            _expect_answer(st, sess, m, fresh)
     if fresh and (sess.get("delegation") or sess.get("also_tasks")) and _service(msg) \
             and all(_service(st["messages"].get(m) or {}) for m in also or () if isinstance(m, str)):
         # a task carried from an earlier turn (it ended with no text) and a turn started by a core note about another
@@ -899,8 +906,8 @@ def got_result(sess, who, text):
 
 def liaison_askers(st, sess):
     """Whom the liaison's turn is to answer when it carries nothing out for them: the sessions behind the plain letters
-    the turn took — the one it began with and what it read together with it (answer_to has only the first of them) —
-    and whoever wrote to it mid-turn (answer_to), each once."""
+    the turn took — the one it began with and what it read together with it — and whoever wrote to it mid-turn
+    (answer_to), each once."""
     from core import reducer
     waits = [dict(w) for w in sess.get("answer_to") or []]
     for mid in reducer._took(sess):

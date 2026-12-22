@@ -223,6 +223,16 @@ class RunOutcomeIntoTurn(unittest.TestCase):
         self.assertEqual([len(self.typed(m["id"])) for m in (read, dropped, flying)], [1, 2, 1])
         self.assertEqual(self.st["sessions"]["maps"]["run_unread"], [flying["id"]])   # the host starts a turn on it itself
 
+    def test_clear_keeps_the_mark_of_an_unread_stdin_line(self):
+        # review round 2: the outcomes' return on /clear must not take away "a line may still be unread" (_batch)
+        self.st["sessions"]["maps"]["model"] = "opus"
+        self.turn()
+        self.ok("message.received", None, {"to": "maps", "text": "and the eyes too", "now": True, **OWNER})
+        mid = f"m{self.seq}"
+        self.assertIn(mid, self.st["sessions"]["maps"]["inserted_unread"])
+        self.ok("session.started", "maps", {"session_id": "s-maps-2", "source": "clear"})
+        self.assertTrue(self.st["sessions"]["maps"].get("stdin_unread"))
+
     def test_a_new_turn_without_a_stop_lets_the_next_outcome_in(self):
         # review round 2: the two unread lists stay in step when a new turn ends the wait mid-busy
         self.owner_turn()
