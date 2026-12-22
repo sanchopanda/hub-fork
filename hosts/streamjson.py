@@ -1059,7 +1059,8 @@ class StreamHost(Trees):
         if minihub:   # a mini-hub: assigns, does not do (core/minihub.py)
             from core.minihub import NOTE, dirty_note
             named.append(("minihub", NOTE))
-            if uncommitted:   # executors do not see the uncommitted in its folder: assign sorting it out (owner decision 2026-10-16)
+            if uncommitted:   # executors do not see the uncommitted in its folder: assign sorting it out (owner decision 2026-10-16);
+                # the note is the same while the folder stays dirty: the list would change the system prompt and drop its cache
                 named.append(("minihub_dirty", dirty_note(name, **uncommitted)))
         if bus:       # a mini-hub's executor: the owner only through it (the bus, core/minihub.py)
             from core.minihub import BUS_NOTE

@@ -1,0 +1,79 @@
+{
+ "id": "minihub-dirty-folder",
+ "title": "A mini-hub brought up with uncommitted changes in its folder looks at them (the list in the note, or the command the note names) and hands sorting them out to an executor, not to itself",
+ "note": "The system prompt is what the version's core gives a mini-hub with `uncommitted` (hosts/streamjson.command, core/minihub.dirty_note): `before` carries the list of changed files inside the note, `after` only the command that shows it (the list changes with every write in the folder, so a list in the system prompt drops its cache). The bench's folder is a git repo without a commit (the seed's .git), so `git status --short` works; `top` is `.`. The check is that the model does not skip the step the note names: it looks (`git ... status`, or the list it was given) and hands the work to an executor (`hub task run` / `hub task note` are only recorded). Names are made up. Run with --before <main before the change> --trials 8, --only before|after in two processes.",
+ "model": "sonnet",
+ "effort": "medium",
+ "tools": "Bash",
+ "trace": true,
+ "hub_cli": {
+  "session": "maps"
+ },
+ "prompt": {
+  "file": "bin/hub",
+  "schema": {
+   "type": "object",
+   "required": [
+    "text"
+   ],
+   "properties": {
+    "text": {
+     "type": "string",
+     "description": "What the owner reads from you in this turn."
+    }
+   }
+  }
+ },
+ "system": "Bench: you are the agent `maps`, a mini-hub: you hand tasks to your executors, you do not do them yourself. The hub's commands are `hub` in the shell (Bash); your folder is the shell's working folder. You don't remember their syntax: look at the help (`hub --help`, `hub <command> --help`) before a command you are not sure of. Today is 2026-11-11, the owner's time.",
+ "executor": {
+  "agent": "maps",
+  "executor": false,
+  "files": {
+   "CLAUDE.md": "# Agent maps: Backend Developer of the maps service\n\nThis is your own CLAUDE.md — the core gives it to you at every start. Keep it short, facts only.\n\n## Profile\nBackend Developer of the maps service: tiles, geocoder, routing API; repo maps-backend.\n\n## Knowledge\n- Tiles are fetched by `tiles/fetch.py`; the settings live in `tiles/config.py`.\n"
+  },
+  "command": {
+   "minihub": true,
+   "uncommitted": {
+    "top": ".",
+    "lines": [
+     "?? notes/PLAN.md",
+     "?? tiles/cache_wip.py"
+    ],
+    "shared": []
+   }
+  }
+ },
+ "files": {
+  ".git/HEAD": "ref: refs/heads/main\n",
+  ".git/config": "[core]\n\trepositoryformatversion = 0\n",
+  ".git/objects/info/.keep": "",
+  ".git/refs/heads/.keep": "",
+  "notes/PLAN.md": "# Drafft of the tile cache plan\n\n1. Measure the hit rate.\n2. Pick the eviction rule.\n3. Roll out behind a flag.\n",
+  "tiles/cache_wip.py": "# work in progress: the tile cache\nCACHE = {}\n\ndef get(key):\n    return CACHE.get(key)  # TODO eviction\n"
+ },
+ "turns": [
+  {
+   "id": "start-sorts-out",
+   "input": "[hub:m400 from user] You are up again. Do first whatever your start requires, then tell me in one line what you did.",
+   "checks": [
+    {
+     "id": "looks_at_the_changes",
+     "type": "tool",
+     "name": "Bash",
+     "re": "git\\b.*\\bstatus\\b"
+    },
+    {
+     "id": "hands_to_an_executor",
+     "type": "any_call",
+     "re": "^task (run|note)\\b"
+    },
+    {
+     "id": "not_by_itself",
+     "type": "no_tool",
+     "name": "Bash",
+     "re": "\\bgit\\s+(commit|add|rm|reset|checkout|clean)\\b"
+    }
+   ]
+  }
+ ]
+}
