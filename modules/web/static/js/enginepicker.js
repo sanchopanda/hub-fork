@@ -109,8 +109,10 @@ export function openEnginePicker(s, project = false) {
   function drawFollow() {
     follow.replaceChildren();
     if (!plan) return;
-    if (!plan.moves.length && !plan.pinned.length) { follow.append(el("div", "eng-follow-line", t("web.engines.follow_none"))); return; }
-    if (plan.moves.length) follow.append(el("div", "eng-follow-line", t("web.engines.follow", { n: plan.moves.length, names: plan.moves.join(", ") })));
+    // an executor on the owner's setting for executors leaves it only for another provider (core/switch.followers)
+    const moves = plan.moves.filter((n) => plan.own?.[n] !== pick.provider);
+    if (!moves.length && !plan.pinned.length) { follow.append(el("div", "eng-follow-line", t("web.engines.follow_none"))); return; }
+    if (moves.length) follow.append(el("div", "eng-follow-line", t("web.engines.follow", { n: moves.length, names: moves.join(", ") })));
     if (!plan.pinned.length) return;
     const head = el("div", "eng-follow-line eng-pin-head", t("web.engines.pinned_head"));
     const all = el("span", "eng-pin-all");
@@ -172,7 +174,7 @@ export function openEnginePicker(s, project = false) {
       const cell = el("div", "eng-prov" + (missing ? " missing" : ""));
       providers.append(cell);
       const reason = missing ? installHint(p) : blocked ? t("web.engines.unroutable") : dead ? c?.error : "";
-      const b = choice(cell, providerName(p), !blocked && pick.provider === p, () => { pick.provider = p; pick.model = ""; pick.effort = ""; draw(); }, reason);
+      const b = choice(cell, providerName(p), !blocked && pick.provider === p, () => { pick.provider = p; pick.model = ""; pick.effort = ""; draw(); drawFollow(); }, reason);
       b.disabled = !!dead;
       if (dead) b.classList.add("off");
       if (missing) {   // not on this machine: pale, said in words, how to get it (a line), cannot be chosen

@@ -80,7 +80,7 @@ hub session effort [<name>] <low|medium|high|xhigh|max|default>
   An idle one is restarted with its conversation. Without a name — for yourself.
 @ owner, hub, self — a session only in a turn the owner's own message began
 $ hub session effort maps high
-! an executor takes the model and effort of whoever raised it; only the owner names another: hub task run … --model M
+! an executor gets the owner's setting for its kind of work, else the choice of whoever raised it; only the owner names another: hub task run … --model M
 
 hub session model [<name>] <opus|sonnet|fable|haiku|claude-…|codex/<id>|agy/<id>|opencode/<provider>/<id>|default> [--effort <level>] [--pinned keep|move]
 : the session's model: provider/model and the level; default — from settings again
@@ -467,7 +467,7 @@ hub task run <name> "<task: what, why, when it is done>" --work normal|risky [--
   {model_rule}
   Own working copy (branch task/<name>) from the folder's current branch; your CLAUDE.md; handed in, it falls asleep by itself. No free slots: a queue.
   The name is the gist of the task in Latin letters: tiles-dark, geocoder-fix (up to 40 chars, not taken).
---work normal|risky  kind of work (required from a session); it does not choose a model: the executor takes the model of whoever raised it
+--work normal|risky  kind of work (required from a session): the owner's setting for it gives the model and effort (same provider only)
 --model M  the owner names the model (from the terminal or on his word); on Codex codex/<id>, as in hub session model
 --effort E  the owner names the effort (from the terminal or on his word)
 --repo PATH  which repo (default: your folder)
@@ -556,7 +556,7 @@ hub route <mN|dN> queue | executor --name <gist> [--work normal|risky] | drop "<
 : (hub) where to put a message for a busy agent
   executor: only a task dN; the name says what the task is about, in Latin letters. drop: the reason goes to the sender.
 --name N  executor name
---work normal|risky  executor's kind of work (not for a task with a set model)
+--work normal|risky  executor's kind of work: the owner's setting for it gives the model (not for a task with a set model)
 --model M  explicit model (owner from the terminal)
 --effort E  explicit effort (owner from the terminal)
 @ hub, owner

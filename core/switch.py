@@ -86,7 +86,7 @@ def plan_project(st, slug, now=0):
         _classify(st, root, now, out)
         for name in descendants(st, root):
             _classify(st, name, now, out)
-    return {k: out[k] for k in ("moves", "pinned", "finished")}
+    return _with_own(st, {k: out[k] for k in ("moves", "pinned", "finished")})
 
 
 def plan(st, root, now=0):
@@ -105,7 +105,25 @@ def plan(st, root, now=0):
                            "preset": preset(st, provider, now)})
         else:
             moves.append(name)
-    return {"moves": moves, "pinned": pinned, "finished": finished}
+    return _with_own(st, {"moves": moves, "pinned": pinned, "finished": finished})
+
+
+def _with_own(st, plan):
+    """The plan plus "own": {name: provider} — the moving executors whose model came from the owner's setting for executors
+    (`model_pair`, core/modelrule.launch). They move only to another provider: followers()."""
+    own = {}
+    for n in plan["moves"]:
+        sess = st["sessions"][n]
+        if sess.get("model_pair"):   # a row of the page's snapshot names its provider itself
+            own[n] = sess.get("provider") or engines.selected_provider(st, sess) or engines.DEFAULT_PROVIDER
+    return {**plan, **({"own": own} if own else {})}
+
+
+def followers(plan, provider):
+    """Who of the plan's moves takes a choice on `provider`: a change inside the provider does not touch an executor that
+    runs on the owner's setting, a move to another one takes it along."""
+    own = plan.get("own") or {}
+    return [n for n in plan["moves"] if own.get(n) != provider]
 
 
 def may_choose(st, data):

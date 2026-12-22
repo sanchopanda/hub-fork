@@ -128,6 +128,12 @@ def routed_provider(st, sess):
     return ""
 
 
+def next_provider(st, sess):
+    """The engine the next launch of `sess` really goes to: the recorded router's (or a whole-Codex hub's) answer, otherwise
+    the provider of its model, otherwise the default one."""
+    return routed_provider(st, sess) or provider_of(sess.get("model")) or DEFAULT_PROVIDER
+
+
 def queue_target(st, run, raiser, sleeper=None):
     """The model and actual host of a queued launch, using the same inheritance as session.requested."""
     sess = sleeper if sleeper is not None else {"model": run.get("model") or (raiser or {}).get("model")}

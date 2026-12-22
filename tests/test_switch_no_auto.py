@@ -19,6 +19,9 @@ ALLOWED = {
     # it: delegations.pinned with the state); `_project_switch`: the project's own default model and level (4 places), behind
     # switch.may_choose, and the sessions it moves go through `_apply_model`; the two `action[...] = sess[...]` copy the session's choice into its launch
     "core/reducer.py": 14,
+    # launch(): what a new executor rises on when nobody named a model — the owner's setting for executors, else its raiser's
+    # choice; it fills only what the owner's word left open and never touches a session that exists
+    "core/modelrule.py": 2,
     "core/modsrc.py": 1,         # the module list in the settings, not a model
     "core/refusals.py": 1,       # a record of what Claude Code switched to after a refusal: nothing is written to the session
     "hosts/codex_cmds.py": 2,    # the Codex host's own thread parameters: what the session's choice became on the engine

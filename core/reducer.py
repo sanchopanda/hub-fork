@@ -545,6 +545,8 @@ def _apply(st, ev, actions):
             st["owner"]["parallel"] = minihub.parallel_of(data["parallel"])
         if "drop_tools" in data:   # tools an agent's executors do not inherit (hub.json executors.agents.<agent>.drop_tools)
             st["owner"]["drop_tools"] = executors.clean_drops(data["drop_tools"])
+        if "pairs" in data:   # the owner's executor pairs (hub.json executors.agents, normal, risky): modelrule.launch
+            st["owner"]["pairs"] = modelrule.clean_pairs(data["pairs"])
         if "mcp_confirm" in data:   # MCP servers a sign-in to which waits for the owner's confirmation (core/mcpwatch)
             st["owner"]["mcp_confirm"] = mcpwatch.confirm_list(data["mcp_confirm"])
         if "mcp_reconnect_hold" in data:   # hub.json mcp_reconnect_hold (off by default): see reconnecting()
@@ -646,7 +648,8 @@ def _apply(st, ev, actions):
         eco = delegations.pinned(data["economy"], catalog.codex_state(st)) if isinstance(data.get("economy"), dict) else {}   # (named by the owner only: pinned() above)
         mode = budget.mode(st)
         live = bool(mode and (owner_word or _live(st, raiser)))
-        wait = executors.waits(st, raiser, owner_word, now=ev["ts"], live=live, asked=True, run=pin)
+        wait = executors.waits(st, raiser, owner_word, now=ev["ts"], live=live, asked=True,
+                               run={**pin, "work": data.get("work")})
         run = st.setdefault("runs", {})[name] = {"by": raiser, "task": str(data["task"]).strip(), "repo": data.get("repo"),
                                                  "ts": ev["ts"], "owner_ok": owner_word,
                                                  "state": "queued" if wait else "ready", **forms.why_fields(wait),
@@ -2727,10 +2730,14 @@ def _session_event(st, ev, data, actions):
             sess.update(named)   # (the run was refused unless the owner's word named them: delegations.pinned with the state)
             if named.get("model"):
                 sess["model_pin"] = True   # the owner chose it for this one himself: a pin, asked about when a parent's choice changes
+            # not named: the owner's setting for the kind of work, else the choice of whoever raised it (modelrule.launch)
+            work = ((st.get("runs") or {}).get(name) or {}).get("work")
+            chosen, paired = modelrule.launch(st, {**named, "work": work}, data.get("raised_by"),
+                                              data["levels"] if isinstance(data.get("levels"), list) else None)
+            sess.update(chosen)
+            if paired:
+                sess["model_pair"] = True   # a setting, not a pin: it holds inside its provider only (core/switch.followers)
             if raiser:
-                for k in ("model", "effort"):   # not named: the choice of whoever raised it, taken at the launch (design §8.4)
-                    if k not in named and raiser.get(k):
-                        sess[k] = raiser[k]
                 # the agent may have a list it does not pass to its executors (drop_tools); what the task names with
                 # --tools stays whole
                 named = (st.get("runs") or {}).get(name, {}).get("tools") or []
@@ -2774,7 +2781,7 @@ def _session_event(st, ev, data, actions):
             # bring back a deleted session with its conversation (02.10): the same set and --resume, not a new session
             for k in ("has_history", "tools", "role", "about", "icon", "own_icon", "profile", "mode", "project",
                       "context", "solo", "parallel", "bus", "here", "owner_talks", "raised_by", "board",
-                      "handed_in", "spec", "refused"):
+                      "handed_in", "spec", "refused", "model", "effort", "model_pin", "model_pair"):
                 if old.get(k) is not None:
                     sess[k] = old[k]
             top = executors.copy_of({**sess, "worktree": data.get("worktree") or old.get("worktree")})
@@ -3988,7 +3995,7 @@ def _project_switch(st, ev, data, slug):
     else:
         proj["model"], level = engines.normalize(model, asked)
         proj["effort"] = level or None
-    for n in plan["moves"]:
+    for n in switch.followers(plan, _provider_key(st, {"model": None if model == "default" else model})):
         _apply_model(st, st["sessions"][n], model, asked, pin=False)
         _pending_drop(st, n)
     for row in plan["pinned"]:
@@ -4058,6 +4065,7 @@ def _apply_model(st, sess, model, asked, pin):
     interrupted: _respawn). pin: the owner chose it for this session himself — a pin (core/switch.py); a choice that came
     down the cascade is not. A level the new provider does not have is dropped."""
     before = _provider_key(st, sess)
+    sess.pop("model_pair", None)
     if model == "default":
         sess.pop("model", None)
         sess.pop("model_pin", None)
@@ -4092,9 +4100,10 @@ def _switch_apply(st, ev, name, sess, model, asked, decisions):
     """The choice goes to `sess` (a pin: the owner chose it) and down its cascade; `decisions` answers about the pinned ones."""
     plan = switch.plan(st, name, ev["ts"])
     _apply_model(st, sess, model, asked, pin=True)
-    for n in plan["moves"]:
+    moves = switch.followers(plan, _provider_key(st, {"model": None if model == "default" else model}))
+    for n in moves:
         _apply_model(st, st["sessions"][n], model, asked, pin=False)
-    for n in [name, *plan["moves"]]:
+    for n in [name, *moves]:
         _pending_drop(st, n)
     for row in plan["pinned"]:
         n = row["name"]
@@ -9082,7 +9091,7 @@ def _route(st, ev, data, ctx, actions):
             raise Rejected(ROUTE_TO_QUEUE.format(why=why, name=name, ref=ref))
         # the name by substance comes from the hub (owner decision 2026-10-05: it named sessions badly, like "by
         # analogy"); otherwise from the text
-        pin = {**{k: d[k] for k in ("model", "effort") if d.get(k)}, **delegations.pinned(data, catalog.codex_state(st))}   # the hub's word outranks the task's
+        pin = {**{k: d[k] for k in ("model", "effort") if d.get(k)}, **delegations.pinned(data, catalog.codex_state(st), st)}   # the owner's word at the route outranks the task's
         # the kind of work and the economy pair too: the route's own (hub route ... --work), otherwise the task's (hub task new --work)
         own = any(data.get(k) for k in ("work", "model", "effort"))
         work = data.get("work") if own else d.get("work")
@@ -9092,7 +9101,7 @@ def _route(st, ev, data, ctx, actions):
         # limit economy (core/budget.py): a task on the owner's live word or an urgent one goes at once
         live = bool(budget.mode(st) and (chain.root(st, msg["id"]) and not chain.scheduled(st, msg["id"])
                                          or msg.get("urgent")))
-        wait = executors.waits(st, name, now=ev["ts"], live=live, run=pin)
+        wait = executors.waits(st, name, now=ev["ts"], live=live, run={**pin, "work": work})
         msg.pop("held", None)
         msg["handover"] = run   # no longer deliver to the specialist: the executor takes it
         st.setdefault("runs", {})[run] = {"by": name, "task": d.get("context") or msg["text"], "message": msg["id"],

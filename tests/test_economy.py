@@ -489,8 +489,7 @@ class Economy(Core):
         self.ev("delegation.created", None, session="api-x", for_session="docs", context="check the docs", **by("docs"))
         d = max(self.st["delegations"].values(), key=lambda d: int(d["id"][1:]))
         self.assertIsNone(self.ev("message.routed", d["id"], route="executor", name="check", work="normal",
-                                  model="sonnet", effort="high", economy={"model": "sonnet", "effort": "medium"},
-                                  **by("hub")))
+                                  **by("hub")))   # (a model named here by the hub is refused: tests/test_executor_pairs.py)
         self.assertEqual(self.state_of("api-x-check"), "queued")
         self.assertIn("limit economy", self.st["runs"]["api-x-check"]["why"])
         # the "normal only" button selects by work: for a launch through hub route it is the same as for hub task run

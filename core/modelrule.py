@@ -202,6 +202,69 @@ def own(raiser, cfg):
     return {**({"model": model} if model else {}), **({"effort": effort} if effort else {})} or None
 
 
+LEVELS = {e for c in engines.CAPS.values() for e in c.efforts}
+
+
+def clean_pairs(raw):
+    """{"normal" | "risky": {model, effort}, "agents": {agent: {model, effort}}} with only what is named: an empty value,
+    another type or a level no engine has is left out. Whether the hub knows the model is asked at the launch."""
+    def one(p):
+        p = p if isinstance(p, dict) else {}
+        model, effort = p.get("model"), p.get("effort")
+        return {**({"model": model} if isinstance(model, str) and model.strip() == model and 0 < len(model) <= 120 else {}),
+                **({"effort": effort} if isinstance(effort, str) and effort in LEVELS else {})}
+    raw = raw if isinstance(raw, dict) else {}
+    agents = raw.get("agents") if isinstance(raw.get("agents"), dict) else {}
+    out = {k: one(raw.get(k)) for k in ("normal", "risky")}
+    out["agents"] = {a: got for a, p in agents.items() if isinstance(a, str) and (got := one(p))}
+    return {k: v for k, v in out.items() if v}
+
+
+def pairs_from(cfg):
+    """The owner's executor pairs as hub.json names them — no defaults, no economy pair: what is not set is inherited. The
+    core gets them as the owner.settings fact and applies them in launch()."""
+    return clean_pairs((cfg or {}).get("executors"))
+
+
+def _usable(st, model):
+    """A model string of a pair the hub knows: Claude's and Codex's by the core's gate, the others by their form."""
+    return not engines.missing_model(model) and (engines.parse(model).provider not in engines.GATED
+                                                 or catalog.known_model(model, catalog.codex_state(st)))
+
+
+def launch(st, run, raiser, levels=None):
+    """What an executor's request adds to the model and level the owner named in it (run: model, effort, work):
+    ({model, effort}, whether the setting gave any of it). The one place that chooses, for the command, a route and the
+    queue. Field by field: the owner's word (already in run), the pair of the raiser's agent (executors.agents), the pair
+    of the kind of work (no kind — normal), the choice of whoever raised it. A pair with a model of another provider than
+    the executor's own (the named model's, else the raiser's) is passed over whole: the setting never changes the
+    provider. levels: the levels the chosen model has, from its engine's list (the daemon's fact); None — not known, the
+    engine's levels decide. Read when the executor rises: the raiser may have moved while the request waited."""
+    out, named = {}, {k: run[k] for k in ("model", "effort") if run.get(k)}
+    up = (st.get("sessions") or {}).get(raiser or "") or {}
+    pairs = (st.get("owner") or {}).get("pairs") or {}
+    if pairs:
+        choice = engines.parse(named.get("model"))
+        provider = choice.provider or engines.next_provider(st, up)
+        kind = run.get("work") if run.get("work") in ("normal", "risky") else "normal"
+        for p in ((pairs.get("agents") or {}).get(agent_of(st, raiser)), pairs.get(kind)):
+            model, effort = (p or {}).get("model") or "", (p or {}).get("effort") or ""
+            if model and (not _usable(st, model) or engines.provider_of(model) != provider):
+                continue
+            model, effort = engines.normalize(model, effort)
+            if model and "model" not in named and "model" not in out:
+                out["model"] = model
+            if effort and effort in engines.caps(provider).efforts and (levels is None or effort in levels) \
+                    and not (named.get("effort") or choice.effort or out.get("effort")):
+                out["effort"] = effort
+    own = bool(out)
+    for k in ("model", "effort"):   # not named and not set: the choice of whoever raised it (design §8.4)
+        if k not in named and k not in out and up.get(k):
+            out[k] = up[k]
+    return out, own and "model" not in named or bool(up.get("model_pair") and "model" not in named
+                                                     and out.get("model") == up.get("model"))
+
+
 def agent_of(st, name):
     """Whose executors the session `name` raises with hub task run — the key of own(): the session itself, or, when it
     is an executor (role executor without a backlog), the lead on top of its chain (raised_by up to an agent, a
@@ -282,8 +345,10 @@ def rule(cfg, width=118):
     refusal: a session's process reads English, the owner's terminal his language)."""
     from core import i18n
 
-    def show(work):
-        return ", ".join(x for x in pair(work, cfg) if x) or i18n.t("core.modelrule.same")
+    held = pairs_from(cfg)
+
+    def show(work):   # only what the owner set: with nothing set the executor takes its raiser's choice (launch)
+        return ", ".join((held.get(work) or {}).values()) or i18n.t("core.modelrule.same")
     text = i18n.t("core.modelrule.rule", risky=i18n.t("core.modelrule.risky_when"), risky_pair=show("risky"),
                   normal_pair=show("normal"))
     lines, line = [], ""

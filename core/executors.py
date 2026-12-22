@@ -377,6 +377,9 @@ def waits(st, raiser, owner_ok=False, force=False, extra=0, now=None, extra_all=
     the request itself (hub task run), not a queue pass: the pause lets through only it, by the owner's word, and hub task go;
     index — places(st) of this queue pass (the same counts without a walk of the state per request)."""
     from core import engines
+    if run and sleeper is None and (st.get("owner") or {}).get("pairs"):   # the model it will rise on (an engine's limit may be per group)
+        from core import modelrule
+        run = {**run, "model": run.get("model") or modelrule.launch(st, run, raiser)[0].get("model")}
     provider, model = engines.queue_target(st, run or {}, st["sessions"].get(raiser or ""), sleeper)
     held = budget_waits(st, owner_ok, now, live, index["mode"] if index else Ellipsis) if engines.queue_uses_budget(st, provider) else None
     if held:   # before the pause: the budget reason code is counted by the saving card and the mini-hub (budget.view)
@@ -523,14 +526,16 @@ def position(st, name):
     return sum(1 for r in runs.values() if r.get("state") == "queued" and (r.get("ts") or 0) <= mine)
 
 
-def events_for(st, name, run, cwd, worktree, here=False, repo_tools=()):
+def events_for(st, name, run, cwd, worktree, here=False, repo_tools=(), levels=None):
     """The events with which the daemon raises an executor: the session and its task. here — it works right in the ready
     copy cwd (`--here`): the copy is not its own, cleanup does not touch it. repo_tools — those of the task's --tools
-    that its folder's .mcp.json brings anyway (catalog.repo_tools): no request to the owner for them, the brief says so."""
+    that its folder's .mcp.json brings anyway (catalog.repo_tools): no request to the owner for them, the brief says so.
+    levels — the levels its model has, when the engine's list is known (modelrule.launch)."""
     raiser = run.get("by")
+    levels = {} if levels is None else {"levels": list(levels)}
     if run.get("message"):   # raised by the core for a busy specialist: its waiting message passes to the executor
         session = {"session_id": str(uuid.uuid4()), "executor": True, "raised_by": raiser, "cwd": cwd,
-                   "about": run["task"].strip().splitlines()[0][:120], "takes": run["message"]}
+                   "about": run["task"].strip().splitlines()[0][:120], "takes": run["message"], **levels}
         session.update({k: run[k] for k in ("model", "effort") if run.get(k)})
         if worktree:
             session["worktree"] = worktree
@@ -559,7 +564,7 @@ def events_for(st, name, run, cwd, worktree, here=False, repo_tools=()):
                   f"(`hub direction {backlog} task edit …`) and in the task record.")
     session = {"session_id": str(uuid.uuid4()), "executor": True, "raised_by": raiser, "cwd": cwd,
                "about": run["task"].strip().splitlines()[0][:120],
-               **{k: run[k] for k in ("model", "effort") if run.get(k)}}
+               **{k: run[k] for k in ("model", "effort") if run.get(k)}, **levels}
     if repo_tools:
         session["repo_tools"] = list(repo_tools)   # a fact of the daemon about the disk (reducer: only from the core)
     if worktree:

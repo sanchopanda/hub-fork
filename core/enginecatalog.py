@@ -443,6 +443,13 @@ def _spare(provider):
     return [{"id": m, "label": m.capitalize(), "efforts": list(engines.caps(provider).efforts)} for m in catalog.MODELS]
 
 
+def levels(state_dir, model):
+    """The levels one model has, by its engine's list as kept on disk (never runs a program); None — not known."""
+    choice = engines.parse(model)
+    listed = _cached(state_dir, choice.provider)[0] if choice.model else None
+    return next((list(m.get("efforts") or []) for m in listed or [] if isinstance(m, dict) and m.get("id") == choice.model), None)
+
+
 def claude_models(state_dir):
     """(models, whether Claude Code itself listed them): its last good answer whatever its age, else the standard aliases.
     Reads the file only — for the snapshot, the settings and the commands; the page server keeps it fresh (keep)."""

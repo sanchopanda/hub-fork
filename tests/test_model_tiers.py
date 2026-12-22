@@ -118,7 +118,8 @@ class Rule(unittest.TestCase):
         self.assertIn(i18n.t("core.modelrule.risky_when"), flat(modelrule.rule({})))
 
     def test_the_settings_tab_offers_both_pairs_and_empty(self):
-        for work, (model, effort) in (("normal", ("sonnet", "high")), ("risky", ("opus", "medium"))):
+        # fork: not set is empty (as whoever raised it), the page shows no pair that is not in effect
+        for work, (model, effort) in (("normal", ("", "")), ("risky", ("", ""))):
             m, e = settings.KEYS[f"executors.{work}.model"], settings.KEYS[f"executors.{work}.effort"]
             self.assertEqual((m[3], e[3]), (model, effort))
             self.assertEqual(settings.validate(f"executors.{work}.model", ""), ("", None))

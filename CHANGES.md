@@ -6,6 +6,15 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-22 — An executor runs on the model you set for executors, not on the model of whoever raised it. The pairs of
+  Settings → Executors (hub.json `executors.normal`, `executors.risky`, and one agent's own `executors.agents.<agent>`)
+  work again: a lead on Opus with `sonnet, high` set raises executors on Sonnet. The order: the model you name yourself,
+  the agent's own pair, the pair of the kind of work, the model of whoever raised it. A pair works only on the same
+  provider: a lead on Codex, Antigravity or OpenCode with a Claude pair raises executors on its own model as before. It is a
+  setting, not a pin: when you move a lead to another provider the executor goes along, and a change inside the provider
+  leaves it. Executors raised earlier keep their model. An empty row now reads "as whoever raised it"; the pair for limit
+  saving stays off. Also: `hub route … --model` from a session is refused without your word, and an executor brought back
+  with `hub session revive` keeps its model. Restart the hub after the update.
 - 2026-12-22 — An Antigravity session no longer loses its first task when the hub's instructions are long. agy passes at most
   192000 bytes of one message to the model and drops the end without a word, and the task stood at the end. Instructions
   longer than 100000 bytes now go in parts by agy's own `SessionStart` hook, whole and with no extra turn; the hook is in the
@@ -120,6 +129,9 @@ attaches to each session's next message only what it has not seen yet; the page 
 - 2026-12-07 — started from icons8/hub v1.13.0 (de97a60).
 
 ### For sessions
+- An executor's model comes from the owner's setting for its kind of work (`--work normal|risky`), not from yours. Yours is
+  taken when the setting is empty or names another provider. Name the kind honestly and do not pass `--model`/`--effort`
+  without the owner's word: the core refuses it, on `hub route` too. `hub task run --help` shows the pairs set here.
 - The owner asks for a password or a key you have in the hub: give the link to its card, `[<name>](#/settings/secrets/<name>)`
   (`hub secret list` prints it ready), and never the value. They copy it there.
 - `hub secret fill <name>` works on any site of the agents' browser: click into the form field and run it. A secret has no

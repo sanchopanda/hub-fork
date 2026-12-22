@@ -207,8 +207,8 @@ def routed_task(st, ref):
 
 def pin_flags(words, need=False, task=None):
     """Executor model and effort from the command words: (data, remaining words). A session names the kind of work,
-    `--work normal|risky`, and the pair is taken from "Settings -> General -> Advanced -> Executors" (owner decision
-    2026-10-13), or is the agent's own one (`executors.agents.<agent>`), which replaces the kind; `--model M --effort E`
+    `--work normal|risky`, and the core takes the pair from "Settings -> General -> Advanced -> Executors" (owner decision
+    2026-10-13), or the agent's own one (`executors.agents.<agent>`), which replaces the kind; `--model M --effort E`
     is an explicit pair (owner from the terminal) and wins over the kind. need: a session raises an executor: without
     a kind (and without a pair on the task dN) it is refused with the rule and nothing goes to the core. task: a
     lambda giving the task when the executor is routed to it (`hub route dN|mN`, made by the hub or the owner; mN — the
@@ -249,8 +249,9 @@ def pin_flags(words, need=False, task=None):
         kind = work if work is not None else (task or {}).get("work")
         saved = work is not None or (task or {}).get("economy")
         eco = modelrule.economy(cfg, mine) if kind == "normal" and saved and not pin else None
-        # fork: the kind of work no longer picks a model — an executor takes the choice of whoever raised it, and only the
-        # owner's own `--model/--effort` names one (core/switch.may_choose); the pairs and the economy stay unused
+        # fork: the command sends the kind of work, not its pair: the core itself puts the owner's setting on the executor
+        # when it rises (core/modelrule.launch), and a model sent from here would be the owner's word (core/switch.may_choose).
+        # The economy pair stays unused
         pin = {**pin, **({"work": kind} if kind else {})}
         eco = by_work = None
     return pin, words

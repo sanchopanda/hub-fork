@@ -279,7 +279,7 @@ class Settings(Temp):
         self.assertIsNone(settings.validate("executors.risky.model", "codex/gpt-a", "en")[0])
         self.assertEqual(settings.validate("executors.risky.model", "opus", "en", {}), ("opus", None))
         rows = {r["key"]: r for r in settings.view({}, {}, "en", agents=["maps"])}
-        self.assertEqual(rows["executors.normal.model"]["value"], "sonnet")
+        self.assertEqual(rows["executors.normal.model"]["value"], "")   # not set: as whoever raised it
         self.assertIn("opus", rows["executors.normal.model"]["choices"])
         self.assertIn("model", rows)
 
@@ -305,9 +305,9 @@ class Settings(Temp):
         for key in ("executors.normal.model", "executors.economy.model", "executors.agents.maps.model"):
             self.assertEqual(rows[key]["choices"], ["", "codex/gpt-a", "codex/gpt-b"], key)
         self.assertEqual((rows["executors.normal.model"]["value"], rows["executors.normal.effort"]["value"]),
-                         ("", "medium"))
+                         ("", ""))
         self.assertEqual((rows["executors.risky.model"]["value"], rows["executors.risky.effort"]["value"]),
-                         ("", "high"))
+                         ("", ""))
         self.assertEqual(rows["executors.economy.model"]["value"], "")
         self.assertNotIn("model", rows)
         self.assertNotIn("effort", rows)

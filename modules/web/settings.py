@@ -115,10 +115,10 @@ S = [
     ("promise", "watch", "bool", False, "", False, "promise_enabled", False, None, True),
 ]
 # model and effort of an executor by the kind of work the session names (--work normal|risky): sessions name the kind,
-# the model comes from the settings; empty — the core passes no flag, and claude uses the model of its own endpoint
+# the model comes from the settings; empty — the executor takes the choice of whoever raised it
 _AT = next(i for i, row in enumerate(S) if row[4] == CRITIC)   # right after "Sessions", before the module groups
 for _work, _what, _when in reversed(modelrule.LABELS):
-    _model, _effort = modelrule.DEFAULTS()[_work]
+    _model = _effort = ""   # not set: as whoever raised it (core/modelrule.launch), no pair of the core's own
     S[_AT:_AT] = [
         (f"executors.{_work}.model", "hub", "enum", _model, EXECUTORS, False, f"executors_{_work}_model", True,
          [""] + modelrule.MODELS),
@@ -475,10 +475,6 @@ def view(cfg, watch, lang=None, admit_now=None, agents=(), codex_models=None, cl
         if on and not (lambda v: KEYS[on][3] if v is None else v)(_get(cfg, on)):
             continue
         where, kind, default = row[1], row[2], row[3]
-        work = key.split(".")
-        if len(work) == 3 and work[0] == "executors" and work[1] in ("normal", "risky"):
-            # the default is computed from the environment now (own endpoint — empty), not at module import
-            default = modelrule.DEFAULTS(cfg, codex_models or [])[work[1]][work[2] == "effort"]
         if key in ("executors.economy.model", "executors.economy.effort") and modelrule.codex_only(cfg):
             default = modelrule.ECONOMY(cfg)[key.endswith("effort")]
         if key == "title":

@@ -19,8 +19,8 @@ import time
 import uuid
 
 import platforms
-from core import handoff, projects, admit, appwatch, askexpired, board, budget, busd, busstate, catalog, codexslot, configwatch, coretext, corewrite, cutout, delegations, executors, forms, i18n, journal, limitresume, lock, limitsboard, mcplogin, \
-    mcpwatch, minihub, modrun, modstate, modules, news, oldlayout, owner, parking, profcap, profiles, providers, redact, reducer, restart, schedule, specmode, spool, \
+from core import handoff, projects, admit, appwatch, askexpired, board, budget, busd, busstate, catalog, codexslot, configwatch, coretext, corewrite, cutout, delegations, enginecatalog, executors, forms, i18n, journal, limitresume, lock, limitsboard, mcplogin, \
+    mcpwatch, minihub, modelrule, modrun, modstate, modules, news, oldlayout, owner, parking, profcap, profiles, providers, redact, reducer, restart, schedule, specmode, spool, \
     statemark, system, taskrec, workspace, zones
 from core import machines, ownclaude, questions, runjobs
 from core.machines import LIVE
@@ -1415,6 +1415,9 @@ class Hub:
         drops = executors.drop_tools_from(self.config)   # tools an agent's executors do not inherit (none by default)
         if drops or own.get("drop_tools"):
             want["drop_tools"] = drops
+        pairs = modelrule.pairs_from(self.config)   # the executors' models by the kind of work (none set — nothing here)
+        if pairs or own.get("pairs"):
+            want["pairs"] = pairs
         # parallelism (core/minihub.py) — always: the first event with it marks the boundary of the new rules in the journal
         ex = self.config.get("executors") if isinstance(self.config.get("executors"), dict) else {}
         want["parallel"] = minihub.parallel_of(ex.get("parallel"))
@@ -1434,9 +1437,9 @@ class Hub:
         if (own.get("question_days", 0), own.get("tz"), own.get("compact_wake", True), own.get("compact_min") or parking.COMPACT_MIN_TOKENS,
                 own.get("executors") or {}, own.get("parallel"), budget.gate(self.state), own.get("mcp_confirm") or [],
                 own.get("drop_tools") or {}, owner.review_of(own.get("review")), bool(own.get("mcp_reconnect_hold")),
-                own.get("compact_min_for") or {}) != \
+                own.get("compact_min_for") or {}, own.get("pairs") or {}) != \
                 (days, tz, want["compact_wake"], want["compact_min"], caps, want["parallel"], want["budget_gate"],
-                 want["mcp_confirm"], drops, owner.review_of(want.get("quiet_review")), hold, compact_for):
+                 want["mcp_confirm"], drops, owner.review_of(want.get("quiet_review")), hold, compact_for, pairs):
             self.record("owner.settings", data=want)
         env = getattr(self.host, "env", None)
         if isinstance(env, dict):   # applies from the next session start
@@ -2770,7 +2773,7 @@ class Hub:
                                       cwd or base, raiser.get("project") or "all")   # the folder's .mcp.json: no card for those
             for type, entity, data in executors.events_for(self.state, name, run, cwd=cwd or base,
                                                            worktree=info if cwd else None, here=bool(run.get("here")),
-                                                           repo_tools=have):
+                                                           repo_tools=have, levels=self.pair_levels(run)):
                 self.record(type, entity, data)
                 if type == "session.requested" and \
                         (self.state["sessions"].get(name) or {}).get("session_id") != data["session_id"]:
@@ -2779,6 +2782,15 @@ class Hub:
                     self.record("task.run_failed", name, coretext.put({}, "reason", coretext.T(
                         "core.daemon.name_taken", "name {name} is taken by another session").format(name=name)))
                     break
+
+    def pair_levels(self, run):
+        """The levels of the model this executor rises on, from its engine's kept list: the owner's setting may name one the
+        model lacks. None — no setting, or the list is not known."""
+        if not (self.state.get("owner") or {}).get("pairs"):
+            return None
+        model = run.get("model") or modelrule.launch(self.state, run, run.get("by"))[0].get("model") or \
+            (self.state.get("engine_routing") or {}).get("model")
+        return enginecatalog.levels(self.state_dir, model)
 
     # how long a tick waits for the executors' working copies (all together): a small repo — spawn in the same tick, a big one — git
     # continues in the background

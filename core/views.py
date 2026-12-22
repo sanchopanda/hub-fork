@@ -581,6 +581,8 @@ class Reader:
                              "current_provider": current_provider(st, s), "process_live": s["state"] in machines.LIVE,
                              # the owner chose its model himself (core/switch.py): a change at its parent asks about it
                              "model_pin": bool(s.get("model_pin")),
+                             # an executor on the owner's setting for executors: it follows only to another provider
+                             **({"model_pair": True} if s.get("model_pair") else {}),
                              # what the page and the clients read from the session's info; the rest (the built-in command
                              # list, plugins, cwd, MCP — hundreds of KB for the whole fleet) stays in the state
                              "info": {k: v for k, v in (s.get("info") or {}).items() if k in INFO_SHOWN} if s.get("info") else s.get("info"),
