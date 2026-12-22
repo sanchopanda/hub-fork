@@ -288,7 +288,9 @@ class LiveJournal(unittest.TestCase):
         write(self.path, old_journal())
         journal.save_state(self.state, reducer.replay(old_journal()))
         os.makedirs(os.path.join(self.state, "cache"))
-        for name in (tail.CACHE, tail.SESSION_CACHE):   # hub show's parse: the owner's and the sessions'
+        # hub show's parse: the owner's and the sessions', and the search's of both
+        for name in (tail.CACHE, tail.SESSION_CACHE, tail.FULL_CACHE, tail.FULL_SESSION_CACHE,
+                     os.path.join("cache", ".show.cut")):   # and a write of it that was cut off
             with open(os.path.join(self.state, name), "wb") as f:
                 f.write(GH.encode())
         for name in (reader_cache.STORE, os.path.join("cache", ".web-reader.cut")):   # the page's reader checkpoint

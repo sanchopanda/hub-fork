@@ -309,10 +309,17 @@ def _cache_key(state_dir):
     return key
 
 
+# what a saved hub show reader is: raised when views.Reader or this file's layout changes so that an older one would read
+# wrong (a field the code adds is caught by itself: _fits). Any other change of the code goes on with the saved reader —
+# its rows stay as they were drawn, its state becomes the core's (_adopt). It was the code's mtime: every update of
+# reducer.py or views.py threw the parse away, and a cold one took minutes on a big hub (12.26)
+FORMAT = 2
+
+
 def _code():
-    """The feed rules changed (a hub update) - what was parsed by the old ones is no good."""
+    """The code that folds and draws (its files' mtimes): a change means the saved reader's state is taken from the core."""
     from core import reducer
-    stamp = [i18n.current()]   # the feed captions are in the process language
+    stamp = []
     for mod in (views, reducer):
         try:
             stamp.append(os.stat(mod.__file__).st_mtime_ns)
@@ -321,41 +328,50 @@ def _code():
     return tuple(stamp)
 
 
-def cached(state_dir, full=False):
-    """The journal reader (views.Reader) with the feeds of all sessions as of now. full — every row the journal holds
-    (`hub show --grep`): the feeds are not cut to the last TIMELINE_LIMIT rows and the fold starts at the journal's first
-    line, not at the last snapshot (views.recent); without it the feeds are the recent ones (`hub show`)."""
-    import hashlib
-    import hmac
-    import pickle
-    import tempfile
-    path = os.path.join(state_dir, "journal.jsonl")
-    store = os.path.join(state_dir, (FULL_SESSION_CACHE if full else SESSION_CACHE) if os.environ.get("HUB_SESSION")
-                         else FULL_CACHE if full else CACHE)
-    key = (journal.identity(path), _code())
+def _state_stamp(state_dir):
+    """The core's state file as written (mtime, size); None — there is none."""
     try:
-        secret = _cache_key(state_dir)
+        st = os.stat(os.path.join(state_dir, journal.STATE_FILE))
     except OSError:
-        secret = None   # no key - no cache: the journal is read whole
+        return None
+    return st.st_mtime_ns, st.st_size
+
+
+def _fits(reader):
+    """A saved reader has every field this code's Reader has (an older one lacks a new field: parse anew)."""
+    return isinstance(reader, views.Reader) and set(vars(views.Reader())) <= set(vars(reader))
+
+
+def _adopt(state_dir, reader):
+    """The state of the core at the place the reader stands (the state file + the journal after it, folded by this code),
+    as the page does (Tail.adopt_core_state): after a parse anew, after a code change (the saved fold was made by older
+    code) and for a new state file at most every ADOPT_EVERY. A lean reader sets the removed sessions' records aside,
+    and a fact that looks one up through another record (core.archived: the executor of a task) folds differently
+    there with no refusal to tell it; the state the reader answers `hub show mN|dN` from is the core's again. False —
+    no state file that fits (ahead of the reader, another journal): the next call tries again."""
+    seq = reader.state.get("seq")
     try:
-        if secret is None:
-            raise ValueError("no key")
-        with open(store, "rb") as f:
-            sig, blob = f.read(32), f.read()
-        if not hmac.compare_digest(sig, hmac.new(secret, blob, hashlib.sha256).digest()):
-            raise ValueError("not signed by this hub")   # a foreign or an old cache - parse anew
-        saved = pickle.loads(blob)
-        if saved["key"] != key:
-            raise ValueError("another journal or other rules")
-        reader, offset = saved["reader"], saved["offset"]
-    except Exception:  # noqa: BLE001 - no file, broken, or stale: parse anew
-        reader, offset = views.Reader(limit=FULL_LIMIT if full else None), 0
+        core = journal.state_at(state_dir, seq) if isinstance(seq, int) else None
+    except Exception:  # noqa: BLE001 - a broken state file: the reader's own fold stays
+        core = None
+    if not isinstance(core, dict):
+        return False
+    reader.state = core
+    reader._shelve()
+    return True
+
+
+def _lines(path, offset, ino):
+    """The whole lines of journal file ino from offset: (events, bytes taken); None — path is another file now (rotated
+    since ino was taken: offset is a place in the other one). ino None — whatever file is there."""
     try:
         with open(path, "rb") as f:
+            if ino is not None and os.fstat(f.fileno()).st_ino != ino:
+                return None
             f.seek(offset)
             chunk = f.read()
     except FileNotFoundError:
-        return reader
+        return [], 0
     end = chunk.rfind(b"\n") + 1   # whole lines only: a half-written one will be read next time
     events = []
     for line in chunk[:end].split(b"\n"):
@@ -364,14 +380,125 @@ def cached(state_dir, full=False):
                 events.append(json.loads(line))
             except ValueError:
                 pass
-    if not events:
-        return reader
-    reader.feed_all(events if offset or full else views.recent(events))
-    if secret is None:
+    return events, end
+
+
+def _fresh(path, ino, full, code):
+    """A parse anew: (reader, offset, adopted, changed) or None (rotated under it). Lean; a fact the core accepted that
+    does not fold with the records set aside — once more keeping them all, and they lie aside again from the next
+    snapshot on (a refusal by this code of what an older hubd accepted would otherwise make every parse a double one)."""
+    for lean in (True, False):
+        reader = views.Reader(limit=FULL_LIMIT if full else None, lean=lean)
+        got = _lines(path, 0, ino)
+        if got is None:
+            return None
+        events, end = got
+        if events:
+            reader.feed_all(events if full else views.recent(events))
+        if not reader.diverged:
+            break
+    reader.lean = True
+    return reader, end, (code, None, 0.0), bool(events)
+
+
+def _mark(saved):
+    """What the saved reader's state is: (the code that folded it, the core's state file it took or None, when)."""
+    got = saved.get("adopted")
+    return tuple(got) if isinstance(got, (tuple, list)) and len(got) == 3 else (None, None, 0.0)
+
+
+def _go_on(state_dir, path, saved, ino, code, full):
+    """The saved reader brought to the journal's end: (reader, offset, adopted, changed) or None — parse anew (another
+    journal it cannot go on into, rotated under it, or a fact folded otherwise with records set aside)."""
+    from core import reducer
+    reader, offset, adopted, changed = saved["reader"], saved["offset"], _mark(saved), False
+    if saved["ino"] != ino:
+        # hub journal scrub started this journal: what the reader carried over is not masked
+        got = None if full or journal.scrubbed(path) else journal.go_on(path, saved["ino"], offset, ino)
+        if got is None:
+            return None
+        events, offset = got   # next comes the "rotate" snapshot: the state is the core's, the feeds stay
+        reader.feed_all(events)
+        reader.drop_removed()
+        changed = True
+    if adopted[0] != code:
+        # the code changed: the new lines fold on the core's state (its migrations, its new keys), not on what the older
+        # code made of it; a state file ahead of the reader — the load every state goes through, the records aside too
+        stamp = _state_stamp(state_dir)
+        if stamp is not None and _adopt(state_dir, reader):
+            adopted = (code, stamp, time.time())
+        else:
+            reader.state = reducer.loaded({**reducer.empty(), **reader.whole()})
+            reader._shelve()
+            adopted = (code, None, 0.0)
+        changed = True
+    got = _lines(path, offset, ino)
+    if got is None:
+        return None
+    events, end = got
+    if events:
+        reader.feed_all(events)
+    if reader.diverged:
+        return None
+    return reader, offset + end, adopted, changed or bool(events)
+
+
+def cached(state_dir, full=False, again=True):
+    """The journal reader (views.Reader) with the feeds of all sessions as of now. full — every row the journal holds
+    (`hub show --grep`): the feeds are not cut to the last TIMELINE_LIMIT rows and the fold starts at the journal's first
+    line, not at the last snapshot (views.recent); without it the feeds are the recent ones (`hub show`), and the saved
+    reader goes on across a rotation of the journal (journal.go_on, as the page's): the search would find the carried
+    rows twice, in its feeds and in the archive (core/history.py)."""
+    import hashlib
+    import hmac
+    import pickle
+    import tempfile
+    path = os.path.join(state_dir, "journal.jsonl")
+    store = os.path.join(state_dir, (FULL_SESSION_CACHE if full else SESSION_CACHE) if os.environ.get("HUB_SESSION")
+                         else FULL_CACHE if full else CACHE)
+    ino, code, lang = journal.identity(path), _code(), i18n.current()   # the feed captions are in the process language
+    try:
+        secret = _cache_key(state_dir)
+    except OSError:
+        secret = None   # no key - no cache: the journal is read whole
+    saved = None
+    try:
+        if secret is None:
+            raise ValueError("no key")
+        with open(store, "rb") as f:
+            sig, blob = f.read(32), f.read()
+        if not hmac.compare_digest(sig, hmac.new(secret, blob, hashlib.sha256).digest()):
+            raise ValueError("not signed by this hub")   # a foreign or an old cache - parse anew
+        saved = pickle.loads(blob)
+        if (saved.get("format"), saved.get("lang")) != (FORMAT, lang) or not _fits(saved.get("reader")):
+            saved = None   # another layout or language
+    except Exception:  # noqa: BLE001 - no file, broken, foreign: parse anew
+        saved = None
+    got = None
+    if saved is not None:
+        try:
+            got = _go_on(state_dir, path, saved, ino, code, full)
+        except Exception:  # noqa: BLE001 - this code fails on what an older one saved: parse anew, not fail every call
+            got = None
+    if got is None:
+        got = _fresh(path, ino, full, code)
+    if got is None:   # the journal was rotated between taking its identity and reading it: once more, on the new file
+        if again:
+            return cached(state_dir, full, again=False)
+        return _fresh(path, None, full, code)[0]   # and again: what is there now, not saved (its file is not known)
+    reader, offset, adopted, changed = got
+    now, stamp = time.time(), _state_stamp(state_dir)
+    # the core's state: none taken yet, or a newer file — at most every ADOPT_EVERY (the page's pace): each take reads
+    # the whole file and folds the journal after it with every record
+    if stamp is not None and (adopted[1] is None or adopted[1] != stamp and abs(now - adopted[2]) >= ADOPT_EVERY) \
+            and _adopt(state_dir, reader):
+        adopted, changed = (code, stamp, now), True
+    if secret is None or not changed:
         return reader
     try:
         os.makedirs(os.path.dirname(store), exist_ok=True)
-        blob = pickle.dumps({"key": key, "offset": offset + end, "reader": reader}, protocol=pickle.HIGHEST_PROTOCOL)
+        blob = pickle.dumps({"format": FORMAT, "lang": lang, "ino": ino, "offset": offset, "reader": reader,
+                             "adopted": adopted}, protocol=pickle.HIGHEST_PROTOCOL)
         fd, tmp = tempfile.mkstemp(dir=os.path.dirname(store), prefix=".show.")
         with os.fdopen(fd, "wb") as f:
             f.write(hmac.new(secret, blob, hashlib.sha256).digest() + blob)

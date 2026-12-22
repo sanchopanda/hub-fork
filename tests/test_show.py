@@ -11,6 +11,7 @@ import time
 import types
 import unittest
 
+import platforms
 from core import i18n, journal, views
 
 HUB = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin", "hub")
@@ -610,6 +611,253 @@ class Cache(unittest.TestCase):
                 mock.patch.object(views.Reader, "feed_all", side_effect=AssertionError("folded the journal")):
             self.assertFalse(self.tail.known(self.state, "nope"))
             self.assertTrue(self.tail.known(self.state, "other"))
+
+    def fed(self, **kw):
+        """The events the next cached() folds, and its reader."""
+        from unittest import mock
+        fed, real = [], views.Reader.feed_all
+        with mock.patch.object(views.Reader, "feed_all", lambda r, evs, last=None: (fed.extend(evs), real(r, evs)) and None):
+            reader = self.tail.cached(self.state, **kw)
+        return [e["type"] for e in fed], reader
+
+    def test_a_code_update_keeps_the_parse_and_takes_the_cores_state(self):
+        # the key was the mtime of reducer.py and views.py: every update threw the parse away, and a session's hub show
+        # folded the day's journal for minutes (12.26). Now the parse goes on, and its state becomes the core's
+        from core import reducer
+        from unittest import mock
+        self.tail.cached(self.state)
+        self.j.append("session.said", "other", {"text": "second reply"})
+        core = reducer.replay(journal.read(self.j.path))
+        core["sessions"]["other"]["about"] = "drawn by the core"   # what only the core's state has
+        journal.save_state(self.state, core)
+        with mock.patch.object(self.tail, "_code", lambda: ("updated",)):
+            types, reader = self.fed()
+            self.assertEqual(types, ["session.said"])
+            self.assertEqual(reader.state["sessions"]["other"].get("about"), "drawn by the core")
+            self.assertIn("second reply", "\n".join(views.show(reader, "other")))
+            self.assertEqual(self.fed()[0], [])   # taken once: the next call reads nothing anew
+
+    def test_a_new_layout_of_the_reader_parses_anew(self):
+        from unittest import mock
+        self.tail.cached(self.state)
+        with mock.patch.object(self.tail, "FORMAT", self.tail.FORMAT + 1):
+            self.assertEqual(len(self.fed()[0]), len(EVENTS))
+        real = views.Reader.__init__
+
+        def more(r, *a, **kw):   # a field the code added: a saved reader without it is not taken
+            real(r, *a, **kw)
+            r.added = {}
+        self.tail.cached(self.state)
+        with mock.patch.object(views.Reader, "__init__", more):
+            self.assertEqual(len(self.fed()[0]), len(EVENTS))
+
+    def test_the_parse_goes_on_across_a_rotation(self):
+        from core import reducer
+        self.tail.cached(self.state)
+        self.j.append("session.said", "site-build", {"text": "before the rotation"})
+        journal.rotate(self.state, reducer.replay(journal.read(self.j.path)), keep=1, per_session=1)
+        j = journal.Journal(os.path.join(self.state, "journal.jsonl"))
+        j.append("session.said", "site-build", {"text": "after the rotation"})
+        types, reader = self.fed()
+        # the archive's line it had not read, the "rotate" snapshot, the new line: not the whole new journal
+        self.assertEqual(types, ["session.said", "core.snapshot", "session.said"])
+        text = "\n".join(views.show(reader, "site-build"))
+        for said in ("Generation done", "before the rotation", "after the rotation"):
+            self.assertIn(said, text)
+
+    def test_a_saved_parse_this_code_fails_on_is_parsed_anew(self):
+        # the key no longer throws a parse away on an update: one the new code cannot go on with must not fail every call
+        from unittest import mock
+        self.tail.cached(self.state)
+        self.j.append("session.said", "other", {"text": "second reply"})
+        with mock.patch.object(self.tail, "_go_on", side_effect=AttributeError("a field the old parse lacks")):
+            types, reader = self.fed()
+        self.assertEqual(len(types), len(EVENTS) + 1)
+        self.assertIn("second reply", "\n".join(views.show(reader, "other")))
+
+    def test_a_rotation_between_the_identity_and_the_read_reads_the_new_file(self):
+        from unittest import mock
+        real, calls = journal.identity, []
+
+        def stale(path):   # the first look sees the file before a rotation
+            calls.append(path)
+            return 1 if len(calls) == 1 else real(path)
+        with mock.patch.object(journal, "identity", stale):
+            reader = self.tail.cached(self.state)
+        self.assertTrue(views.show(reader, "site-build"))
+        self.assertEqual(len(calls), 2)
+        with open(os.path.join(self.state, self.tail.CACHE), "rb") as f:
+            self.assertTrue(f.read())   # written for the file it read
+
+
+class Lean(unittest.TestCase):
+    """hub show's reader sets the records of the sessions a snapshot holds as removed aside (views.Reader lean): the core
+    keeps every session that ever was, and a fold looks at each on every event. The feeds and the state it gives are
+    the same as a reader that keeps them: a fact about a session set aside folds with its record."""
+    def test_the_same_feeds_and_state(self):
+        from core import reducer
+        own = {"channel": "cli", "owner": True}
+        steps = [("session.requested", n, {"session_id": f"s-{n}", "cwd": f"/home/x/{n}", **own}) for n in ("maps", "tiles")]
+        steps += [("session.started", n, {"session_id": f"s-{n}"}) for n in ("maps", "tiles")]
+        steps += [("session.said", "tiles", {"text": "cached zoom 3"}),
+                  ("session.ended", "tiles", {"reason": "logout"}),
+                  ("session.remove_requested", "tiles", own)]
+        st, seq, events = reducer.empty(), 0, []
+
+        def put(type, entity, data):
+            nonlocal st, seq
+            seq += 1
+            e = {"seq": seq, "ts": 1790740000 + seq, "src": "t", "type": type, "entity": entity, "data": data}
+            st, _, why = reducer.reduce(st, e)
+            self.assertIsNone(why, e)
+            events.append(e)
+        for step in steps:
+            put(*step)
+        seq += 1
+        events.append({"seq": seq, "ts": 1790740000 + seq, "type": "core.snapshot", "entity": None,
+                       "data": {"state": json.loads(json.dumps(st))}})
+        put("session.said", "maps", {"text": "drew the coast"})
+        put("session.requested", "tiles", {"session_id": "s-tiles", "cwd": "/home/x/tiles", "revive": True, **own})
+        put("session.started", "tiles", {"session_id": "s-tiles"})
+        put("session.said", "tiles", {"text": "back on zoom 4"})
+        readers = [views.Reader(), views.Reader(lean=True)]
+        for r in readers:
+            r.feed_all(events, last="accepted")
+        plain, lean = readers
+        self.assertNotIn("tiles", lean.shelf)   # brought back by the revive
+        strip = lambda tl: {n: [{k: v for k, v in it.items() if k not in ("k", "rev")} for it in line]   # noqa: E731
+                            for n, line in tl.items()}
+        self.assertEqual(strip(lean.timelines), strip(plain.timelines))
+        self.assertEqual(lean.whole(), plain.state)
+        self.assertIn("back on zoom 4", "\n".join(views.show(lean, "tiles")))
+
+    def test_a_message_to_a_removed_executor_reaches_its_raiser_in_the_feed(self):
+        # the event names the session in data.to, not as its entity: its record comes back for it all the same
+        from core import reducer
+        own = {"channel": "web", "owner": True}
+        st, seq, events = reducer.empty(), 0, []
+
+        def put(type, entity=None, **data):
+            nonlocal st, seq
+            seq += 1
+            e = {"seq": seq, "ts": 1790740000 + seq, "src": "t", "type": type, "entity": entity, "data": data}
+            st, _, why = reducer.reduce(st, e)
+            self.assertIsNone(why, e)
+            events.append(e)
+        put("session.requested", "hub", cwd="/home/x/hub", session_id="s-h", kind="hub", **own)
+        put("session.requested", "maps", cwd="/home/x/maps", session_id="s-m", role="agent", about="maps", **own)
+        for n in ("hub", "maps"):
+            put("session.started", n)
+        st["sessions"]["tiles"] = {**json.loads(json.dumps(st["sessions"]["maps"])), "name": "tiles",
+                                   "state": "removed", "role": "executor", "raised_by": "maps", "session_id": "s-t"}
+        seq += 1
+        events.append({"seq": seq, "ts": 1790740000 + seq, "type": "core.snapshot", "entity": None,
+                       "data": {"state": json.loads(json.dumps(st))}})
+        put("message.received", None, to="tiles", text="check zoom 5 too", **own)
+        self.assertEqual(st["messages"][f"m{seq}"]["session"], "maps")   # the core sends it to whoever raised it
+        readers = [views.Reader(), views.Reader(lean=True)]
+        for r in readers:
+            r.feed_all(events, last="accepted")
+        plain, lean = readers
+        self.assertFalse(lean.diverged)
+        self.assertEqual(set(lean.shelf), {"tiles"})
+        strip = lambda tl: {n: [{k: v for k, v in it.items() if k not in ("k", "rev")} for it in line]   # noqa: E731
+                            for n, line in tl.items()}
+        self.assertEqual(strip(lean.timelines), strip(plain.timelines))
+        self.assertIn("check zoom 5 too", "\n".join(views.show(lean, "maps")))
+        self.assertEqual(lean.whole(), plain.state)
+
+    def journal_with_a_removed_session(self):
+        from core import reducer
+        state = tempfile.mkdtemp(prefix="show-lean-")
+        self.addCleanup(platforms.current.rmtree, state)
+        j = journal.Journal(os.path.join(state, "journal.jsonl"))
+        snap = reducer.empty()
+        snap["sessions"]["gone"] = {"name": "gone", "state": "removed", "cwd": "/home/x/gone"}
+        j.append("core.snapshot", None, {"state": snap})
+        for t, e, d in EVENTS:
+            j.append(t, e, d)
+        return state, j
+
+    def refusing(self, kind, entity=None):
+        """reducer.reduce that refuses facts of kind (about entity) while the removed session's record lies aside (a
+        fact the lean fold misses); with the record — as it is."""
+        from core import reducer
+        from unittest import mock
+        real = reducer.reduce
+
+        def refuse(state, e, known=None):
+            if e.get("type") == kind and entity in (None, e.get("entity")) and "gone" not in state["sessions"]:
+                return state, [], "no such session"
+            return real(state, e, known)
+        return mock.patch.object(reducer, "reduce", refuse)
+
+    def test_a_fact_that_does_not_fold_with_records_aside_parses_anew_without_it(self):
+        from core import tail
+        state, _ = self.journal_with_a_removed_session()
+        with self.refusing("session.said"):
+            reader = tail.cached(state)
+        self.assertIn("gone", reader.state["sessions"])   # parsed keeping every record
+        self.assertTrue(reader.lean)   # and from the next snapshot on aside again
+        self.assertIn("Generation done", "\n".join(views.show(reader, "site-build")))
+
+    def test_a_saved_parse_that_diverges_on_new_lines_is_parsed_anew(self):
+        from core import tail
+        state, j = self.journal_with_a_removed_session()
+        tail.cached(state)
+        j.append("turn.started", "other", {"marker": "x"})
+        j.append("session.said", "other", {"text": "after the save"})
+        with self.refusing("turn.started", "other"):
+            reader = tail.cached(state)
+        self.assertIn("gone", reader.state["sessions"])
+        self.assertIn("after the save", "\n".join(views.show(reader, "other")))
+
+    def test_the_last_line_refused_with_records_aside_is_folded_with_them(self):
+        # the journal's last line has no verdict yet (it is folded on a copy): once more with every record
+        state, j = self.journal_with_a_removed_session()
+        j.append("turn.started", "other", {"marker": "x"})
+        r = views.Reader(lean=True)
+        with self.refusing("turn.started", "other"):
+            r.feed_all(journal.read(j.path))
+        self.assertFalse(r.diverged)
+        self.assertEqual(r.state["sessions"]["other"]["state"], "busy")
+        self.assertEqual(set(r.shelf), {"gone"})
+
+    def test_a_hub_without_a_state_file_does_not_rewrite_the_parse_on_every_call(self):
+        from core import tail
+        from unittest import mock
+        state, _ = self.journal_with_a_removed_session()
+        tail.cached(state)
+        with mock.patch.object(tail, "_code", lambda: ("updated",)):
+            tail.cached(state)   # the code changed: its state goes through the load once, and that is saved
+            store = os.path.join(state, tail.CACHE)
+            with open(store, "rb") as f:
+                before = f.read()
+            with mock.patch("os.replace", side_effect=AssertionError("written again")):
+                tail.cached(state)
+            with open(store, "rb") as f:
+                self.assertEqual(f.read(), before)
+
+    def test_a_removed_session_lies_aside_and_a_fact_about_it_folds_with_its_record(self):
+        from core import reducer
+        st = reducer.empty()
+        st["sessions"]["gone"] = {"name": "gone", "state": "removed", "cwd": "/home/x/gone"}
+        r = views.Reader(lean=True)
+        r.feed({"seq": 1, "ts": 1790740000, "type": "core.snapshot", "entity": None, "data": {"state": st}})
+        self.assertEqual(set(r.state["sessions"]), set())
+        self.assertEqual(set(r.shelf), {"gone"})
+        self.assertEqual(r.whole()["sessions"]["gone"]["state"], "removed")
+        seen = []
+        real = reducer.reduce
+
+        def look(state, e, known=None):
+            seen.append("gone" in state["sessions"])
+            return real(state, e, known)
+        from unittest import mock
+        with mock.patch.object(reducer, "reduce", look):
+            r.feed({"seq": 2, "ts": 1790740001, "type": "session.exited", "entity": "gone", "data": {}}, "accepted")
+        self.assertEqual(seen, [True])   # its record was in the fold
+        self.assertEqual(set(r.shelf), {"gone"})   # and lies aside again
 
 
 

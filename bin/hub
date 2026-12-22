@@ -3394,10 +3394,11 @@ def main(argv):
         reader = tail.cached(STATE, full=grep is not None)
         if grep is not None:
             from core import history
-            names = history.names(reader.state, rest[0]) if rest else None
+            whole = reader.whole()   # the removed sessions too: a name one of them bears is not a former name
+            names = history.names(whole, rest[0]) if rest else None
             # the reader holds every row of the journal file (not the page's last 400 per session); older ones come from the parsed journal archives (the page's "Show earlier")
-            renamed = {k[4:]: v for k, v in (reader.state.get("aliases") or {}).items()
-                       if k.startswith("was:") and k[4:] not in reader.state.get("sessions", {})}   # a former name — the current one
+            renamed = {k[4:]: v for k, v in (whole.get("aliases") or {}).items()
+                       if k.startswith("was:") and k[4:] not in whole.get("sessions", {})}   # a former name — the current one
             older, info = history.grep(STATE, grep, names, n or 30, reader.timelines, renamed=renamed)
             lines = views.grep(reader, grep, n=n or 30, full=full, only=names, older=older)
             partial = info["unparsed"] or info["stopped"]   # a part of the archives was not searched: no row is not "nobody"
