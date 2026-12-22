@@ -5,10 +5,12 @@ ride in the same input, each with its own mark at a line start: the hook reports
 all. What decides a turn's routing keeps its own turn: the owner's words, a task, a card answer, a command, a schedule
 job, a letter of an executor's raiser, a letter in another chain, a reply to a subtask of another task."""
 import tests  # noqa: F401 — keeps the machine's settings out
+import json
 import unittest
 
 from core import executors, forms, reducer
 from hooks import hub_hook
+from hosts import agy
 
 OWNER = {"channel": "cli", "owner": True}
 
@@ -269,6 +271,64 @@ class Catchup(unittest.TestCase):
         self.assertEqual(sum(self.state(m) == "delivered" for m in sent), reducer.BATCH_MAX)
         self.turn()
         self.assertEqual([self.state(m) for m in sent], ["delivered"] * len(sent))
+
+    def test_the_whole_input_stays_under_what_every_engine_takes(self):
+        # agy cuts one message at 192000 bytes without a word, and the riders stand at the end (hosts/agy.py)
+        for head, part in ((90_000, 9_000), (60_000, 9_000), (93_000, 900), (10, 15_000)):   # Cyrillic: 2 bytes each
+            with self.subTest(head=head, part=part):
+                self.setUp()
+                self.ev("turn.started", "maps", marker=None, prompt_head="long work")
+                sent = [self.letter("\u0436" * head)] + [self.letter("\u0436" * part, sender="tiles") for _ in range(4)]
+                self.ev("turn.stopped", "maps")
+                while self.queue():
+                    self.assertLess(len(self.typed()[-1]["text"].encode()), agy.MESSAGE_ROOM)
+                    self.turn()
+                self.assertEqual([self.state(m) for m in sent], ["delivered"] * 5)   # nothing lost, whatever the size
+
+    def test_the_owners_words_that_come_while_a_batch_is_typed_go_next_and_alone(self):
+        sent = self.busy_with_backlog(12)
+        own = self.letter("stop that, look at zone 9", sender="owner")
+        (typed,) = self.typed()
+        self.assertNotIn(own, typed["text"])
+        self.turn()
+        (second,) = self.typed()                         # the two older letters: one input, not one turn each
+        self.assertEqual(second["message"], sent[10])
+        self.assertNotIn(own, second["text"])
+        late = self.letter("one more letter")
+        self.turn()
+        (third,) = self.typed()
+        self.assertEqual(third["message"], own)
+        self.assertNotIn(late, third["text"])
+        self.assertNotIn("batch", self.st["messages"][own])
+
+    def test_a_core_restart_between_the_record_and_the_delivery_keeps_the_batch(self):
+        sent = self.busy_with_backlog(4)
+        self.st = json.loads(json.dumps(self.st))       # what the core reads back from state.json
+        self.turn()
+        self.assertEqual([self.state(m) for m in sent], ["delivered"] * 4)
+        self.assertEqual(self.queue(), [])
+        self.assertEqual(self.typed(), [])               # none is typed a second time
+
+    def test_a_cut_turn_does_not_type_its_riders_again(self):
+        sent = self.busy_with_backlog(3)
+        (typed,) = self.typed()
+        self.used = len(self.acts)
+        kind, data = hub_hook.translate({"hook_event_name": "UserPromptSubmit", "prompt": typed["text"]})
+        self.ev(kind, "maps", **data)
+        self.ev("session.exited", "maps", code=1)       # the process died in the turn: it had read all of the input
+        self.ev("session.started", "maps")
+        self.assertEqual([self.state(m) for m in sent], ["delivered"] * 3)
+        self.assertEqual([t["message"] for t in self.typed() if t["message"] in sent], [])
+
+    def test_every_engine_types_the_batch_and_reads_it_back_whole(self):
+        for model in ("opus", "codex/gpt-6.2-sol", "claude-agy", "opencode/zen/kimi"):
+            with self.subTest(model=model):
+                self.setUp()
+                self.st["sessions"]["maps"]["model"] = model
+                sent = self.busy_with_backlog(5)
+                self.turn()
+                self.assertEqual([self.state(m) for m in sent], ["delivered"] * 5)
+                self.assertEqual(self.queue(), [])
 
     def test_the_hub_still_reads_one_at_a_time(self):
         self.ev("turn.started", "hub", marker=None, prompt_head="long work")

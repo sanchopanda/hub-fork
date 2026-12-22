@@ -8777,6 +8777,9 @@ def _ride(st, msg):
 # riders' texts together no longer than this
 BATCH_MAX = 10
 BATCH_CHARS = 20000
+# …and the whole input, the head's own words and notes with it, no longer than this many bytes. An engine may take less
+# than was typed: agy cuts one message at 192000 bytes without a word (hosts/agy.py), and the riders stand at its end
+BATCH_INPUT = 96 * 1024
 # eval queue-batch: "answer each as it asks" made the session answer a neighbour inside its result text (1/8 by
 # `hub send`, 8/8 with no line at all): the line names the way a session's message is answered
 BATCH_HEAD = ("More messages waited in your queue behind this one. Answer each as if it came alone: a session's message "
@@ -8833,6 +8836,8 @@ def _batch(st, sess, msg, queued, ts):
     if want is None:
         return
     riders, size, stopped = [], 0, set()
+    room = BATCH_INPUT - _bytes(msg["text"] + (msg.get("routing_note") or "") + (msg.get("news") or "")
+                                + _stale_text(msg) + (msg.get("fyi_note") or ""))
     for m in sorted(queued, key=queue_key):
         if m is msg or m["state"] != "queued":
             continue
@@ -8852,8 +8857,8 @@ def _batch(st, sess, msg, queued, ts):
         # words, the core's note on its routing
         block = "\n\n" + MARKER.format(id=m["id"], origin=m.get("origin", "")) + forms.quote_labels(
             m["text"] + ("\n\nThe core's service note:\n" + m["routing_note"] if m.get("routing_note") else ""))
-        size += len(block)
-        if size > BATCH_CHARS:
+        size, room = size + len(block), room - _bytes(block)
+        if size > BATCH_CHARS or room < 0:
             break
         if want == _ANY and key != _ANY:
             want = key
@@ -8866,6 +8871,10 @@ def _batch(st, sess, msg, queued, ts):
         m["batch_of"] = msg["id"]
     msg["batch"] = [m["id"] for m, _ in riders]
     msg["batch_note"] = "\n\n" + BATCH_HEAD + "".join(block for _, block in riders)   # _typed, a retry too
+
+
+def _bytes(text):
+    return len(text.encode("utf-8", "surrogatepass"))
 
 
 def _with_riders(st, name, data):
