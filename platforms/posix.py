@@ -1199,6 +1199,18 @@ def dark_wake(plat=None, run=None):
     return bool(caps) and not int(caps.group(1)) & GRAPHICS
 
 
+def on_ac_power(plat=None, run=None):
+    """Whether the Mac draws from AC power (`pmset -g batt`: "Now drawing from 'AC Power'"). Linux, or pmset did not
+    answer: no."""
+    if (plat or sys.platform) != "darwin":
+        return False
+    try:
+        out = (run or subprocess.run)(["/usr/bin/pmset", "-g", "batt"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return "drawing from 'AC Power'" in (out or "")
+
+
 def spawn_tty(argv, cwd):
     """A program in a pseudo-terminal (it needs a terminal: `claude mcp login`, 2026-10-07) -> (pid, fd to read the output)."""
     import pty

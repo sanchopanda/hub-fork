@@ -1196,6 +1196,23 @@ class DarkWake(unittest.TestCase):
         self.assertFalse(windows.dark_wake(plat="win32", run=run))
         self.assertEqual(calls, [])
 
+    def test_the_power_source_of_a_mac(self):
+        for source, on_ac in (("AC Power", True), ("Battery Power", False), ("UPS Power", False)):
+            run, calls = self.ioreg(f"Now drawing from '{source}'\n -InternalBattery-0 (id=1)\t70%; not charging\n")
+            self.assertEqual(posix.on_ac_power(plat="darwin", run=run), on_ac, source)
+            self.assertEqual(calls, [["/usr/bin/pmset", "-g", "batt"]])
+
+    def test_an_unknown_power_source_is_not_ac(self):
+        for run, _ in (self.ioreg(""), self.ioreg(error=OSError("no pmset")),
+                       self.ioreg(error=subprocess.TimeoutExpired("pmset", 10))):
+            self.assertFalse(posix.on_ac_power(plat="darwin", run=run))
+
+    def test_other_systems_do_not_read_the_power_source(self):
+        run, calls = self.ioreg("Now drawing from 'AC Power'\n")
+        self.assertFalse(posix.on_ac_power(plat="linux", run=run))
+        self.assertFalse(windows.on_ac_power(plat="win32", run=run))
+        self.assertEqual(calls, [])
+
 
 @unittest.skipUnless(os.name == "nt", "Windows: a part of the hub is stopped by TerminateProcess, with no cleanup")
 class WindowsRunDiesWithCaller(unittest.TestCase):

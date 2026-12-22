@@ -240,6 +240,7 @@ class Daemon(unittest.TestCase):
         h = Hub(tempfile.mkdtemp(prefix="dark-"), type("H", (), {"alive": lambda s, n: True})(),
                 registry_dir=tempfile.mkdtemp(), clock=lambda: 1000.0, mono=lambda: 50.0)
         self.assertFalse(h.dark_wake())
+        self.assertFalse(h.on_ac())
 
     def test_linux_and_windows_have_no_dark_wake_and_record_nothing(self):
         ran = []
@@ -334,6 +335,84 @@ class InATick(unittest.TestCase):
         h.tick()
         self.assertEqual(h.state["messages"][m["id"]]["state"], "typing")
         self.assertEqual([d for d in done if d == "type"], ["type"])
+
+
+class OnAC(unittest.TestCase):
+    """A Mac on AC power with the lid closed that something keeps from sleeping (`caffeinate -s`): the OS reports no
+    graphics for hours, yet nothing sleeps. A restarted hubd must not stand still for half an hour there."""
+    def hub(self, on_ac):
+        state = tempfile.mkdtemp(prefix="dark-ac-")
+        self.addCleanup(platforms.current.rmtree, state)
+        self.spawned, self.asked = [], []
+
+        class Host:
+            def alive(_, name):
+                return False
+
+            def spawn(_, name, **kw):
+                self.spawned.append(name)
+                return "spawned"
+        self.wall, self.awake = [1000.0], [50.0]
+        h = Hub(state, Host(), registry_dir=os.path.join(state, "registry"), clock=lambda: self.wall[0],
+                mono=lambda: self.awake[0], dark=lambda: True)
+        h.on_ac = lambda: self.asked.append(self.awake[0]) or on_ac()
+        h.check_slept()   # the first pass of a new hubd: the lid is closed, dark
+        h.record("session.requested", "a", {"cwd": state, "session_id": "s-a", **OWNER})
+        return h
+
+    def live(self, h, seconds, step=5):
+        """Awake time without a sleep: the passes of the core."""
+        for _ in range(seconds // step):
+            self.wall[0] += step
+            self.awake[0] += step
+            h.check_slept()
+            h.run_delayed()
+
+    def asleep(self, h, seconds):
+        self.wall[0] += seconds
+        h.check_slept()
+        h.run_delayed()
+
+    def test_a_restart_on_ac_with_no_sleep_brings_the_sessions_up_within_minutes(self):
+        h = self.hub(lambda: True)
+        self.live(h, 60)
+        self.assertEqual((self.spawned, "dark" in h.state), ([], True))   # a short window is still a dark wake
+        self.assertEqual(self.asked, [])                                  # the power source is not read before it matters
+        self.live(h, 120)
+        self.assertEqual((self.spawned, "dark" in h.state), (["a"], False))
+        self.assertEqual(len(self.asked), 1)
+
+    def test_short_windows_between_sleeps_stay_dark_on_ac(self):
+        # 50 s awake, a sleep, again: neither long sleeps (recorded) nor ones too short for core.slept add the windows up
+        for nap in (15 * 60, 40):
+            h = self.hub(lambda: True)
+            for _ in range(12):
+                self.live(h, 50)
+                self.asleep(h, nap)
+            self.assertEqual((self.spawned, "dark" in h.state), ([], True), f"sleeps of {nap} s")
+
+    def test_on_battery_the_half_hour_stays(self):
+        h = self.hub(lambda: False)
+        self.live(h, 29 * 60)
+        self.assertEqual((self.spawned, "dark" in h.state), ([], True))
+        self.live(h, 3 * 60)
+        self.assertEqual((self.spawned, "dark" in h.state), (["a"], False))
+
+    def test_an_unreadable_power_source_is_as_on_battery(self):
+        h = self.hub(lambda: 1 / 0)
+        self.live(h, 29 * 60)
+        self.assertEqual((self.spawned, "dark" in h.state), ([], True))
+        self.live(h, 3 * 60)
+        self.assertEqual(self.spawned, ["a"])
+
+    def test_plugged_in_during_a_long_dark_wake(self):
+        on_ac = [False]
+        h = self.hub(lambda: on_ac[0])
+        self.live(h, 5 * 60)
+        self.assertEqual(self.spawned, [])
+        on_ac[0] = True
+        self.live(h, 60)
+        self.assertEqual(self.spawned, ["a"])
 
 
 @unittest.skipIf(os.name == "nt" and not shutil.which("sh"), "a command job needs a shell")

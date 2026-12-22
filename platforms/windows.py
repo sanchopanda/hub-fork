@@ -1418,6 +1418,11 @@ def dark_wake(plat=None, run=None):
     return False
 
 
+def on_ac_power(plat=None, run=None):
+    """Asked only about a Mac in a dark wake (core check_dark), which Windows never is: no."""
+    return False
+
+
 def spawn_tty(argv, cwd):
     """A program in a pseudo-terminal (ConPTY, Windows 10 1809+; it needs a terminal: `claude mcp login`) -> (pid, a handle
     for tty_read/tty_write/tty_close). The width is 2000 characters: the sign-in link is long, and a line break in the middle

@@ -6,6 +6,11 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-23 — A Mac on power with the lid closed that does not go to sleep no longer keeps the hub waiting. After a
+  restart there the sessions did not come up and messages were not typed until the lid was opened (up to 30 minutes):
+  macOS shows no screen, so the hub took it for a short night wake. Now on AC power two minutes awake without a sleep
+  are enough. On battery and in the short wakes between sleeps nothing changes; Linux and Windows too. Restart the hub
+  after the update.
 - 2026-12-22 — An executor runs on the model you set for executors, not on the model of whoever raised it. The pairs of
   Settings → Executors (hub.json `executors.normal`, `executors.risky`, and one agent's own `executors.agents.<agent>`)
   work again: a lead on Opus with `sonnet, high` set raises executors on Sonnet. The order: the model you name yourself,

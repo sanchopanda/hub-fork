@@ -43,6 +43,11 @@ DARK_STEP = 5    # s; a spawn deferred by a dark wake is tried again this often 
 # s of awake time; a dark wake is windows of seconds between sleeps: "dark" for longer is a wrong answer of the OS
 # (a Mac whose full wake reports no graphics) — the core takes it as awake, or the hub would stand still (check_dark)
 DARK_MAX = 30 * 60
+# The same on AC power, where it comes much sooner: a plugged-in Mac with the lid closed that something keeps from
+# sleeping (`caffeinate -s`) reports no graphics for hours and works all along (2026-12-22: a restarted hub stood
+# still until the lid was opened). Maintenance wakes are 2-46 s, the longest seen 166 s and on battery
+DARK_AC = 2 * 60
+DARK_NAP = 10   # s; a sleep this short records no core.slept, yet it ends the window of a dark wake: they do not add up
 PROFILE_RETRY = 600   # s; a waiting eviction of an agent's CLAUDE.md that failed (a read-only folder) is retried this rarely
 PIN_FILE_MAX = 2 * 1024 * 1024   # bytes; a pinning list or cut items for `hub profile pin` (core/profcap.py)
 CHECKED_EVERY = 600   # s; how many inbox facts were checked (spool.checked) — no more often, hub stats are sent every 15 min
@@ -157,6 +162,8 @@ class Hub:
         # substituted ones (tests) is never dark; dark_asked — the awake time of the last question (check_dark)
         self.dark_wake = dark or (platforms.current.dark_wake if clock is time.time and mono is time.monotonic
                                   else lambda: False)
+        # the power source, read only for a window of DARK_AC or longer; by a hub that asks the OS about dark wakes
+        self.on_ac = platforms.current.on_ac_power if self.dark_wake is platforms.current.dark_wake else lambda: False
         self.dark_asked = self.dark_since = None
         self.after_crash = False   # start(): the previous hubd left with no clean shutdown (until the start-up steps are done)
         self.state_retry = self.rotate_retry = None   # when a refused state file write / journal rotation is tried again
@@ -1826,16 +1833,20 @@ class Hub:
         long moves both clocks, so it is no sleep."""
         wall, awake = self.clock(), self.mono()
         last, self.awake_at = self.awake_at, (wall, awake)
-        slept = bool(last) and (gap := (wall - last[0]) - (awake - last[1])) >= SLEPT_MIN
+        gap = (wall - last[0]) - (awake - last[1]) if last else 0
+        slept = gap >= SLEPT_MIN
         if slept:
             self.record("core.slept", data={"seconds": round(gap)})
+        if gap >= DARK_NAP:
+            self.dark_since = None
         self.check_dark(awake, ask=slept or not last)
 
     def check_dark(self, awake, ask=False):
         """Whether the Mac is awake without the person (macOS DarkWake, platforms dark_wake): the fact core.dark on a
         change, before the step that would type, spawn or launch (reducer _dark). Asked at the first pass, after every
         sleep and, while dark, once per DARK_POLL (the person may wake it fully without a sleep in between); otherwise
-        not — an awake Mac, Linux and Windows ask nothing and record nothing."""
+        not — an awake Mac, Linux and Windows ask nothing and record nothing. A window with no sleep in it that lasts
+        DARK_AC on AC power, or DARK_MAX on any, is a Mac that does not sleep: taken as awake until the next sleep."""
         dark = "dark" in self.state
         if not ask and not (dark and (self.dark_asked is None or awake - self.dark_asked >= DARK_POLL)):
             return
@@ -1848,11 +1859,18 @@ class Hub:
         if ask or not now or not dark or self.dark_since is None:
             # the awake time this window began (after a sleep — a new one; or this hubd first saw it)
             self.dark_since = awake if now else None
-        elif awake - self.dark_since >= DARK_MAX:
-            print(f"hubd: the OS says dark wake for {round(awake - self.dark_since)} s awake — taken as awake", flush=True)
+        elif (length := awake - self.dark_since) >= DARK_MAX or length >= DARK_AC and self.plugged_in():
+            print(f"hubd: the OS says dark wake for {round(length)} s awake — taken as awake", flush=True)
             now = False
         if now != dark:
             self.record("core.dark", data={"on": now})
+
+    def plugged_in(self):
+        try:
+            return bool(self.on_ac())
+        except Exception as e:  # noqa: BLE001 — the question must not stop the tick: unknown is battery, the long term
+            print(f"hubd: power source check: {e!r}", flush=True)
+            return False
 
     def beat(self):
         path = os.path.join(self.state_dir, ALIVE)
