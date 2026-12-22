@@ -26,7 +26,7 @@ PLAIN = {
     "hosts/codex_cmds.py", "hosts/codex_items.py", "hosts/codex_life.py", "hosts/codex_limits.py",
     "hosts/codex_set.py", "hosts/copyfolder.py", "hosts/native.py", "hosts/opencode.py", "hosts/router.py", "hosts/tmux.py", "hosts/worktree.py", "modules/files/__init__.py",
     "modules/files/paths.py", "modules/web/__init__.py", "modules/web/attach.py", "modules/web/busweb.py", "modules/web/instancesweb.py",
-    "modules/web/modinfo.py", "modules/web/modmodel.py", "modules/web/modproxy.py", "modules/web/pagecache.py",
+    "modules/web/modinfo.py", "modules/web/modmodel.py", "modules/web/modproxy.py", "modules/web/pagecache.py", "modules/web/plainget.py",
     "modules/web/preload.py", "modules/web/push.py", "modules/web/refusallog.py", "modules/web/server.py", "modules/web/settings.py",
     "modules/web/stream_delta.py", "modules/web/stream_feed.py",
     "platforms/__init__.py", "platforms/posix.py", "platforms/windows.py",
