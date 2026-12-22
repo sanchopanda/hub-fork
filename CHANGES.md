@@ -27,6 +27,7 @@ attaches to each session's next message only what it has not seen yet; the page 
   - The request to add lessons to `CLAUDE.md` and the check of its size wait until the background work of the agent's task ends; the request is not lost.
   - On Codex the outcome of a `hub run` goes into the turn that started it while that turn still goes, instead of taking a turn of its own after it. An outcome the turn did not read (the process went, the turn was interrupted, the hub stopped) comes back to the queue, also when you roll back to an earlier version.
   - A stopped executor's waiting `hub run` outcomes reach whoever raised it as one note that starts no turn.
+  - A busy session catches up with its queue. When it gets free, letters of other sessions that wait and belong to the same work come in one turn: up to 10, about 20,000 characters of letters, at most 96 KiB with the first one. Your words, a task, a card answer, a command, a scheduled job, a letter with files and a letter of whoever raised an executor keep their own turn, and nothing that came after them goes ahead of them. The hub and the bus session read one letter at a time, as before.
 - 2026-12-22 — An Antigravity session no longer loses its first task when the hub's instructions are long. agy passes at most
   192000 bytes of one message to the model and drops the end without a word, and the task stood at the end. Instructions
   longer than 100000 bytes now go in parts by agy's own `SessionStart` hook, whole and with no extra turn; the hook is in the
@@ -144,6 +145,7 @@ attaches to each session's next message only what it has not seen yet; the page 
 - An executor's model comes from the owner's setting for its kind of work (`--work normal|risky`), not from yours. Yours is
   taken when the setting is empty or names another provider. Name the kind honestly and do not pass `--model`/`--effort`
   without the owner's word: the core refuses it, on `hub route` too. `hub task run --help` shows the pairs set here.
+- Several letters may come in one turn, each with its own `[hub:mN from <session>]` mark at the start of a line. Answer each as if it came alone: a session — with `hub send <session>`.
 - On Codex a short command (a test, `hub critic`) runs right in the shell; `hub run` is for work over about 5 minutes, or work that must outlive a hub restart. Its outcome may come in the middle of your turn: take it into account then.
 - The owner asks for a password or a key you have in the hub: give the link to its card, `[<name>](#/settings/secrets/<name>)`
   (`hub secret list` prints it ready), and never the value. They copy it there.
