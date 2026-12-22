@@ -8837,6 +8837,33 @@ class PageInChrome(test_web.WebTest):
         got = self.page({"wait": "Paragraph 13"}, {"sleep": 1200}, {"eval": gap})
         self.assertLess(abs(got[-1]["eval"] - before), 40, (before, got[-1]["eval"]))   # stayed in the same place
 
+    def check_the_message_field_follows_its_text(self, go):
+        # the height is measured on every change of the text: typing at the end (a cheap check of the field alone) must give the
+        # very height a whole measuring gives, and a deletion, a paste over the text and a clear must shrink the field
+        self.ev("session.requested", "a", session_id="s-a", cwd="/w", channel="cli", owner=True)
+        self.ev("session.started", "a", session_id="s-a")
+        field = "[...document.querySelectorAll('#main form.composer textarea')].find((e) => e.offsetParent)"
+        put = ("((text) => { const t = %s; t.focus(); t.value = text; t.dispatchEvent(new InputEvent('input', {bubbles: true})); return 1; })" % field)
+        # [the height the page set, the height a whole measuring gives now] (the field's height is put back afterwards)
+        look = ("(() => { const t = %s, was = t.style.height; t.style.height = 'auto'; const h = t.scrollHeight; t.style.height = was; "
+                "return [parseFloat(was), h, innerHeight]; })()" % field)
+        words = "word " * 120
+        got = self.page(go, {"until": f"!!({field})", "ms": 15000}, {"sleep": 600}, {"eval": look},
+                        *[step for i in range(0, 121, 8) for step in ({"eval": f"{put}({json.dumps(words[:i * 5])})"}, {"eval": look})],
+                        {"eval": f"{put}('a\\nb\\nc\\nd')"}, {"eval": look},
+                        {"eval": f"{put}('a\\nb')"}, {"eval": look},
+                        {"eval": f"{put}({json.dumps(words)})"}, {"eval": f"{put}('x')"}, {"eval": look},
+                        {"eval": f"{put}('')"}, {"eval": look})
+        looks = [g["eval"] for g in got if isinstance(g.get("eval"), list)]
+        for set_, whole, vh in looks:
+            self.assertLessEqual(abs(set_ - min(whole, vh * 0.4)), 1, looks)
+        heights = [l[0] for l in looks]
+        self.assertGreater(max(heights), heights[0] + 30, heights)   # it grew with the text
+        self.assertLess(heights[-1], max(heights) - 30, heights)     # and came back after the clear
+
+    def test_the_message_field_follows_its_text(self):
+        self.check_the_message_field_follows_its_text({"go": f"http://127.0.0.1:{self.port}/#/s/a"})
+
     def test_a_draft_and_the_reply_quote_survive_another_thread_and_a_reload(self):
         # a half-written message vanished when the page reloaded (the hub updated), and the chosen "Reply" quote
         # vanished after a look at another thread
@@ -26484,6 +26511,9 @@ class CleanTheme(PageInChrome):
 
     def go(self, where="#/", **kw):
         return {"go": f"http://127.0.0.1:{self.port}/{where}", "look": None, **kw}
+
+    def test_the_message_field_follows_its_text_in_clean(self):
+        self.check_the_message_field_follows_its_text(self.go("#/s/a"))
 
     def test_away_typed_in_the_field_is_answered_in_clean_too(self):
         # Clean hides the hint under the field altogether: the answer to a typed command (/away) must still be there, and the
