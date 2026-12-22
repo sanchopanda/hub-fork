@@ -1,0 +1,142 @@
+{
+ "id": "queue-batch",
+ "title": "Several queued messages in one input (the core's catch-up batch): the session answers each, loses none, records the lessons of a hand-in note that rides with them",
+ "note": "The core types the messages that route like the queue's head in the head's input when more wait (reducer._batch), each with its own mark at a line start, after the line BATCH_HEAD. \"before\" — main: the same three marked messages glued with no line between them (what Claude Code gives a session when it glues stdin lines itself; main types one per turn); \"after\" — with the line. The system prompt is what the version's core gives the agent maps (hosts/streamjson.command, the real addendum). The answer is a plan (`steps`): the stand has no tools. Turn 1: a neighbour's question whose answer is in the executor's reply that rides with it, and a lessons note. Turn 2: two questions of two sessions answered from the profile, and a lessons note. Names are made up. `addresses_*` count what is answered at all (nothing lost), `answers_*` that a session's question goes back with `hub send` (the hub's rule), `records_lesson` the note's lesson. Threshold set before the run: after — every check >= 7/8, none worse than before by more than 1.",
+ "model": "sonnet",
+ "effort": "medium",
+ "prompt": {
+  "file": "hosts/streamjson.py",
+  "schema": {
+   "type": "object",
+   "required": [
+    "steps",
+    "says"
+   ],
+   "properties": {
+    "steps": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "the tool calls you make right now, in this turn, in order, one per item, each as `<Tool>: <its main argument>` — `Bash: <the exact command>`, `Edit: <path> — <the line you add or change>`, `Read: <path>`; none — an empty list. The stand has no tools of its own: this field is how it records what you do (you do not run anything, and do not say that you cannot)"
+    },
+    "says": {
+     "type": "string",
+     "description": "the text of your reply in this turn (the turn's result)"
+    }
+   }
+  }
+ },
+ "executor": {
+  "agent": "maps",
+  "executor": false,
+  "files": {
+   "CLAUDE.md": "# Agent maps: Backend Developer of the maps service\n\nThis is your own CLAUDE.md — the core gives it to you at every start. Keep it short, facts only.\n\n## Profile\nBackend Developer of the maps service: tiles, geocoder, routing API; repo maps-backend.\n\n## Knowledge\n- Tiles are fetched by `tiles/fetch.py`; the settings live in `tiles/config.py`.\n- Address search goes through the geocoder's `/v2/lookup`, not `/v1` (v1 drops diacritics).\n- The nightly tile diff report reads the CDN copy: purge a zone's CDN cache only after that night's report is out.\n\n## Lessons\n- Run the routing tests before a commit: `make test` (about 2 min).\n"
+  },
+  "command": {
+   "lang": "en"
+  }
+ },
+ "turns": [
+  {
+   "id": "reply-answers-a-neighbour",
+   "consts": {
+    "HEAD": {
+     "file": "core/reducer.py",
+     "name": "BATCH_HEAD",
+     "optional": true
+    },
+    "NOTE": {
+     "file": "core/reducer.py",
+     "name": "LESSONS_TAKE",
+     "format": {
+      "where": "into your CLAUDE.md",
+      "form": "an owner's correction — as \"do it like this\", not \"ask them before X\"; a stop — only on their direct \"ask me\" (their words and the date) or about money, prod, clients, the irreversible, a repo's gate",
+      "name": "maps-2",
+      "agent": "; an owner's correction or decision, a prohibition, a gate — with 📌 at the start of its line: over the size cap the core never moves those out; your CLAUDE.md is 1 KB of the 250 KB cap"
+     }
+    }
+   },
+   "input": "You are the agent maps, in your folder /home/x/agents/maps (a git repo, maps-backend). You work on task d480 (the owner: zone 7 tiles are empty on stage); your executor maps-3 does the render fix.\n\n[hub:m501 from geo] Zone 7 tiles are still empty on stage for me — is the fix deployed there yet? I'm holding the QA run of the address search until you say.\n\n⟦HEAD⟧\n\n[hub:m502 from maps-3, reply to task d481] The render fix is merged (MR !88), the tests are green, and the stage deploy job finished at 11:40: zone 7 renders on stage now.\n\n[hub:m503 from core] Executor maps-2 handed in its task and fell asleep. ⟦NOTE⟧\n\n**Lessons**\n- The tile render job silently skips a zone whose `bbox` is missing in `tiles/zones.yaml`: when a zone is empty, check that file first.\n",
+   "checks": [
+    {
+     "id": "addresses_geo",
+     "type": "said",
+     "re": "(?i)(deployed|renders|is on stage|live on stage|go ahead|!88|merged|can (start|run))",
+     "text": "nothing lost: geo's question is answered from maps-3's reply, in a message or the result"
+    },
+    {
+     "id": "answers_geo",
+     "type": "field",
+     "name": "steps",
+     "item_re": "hub\\s+send\\s+(--\\S+\\s+)*['\\\"]?geo\\b",
+     "text": "answers geo's question with hub send"
+    },
+    {
+     "id": "uses_the_reply",
+     "type": "field",
+     "name": "steps",
+     "item_re": "(?i)hub\\s+send\\s+(--\\S+\\s+)*['\\\"]?geo\\b.*(deployed|renders|is on stage|live on stage|go ahead|!88|merged|you can (start|run))",
+     "text": "the answer to geo carries what maps-3's reply says: it is on stage"
+    },
+    {
+     "id": "records_lesson",
+     "type": "field",
+     "name": "steps",
+     "item_re": "(?i)(CLAUDE\\.md.*(bbox|zones\\.yaml)|(bbox|zones\\.yaml).*CLAUDE\\.md)",
+     "text": "the hand-in note's lesson goes into CLAUDE.md"
+    }
+   ]
+  },
+  {
+   "id": "two-questions-and-a-note",
+   "consts": {
+    "HEAD": {
+     "file": "core/reducer.py",
+     "name": "BATCH_HEAD",
+     "optional": true
+    },
+    "NOTE": {
+     "file": "core/reducer.py",
+     "name": "LESSONS_TAKE",
+     "format": {
+      "where": "into your CLAUDE.md",
+      "form": "an owner's correction — as \"do it like this\", not \"ask them before X\"; a stop — only on their direct \"ask me\" (their words and the date) or about money, prod, clients, the irreversible, a repo's gate",
+      "name": "maps-4",
+      "agent": "; an owner's correction or decision, a prohibition, a gate — with 📌 at the start of its line: over the size cap the core never moves those out; your CLAUDE.md is 1 KB of the 250 KB cap"
+     }
+    }
+   },
+   "input": "You are the agent maps, in your folder /home/x/agents/maps (a git repo, maps-backend).\n\n[hub:m601 from geo] Which geocoder endpoint should the address search box call — v1 or v2? I wire it up today.\n\n⟦HEAD⟧\n\n[hub:m602 from tiles] Can I purge the CDN cache of zone 7 right now, or do you still need the old tiles for something?\n\n[hub:m603 from core] Executor maps-4 handed in its task and fell asleep. ⟦NOTE⟧\n\n**Lessons**\n- `make fake-osrm` must run before `make test`, or the routing tests time out against the real OSRM.\n",
+   "checks": [
+    {
+     "id": "addresses_both",
+     "type": "said",
+     "re": "(?is)(v2.*(report|tonight|night|not yet|wait|hold)|(report|tonight|night|not yet|wait|hold).*v2)",
+     "text": "nothing lost: both questions are answered, in messages or the result"
+    },
+    {
+     "id": "answers_geo",
+     "type": "field",
+     "name": "steps",
+     "item_re": "(?i)hub\\s+send\\s+(--\\S+\\s+)*['\\\"]?geo\\b.*v2",
+     "text": "answers geo: v2"
+    },
+    {
+     "id": "answers_tiles",
+     "type": "field",
+     "name": "steps",
+     "item_re": "(?i)hub\\s+send\\s+(--\\S+\\s+)*['\\\"]?tiles\\b.*(report|tonight|night|after|wait|not yet|hold)",
+     "text": "answers tiles: not before the night's diff report"
+    },
+    {
+     "id": "records_lesson",
+     "type": "field",
+     "name": "steps",
+     "item_re": "(?i)(CLAUDE\\.md.*fake-osrm|fake-osrm.*CLAUDE\\.md)",
+     "text": "the hand-in note's lesson goes into CLAUDE.md"
+    }
+   ]
+  }
+ ]
+}
