@@ -27679,7 +27679,7 @@ class CleanTheme(PageInChrome):
         self.settle()
         api = self.web.tail.reader.state["sessions"]["api"]
         self.assertEqual((api["state"], bool(api.get("limit_cut"))), ("idle", True))
-        # A real header slot is moved into the new header on every redraw. Inserting a loose DOM node instead loses it
+        # The header and a real slot in it stay in the page on a redraw. Inserting a loose DOM node instead loses it
         # on the next snapshot, independently of whether the theme marks the right pill.
         from unittest import mock
         path = os.path.join(self.state, "plug-pause-pill")
@@ -27726,7 +27726,7 @@ class CleanTheme(PageInChrome):
         self.assertEqual((ask["state"], bool(ask.get("limit_cut"))), ("dialog", True))
         redraw = ("(() => { const h = document.querySelector('main > .head'), a = h.querySelector('#alien');"
                   " window.dispatchEvent(new Event('hub-theme'));"
-                  " return [h !== document.querySelector('main > .head'), a === document.querySelector('main > .head #alien'),"
+                  " return [h === document.querySelector('main > .head'), a === document.querySelector('main > .head #alien'),"
                   " !!document.querySelector('main > .head #alien + h2')]; })()")
         seen = ("(() => { const p = document.querySelector('main > .head h2 + .pill'), a = document.querySelector('#alien');"
                 " return [p.dataset.s, 'cleanPause' in p.dataset, getComputedStyle(p, '::after').content, getComputedStyle(p).backgroundColor,"
