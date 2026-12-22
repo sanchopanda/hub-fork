@@ -220,6 +220,8 @@ def _inline(line, link):
                 out.append(f"[{m.group(0)}]({_url(htmllib.unescape(a.group(1)))})")
             else:
                 out.append(_from_html(h) if "<a " in h else m.group(0))
+        elif not m.group(1) and (page := fmt.PAGE_LINK.fullmatch(m.group(0))):   # a place of the hub's page: its words, as fmt
+            out.append(_inline(page.group(1), link))
         else:
             out.append(m.group(0))   # a ``longer`` code span and a [link](url) of the session's own stay as written
         at = m.end()

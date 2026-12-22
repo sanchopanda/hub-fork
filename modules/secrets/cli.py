@@ -1,4 +1,4 @@
-"""`hub secret list` — which secrets the owner keeps in the hub (names, notes; no values);
+"""`hub secret list` — which secrets the owner keeps in the hub (names, notes, links to their cards; no values);
 `hub secret fill <name> [password|username]` — put one into the form field where the session's cursor is (the page
 process does it: modules/secrets/engine.py); `hub secret exec --env VAR=<name>[:login] … -- <command> [args]` — run a
 command with the value in its environment, its output with the value masked; `hub secret add <name> --from-file
@@ -20,6 +20,7 @@ import sys
 import threading
 import urllib.error
 import urllib.request
+from urllib.parse import quote
 
 from core import i18n
 from core import net  # noqa: F401 — the page is on 127.0.0.1: connect directly, bypassing the machine's proxy
@@ -69,10 +70,17 @@ def said(out, field):
     return i18n.t(out["key"], **params) if isinstance(out.get("key"), str) else out.get(field)
 
 
+def card_link(name):
+    """The Markdown link to a secret's card on the hub's page (modules/web/static/js/secrets.js): the session gives it to
+    the owner as it is. Relative: the page may be open by any of its addresses."""
+    return f"[{name}](#/settings/secrets/{quote(name, safe='')})"
+
+
 def row(m):
     what = i18n.t("cli.secrets.what_login" if m["login"] else "cli.secrets.what_value")
     line = f"{m['name']}: {what} — " + i18n.t("cli.secrets.where_fields") + "; " + i18n.t("cli.secrets.where_commands")
-    return line + (f" — «{m['note']}»" if m["note"] else "") + ("" if m["value"] else " " + i18n.t("cli.secrets.no_value"))
+    return line + (f" — «{m['note']}»" if m["note"] else "") + ("" if m["value"] else " " + i18n.t("cli.secrets.no_value")) \
+        + " — " + card_link(m["name"])
 
 
 def main(argv, cfg, session, send, state=None, put=None, run=None):

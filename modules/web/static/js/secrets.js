@@ -15,6 +15,8 @@ import { locale, t } from "./i18n.js";
 const AGAIN = 60000;   // the tab is drawn on every snapshot: the state is asked again no more often than this
 const HOLD = 20000;    // a value the browser would not copy after the request waits this long for a second press
 let root = null, info = null, asked = 0, form = null, error = "", said = "";
+let at = null;     // the card "said" and "error" are about (a copy): the word is on it, the top of the tab may be off the screen
+let linked = null; // {name, ready, done}: the card the address names (#/settings/secrets/<name>), marked while it stands
 let held = null;   // {name, field, value, timer}: the value of a refused copy, until the second press or HOLD
 
 function button(label, cls, onClick) {
@@ -27,16 +29,56 @@ function button(label, cls, onClick) {
 async function load(force = false) {
   if (!force && Date.now() - asked < AGAIN) return;
   asked = Date.now();
+  const link = linked;
   try {
     const r = await fetch("/api/secrets", { headers: { "X-Hub": "1" } });
     info = r.ok ? await r.json() : null;
   } catch {
     info = null;
   }
-  draw();
+  if (link) link.ready = true;   // asked after the link was followed: a secret that is not here now is not there
+  if (form && linked && info && root?.querySelector(".sec-form")) relist();   // the form keeps what is typed in it
+  else draw();
+  landSecret();
+}
+
+// The address of a secret's card: a session writes [name](#/settings/secrets/name). It only opens the card — nothing is
+// copied, shown or changed by it
+const LINK = /^#\/settings\/secrets\/(.+)$/;
+export function secretLink(hash = location.hash) {
+  const m = hash.match(LINK);
+  if (!m) return null;
+  try { return decodeURIComponent(m[1]); } catch { return m[1]; }   // not an encoding: said as it is
+}
+// the page went to an address (main.js readHash), or its link was pressed again: the card is looked for anew; any other
+// address takes the mark off
+export function followSecret(name) {
+  const was = linked;
+  linked = name ? { name, ready: false, done: false } : null;
+  if (!root || !(linked || was)) return;   // the tab is not built yet: it asks for the state itself
+  if (linked) load(true); else mark();
+}
+// once, when the state has come and the tab is on the page: the card in the middle of the view, or the line that there is none
+export function landSecret() {
+  if (!linked || !linked.ready || linked.done || !info || !root?.isConnected) return;
+  linked.done = true;
+  mark();
+  (root.querySelector(".sec-card.linked") || (missing.hidden ? null : missing))?.scrollIntoView({ block: "center" });
+}
+const missing = el("p", "hint warn sec-missing");
+function mark() {
+  let found = false;
+  for (const c of root.querySelectorAll(".sec-card")) {
+    const on = !!linked && c.dataset.secret === linked.name;
+    c.classList.toggle("linked", on);
+    if (on) { c.setAttribute("aria-current", "true"); found = true; } else c.removeAttribute("aria-current");
+  }
+  missing.hidden = !linked?.ready || found;
+  missing.textContent = missing.hidden ? "" : t("web.secrets.missing", { name: linked.name });
 }
 
 async function act(what, body) {
+  if (what !== "copy" && at) { at = null; said = ""; }   // what comes next is about the tab, not about the copied card
   const r = await post("/api/secrets/" + what, body);
   error = r.error || "";
   return r;
@@ -52,6 +94,7 @@ function forget() {
 // at once from memory. The value is never put into the page.
 async function copy(name, field) {
   error = said = "";
+  at = name;
   if (held && held.name === name && held.field === field) {
     const value = held.value;
     forget();
@@ -146,6 +189,7 @@ function withCode(text) {
 
 function card(m) {
   const c = el("div", "ac-card sec-card");
+  c.dataset.secret = m.name;
   const head = el("div", "ac-head"), title = el("div", "ac-title");
   title.append(el("span", "ac-name", m.name), el("span", "ac-kind", m.login ? t("web.secrets.with_login") : ""));
   head.append(title);
@@ -169,7 +213,22 @@ function card(m) {
   }));
   c.append(row);
   if (held && held.name === m.name) c.append(el("p", "hint", t("web.secrets.press_again")));
+  if (at === m.name && (said || error)) {
+    const p = el("p", "hint sec-said" + (error ? " warn" : ""), error || said);
+    p.setAttribute("role", "status");
+    c.append(p);
+  }
   return c;
+}
+
+function cards() {
+  const list = el("div", "ac-list");
+  list.append(...info.items.map(card));
+  return list;
+}
+function relist() {
+  root.querySelector(".ac-list")?.replaceWith(cards());
+  mark();
 }
 
 function field(label, input, hint) {
@@ -266,17 +325,17 @@ function draw() {
   if (info.state === "ok" || info.state === "lost") {
     const top = el("div", "sec-row");
     if (!form && info.state === "ok") top.append(button(t("web.secrets.add"), "primary", () => { form = { isNew: true }; error = said = ""; draw(); }));
-    if (said) top.append(el("span", "ac-muted", said));
+    if (said && !at) top.append(el("span", "ac-muted", said));
     sec.append(top);
     if (form) sec.append(editor());
-    if (error && !form) sec.append(el("p", "hint warn", error));
-    const list = el("div", "ac-list");
-    list.append(...info.items.map(card));
-    if (info.items.length) sec.append(list);
+    if (error && !form && !at) sec.append(el("p", "hint warn", error));
+    sec.append(missing);
+    if (info.items.length) sec.append(cards());
     else if (!form) sec.append(el("p", "ac-note", t("web.secrets.empty")));
   }
   sec.append(el("p", "ac-note", t("web.secrets.boundary")));
   root.replaceChildren(sec);
+  mark();
 }
 
 export function secretsSection() {

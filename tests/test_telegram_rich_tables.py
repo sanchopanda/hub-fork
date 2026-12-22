@@ -218,6 +218,16 @@ class RichResults(unittest.TestCase):
         self.assertEqual((self.fake.sent("sendRichMessage"), len(self.fake.sent())), ([], 1))
 
 
+class PageLinks(unittest.TestCase):
+    def test_a_link_inside_the_page_is_its_words_not_a_broken_link(self):
+        # [name](#/settings/secrets/name): an address of the hub's page only; Telegram gets the name
+        from modules.telegram import fmt
+        md = "Key: [maps.api-key](#/settings/secrets/maps.api-key), [`tok`](#/settings/secrets/tok), [site](https://x.example/)"
+        self.assertEqual(fmt._inline(md), 'Key: maps.api-key, <code>tok</code>, <a href="https://x.example/">site</a>')
+        self.assertEqual(rich.words(md), "Key: maps.api-key, `tok`, [site](https://x.example/)")
+        self.assertEqual(rich.words("`[a](#/x)`"), "`[a](#/x)`")   # code stays code
+
+
 class RichInTopics(unittest.TestCase):
     T, G = base.TelegramTest, group.Group
     setUp, tearDown, spooled, ingest = G.setUp, T.tearDown, T.spooled, T.ingest

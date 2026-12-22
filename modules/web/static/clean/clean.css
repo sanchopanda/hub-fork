@@ -2467,6 +2467,7 @@ html.th-clean .ac-note { font: 400 var(--c-fs-s)/var(--c-lh-s) var(--font); }
 html.th-clean .ac-stop { border-radius: 8px; background: var(--c-alert-soft); color: var(--destructive); font: 500 var(--c-fs)/var(--c-lh) var(--font); }
 html.th-clean .ac-list { gap: 12px; }
 html.th-clean :is(.ac-card, .ac-card.on) { padding: 12px 16px; gap: 8px; border: 1px solid var(--c-line-soft); border-radius: 12px; background: var(--background); }
+html.th-clean .sec-card.linked { border-color: var(--primary); background: color-mix(in oklab, var(--primary) 10%, var(--background)); }   /* the card a link led to */
 html.th-clean .ac-head { min-height: calc(24px * var(--c-rel)); gap: 8px; }
 html.th-clean .ac-title { gap: 4px; }
 html.th-clean .ac-num { font: 400 var(--c-fs)/var(--c-lh) var(--font); color: var(--c-t1); }

@@ -16,7 +16,11 @@ if (ok) {
     if (href && /^file:\/\/\//i.test(href)) n.setAttribute("data-file-href", href);
   });
   DOMPurify.addHook("afterSanitizeAttributes", (n) => {
-    if (n.tagName === "A") { n.target = "_blank"; n.rel = "noopener noreferrer"; }
+    if (n.tagName !== "A") return;
+    // a secret's card (secrets.js) is a place of this page: it opens here, not in a new tab
+    if (/^#\/settings\/secrets\/./.test(n.getAttribute("href") || "")) { n.removeAttribute("target"); return; }
+    n.target = "_blank";
+    n.rel = "noopener noreferrer";
   });
 }
 

@@ -80,6 +80,10 @@
 .sec-prev { display: grid; gap: 4px; }   /* "Change": the previous values, each with "Return" (spec d2441132) */
 .sec-prev .ac-note { margin: 0; }
 .sec-row { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }   /* a card's buttons, "Add", the form's "Save | Cancel": the gap between them is this rule's */
+.sec-card.linked { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 35%, transparent);
+  background: color-mix(in oklab, var(--primary) 10%, var(--card)); }   /* the card a link led to (#/settings/secrets/<name>) */
+.sec-card .sec-said { margin: 0; }
+.sec-missing { overflow-wrap: anywhere; }
 .sec-more { display: grid; gap: var(--space-2); justify-items: start; }   /* a warning of the vault with its button ("Install", "Start over") */
 .sec-more .hint { margin: 0; }
 

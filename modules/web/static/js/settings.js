@@ -13,7 +13,7 @@ import { settingRow, agentRow, tickRow } from "./settingrow.js";
 import { browsersDown } from "./browsers.js";
 import { modulesSection } from "./modules.js";
 import { pluginsSection } from "./plugins.js";
-import { secretsSection, refreshSecrets } from "./secrets.js";
+import { secretsSection, refreshSecrets, secretLink } from "./secrets.js";
 import { appSetupSection, setupOn } from "./setup.js";
 import { enginesSection, refreshEngines, engineSetting } from "./engines-settings.js";
 import { instancesSection, refreshInstances } from "./instances.js";
@@ -36,8 +36,9 @@ const builtinTabs = () => [
   { id: "general", title: t("web.settings.tab.main"), make: generalSection, keep: true, refresh: refreshGeneral },   // right after "About"
   { id: "modules", title: t("web.settings.tab.modules") + (browsersDown() ? " ·" : ""), make: modulesSection },
   { id: "engines", title: t("web.engine_settings.tab"), make: enginesSection, keep: true, refresh: refreshEngines },
-  // the hub's vault (spec d2345345): here unless the owner turned it off (secrets.enabled: false in hub.json)
-  ...((S.snap.settings || []).find((r) => r.key === "secrets.enabled")?.value === false ? []
+  // the hub's vault (spec d2345345): here unless the owner turned it off (secrets.enabled: false in hub.json); a link to a
+  // secret's card opens it all the same — the tab itself says that it is off
+  ...((S.snap.settings || []).find((r) => r.key === "secrets.enabled")?.value === false && secretLink() == null ? []
     : [{ id: "secrets", title: t("web.settings.tab.secrets"), make: secretsSection, keep: true, refresh: refreshSecrets }]),
   // the hub bus (spec hubbus/ux §3.2): always here — without it the feature cannot be found
   { id: "hubs", title: t("web.settings.tab.hubs"), make: hubsSection, keep: true, refresh: refreshHubs },
@@ -219,6 +220,13 @@ function current(list) {
     localStorage.setItem(TAB, "engines");
   }
   return list.find((x) => x.id === localStorage.getItem(TAB)) || list[0];
+}
+
+// #/settings/secrets/<name> (main.js readHash): the tab is chosen once, on going there — a click on another tab leaves it
+export function openSecrets() {
+  localStorage.setItem(TAB, "secrets");
+  const a = document.activeElement;
+  if (a?.closest?.("main .feed")) a.blur();   // a focused "Settings" field keeps the view from re-rendering (main.js)
 }
 
 export function settingsView() {

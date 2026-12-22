@@ -12,7 +12,8 @@ import { askTrain, goCard, interrupt, lifeItems, STOPPABLE, stopExecutor, stoppe
 import { avatar, awayTitle, bindSearch, renderList, shortName } from "./sidebar.js";
 import { bindAttachments } from "./attachments.js";
 import { scheduleView, inTime, jobOf } from "./schedule.js";
-import { settingsView } from "./settings.js";
+import { openSecrets, settingsView } from "./settings.js";
+import { followSecret, landSecret, secretLink } from "./secrets.js";
 import { hubView, busNews } from "./hubs.js";
 import { jumpDown } from "./jumpdown.js";
 import { boardChoices, boardFrame, boardOpen, boardSwitch, markOpen } from "./boards.js";
@@ -40,6 +41,10 @@ import registerClean from "../clean/clean.js";   // the Clean theme's page code:
 const readHash = () => {
   S.card = null;
   themeFromLink();
+  const secret = secretLink();   // #/settings/secrets/<name>: the card of a secret (secrets.js)
+  if (secret != null) openSecrets();
+  followSecret(secret);
+  if (secret != null) return ":settings";
   // schedule: everything is #/schedule, one session's is #/schedule/<session> (the URL says where you are)
   const sch = location.hash.match(/^#\/schedule(?:\/(.+))?$/);
   if (sch) { S.scheduleFor = sch[1] ? decodeURIComponent(sch[1]) : null; return ":schedule"; }   // a session name never contains ":"
@@ -1436,7 +1441,7 @@ function renderMain0() {
   }
 }
 
-onRender(() => { renderMain(); renderList(); busNews(); landCard(); });
+onRender(() => { renderMain(); renderList(); busNews(); landCard(); landSecret(); });
 // a card link in the text (markdown.js:linkCards) at the address the page is already at: no hashchange, land on it anew;
 // a plugin that opened the card itself (hub.cardAt) has stopped the press: the page does not go there
 document.addEventListener("click", (e) => {
@@ -1446,6 +1451,16 @@ document.addEventListener("click", (e) => {
   if (!m) return;
   e.preventDefault();
   goCard(decodeURIComponent(m[1]), m[2]);
+});
+
+// the same for a link to a secret's card at the address the page is already at
+document.addEventListener("click", (e) => {
+  const a = e.target.closest?.("a[href]");
+  if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey
+      || a.hash !== location.hash || secretLink(a.getAttribute("href")) == null) return;
+  e.preventDefault();
+  S.selected = readHash();
+  render();
 });
 
 window.addEventListener("hub-theme", () => { if (S.snap) render(); });

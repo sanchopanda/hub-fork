@@ -647,6 +647,13 @@ class Cli(Folders):
         self.assertNotIn(VALUE, out)
         self.assertNotIn(LOGIN, out)
 
+    def test_list_gives_a_ready_link_to_each_card(self):
+        self.put()
+        self.put("maps.api-key", note="API")
+        out = self.run_cli(["list"])[1].splitlines()
+        self.assertEqual([line.rsplit(" — ", 1)[1] for line in out],
+                         ["[maps.api-key](#/settings/secrets/maps.api-key)", "[npm](#/settings/secrets/npm)"])
+
     def test_off_only_when_turned_off(self):
         code, out, _, _ = self.run_cli(["list"], {"secrets": {"enabled": False}})
         self.assertEqual(code, 0)

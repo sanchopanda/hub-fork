@@ -11,6 +11,8 @@ from urllib.parse import quote
 from core import i18n
 from modules.files import paths
 
+# [name](#/settings/secrets/name): an address inside the hub's page, it leads nowhere from Telegram — only its words stay
+PAGE_LINK = re.compile(r"(?<!!)\[([^\]\n]+)\]\(#/[^)\s]*\)")
 LIMIT = 3800  # headroom below 4096 for tags and escaping
 
 
@@ -25,6 +27,7 @@ def _inline(text):
     # a NUL in the text itself would be read as a marker (an IndexError crashed the bot)
     s = html.escape(re.sub(r"`([^`\n]+)`", hide, text.replace("\x00", "")), quote=False)
     s = re.sub(r"\[([^\]]+)\]\((https?://[^)\s]+)\)", lambda m: f'<a href="{html.escape(m.group(2))}">{m.group(1)}</a>', s)
+    s = PAGE_LINK.sub(r"\1", s)
     s = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", s)
     s = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", r"<i>\1</i>", s)
     s = re.sub(r"~~(.+?)~~", r"<s>\1</s>", s)

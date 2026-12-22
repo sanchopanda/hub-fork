@@ -7,6 +7,7 @@ attaches to each session's next message only what it has not seen yet; the page 
 
 ## Fork
 - 2026-12-22 — The list of Claude models comes from Claude Code itself, not from the hub's code: the model menu, the model window, the settings and `hub engines` show the models it lists with their versions ("Opus 5.6", "Sonnet 5.6") and only the reasoning levels each one has. A model that Claude Code adds appears by itself. The page server asks the installed Claude Code at the hub's start and after its version or the sign-in changes, with a short process that starts no turn and spends no quota. If it does not answer, the last list stays; before the first answer the menu has the standard aliases without versions. The chosen models and levels do not change; a running session moves to a new version of its model after `hub session reload <name>`. Restart the page server (`hub restart web`) after the update.
+- 2026-12-22 — A link to a secret's card: `[<name>](#/settings/secrets/<name>)` in a session's message opens Settings → Secrets at that card and marks it, in the same tab, on a phone too; a name that is not there is said in words. The link copies, shows and changes nothing. `hub secret list` prints the link for every secret; Telegram shows only the name. "Copied" and a copy error are now on the secret's own card, not at the top of the tab, where a phone did not show them. Reload the page after the update.
 - 2026-12-21 — A Claude session no longer stalls after a big turn with a message stuck in "typing" until `hub session reload`. The hub no longer sends Claude Code `/recap`: it is a local command that holds the session's input queue while its own model call over the whole conversation lasts (minutes on a long one), so the next message started no turn. Claude sessions have no "※ recap" line in the timeline any more; "what it is working on" from the watchdog stays, and Codex sessions keep their recap. Restart the hub after the update.
 - 2026-12-21 — Antigravity keeps the Hub hook in each session's own folder or reuses the same hook from an earlier Hub release. The user's usual CLI profile is preserved. Settings → Engines checks the native sign-in on agy 1.6.1 and later. Restart the hub after the update.
 - 2026-12-16 — The queue of executors admits a request by the limit of the provider it really runs on (its model, an alias or the model it wakes with): a Codex or OpenCode executor no longer waits behind a closed Claude pool, and an Antigravity or Codex executor waits while its own provider's window is used up ("Codex limit: waits for the window to reset") and starts after the reset. Restart the hub after the update.
@@ -95,6 +96,8 @@ attaches to each session's next message only what it has not seen yet; the page 
 - 2026-12-07 — started from icons8/hub v1.13.0 (de97a60).
 
 ### For sessions
+- The owner asks for a password or a key you have in the hub: give the link to its card, `[<name>](#/settings/secrets/<name>)`
+  (`hub secret list` prints it ready), and never the value. They copy it there.
 - `hub secret fill <name>` works on any site of the agents' browser: click into the form field and run it. A secret has no
   sites any more — do not ask the owner to allow a site, and do not pass `--site` to `hub secret add`.
 - `hub secret exec --env VAR=<name> -- <command>` takes any secret; there is no `--commands` mark to ask for.

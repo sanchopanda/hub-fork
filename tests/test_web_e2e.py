@@ -16584,6 +16584,172 @@ class PageInChrome(test_web.WebTest):
         self.assertEqual(saved["name"], "kept")
         self.assertNotIn("sites", saved)
 
+    # a link to a secret's card, #/settings/secrets/<name>: the page's vault is a stub with made-up secrets
+    SECRETS_STUB = """(() => { const f = window.fetch; window.__asks = []; window.__copied = []; window.__on = %s;
+      const names = ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta', 'eta', 'theta', 'iota', 'maps.api-key', 'omega'];
+      window.fetch = (u, o) => { const url = String(u);
+        if (url.startsWith('/api/secrets')) window.__asks.push(url);
+        if (url === '/api/secrets') return Promise.resolve(new Response(JSON.stringify({on: window.__on, values: true, state: 'ok',
+          unlocked: [], items: names.map((name) => ({name, login: true, note: 'for the tiles', value: true, last: null, prev: [], by: null}))}),
+          {status: 200}));
+        if (url === '/api/secrets/copy') return new Promise((r) => setTimeout(() => r(new Response(
+          JSON.stringify({ok: true, value: 'made-up-' + JSON.parse(o.body).field}), {status: 200})), 150));
+        return f(u, o); }; })()"""
+    SECRET_AT = """(() => { const c = document.querySelector('.sec-card.linked'); if (!c) return null;
+      const r = c.getBoundingClientRect(), v = c.closest('.feed').getBoundingClientRect();
+      return {name: c.querySelector('.ac-name').textContent, seen: r.top >= v.top - 1 && r.bottom <= v.bottom + 1,
+              count: document.querySelectorAll('.sec-card.linked').length,
+              tab: document.querySelector('[role=tab][aria-selected=true]').dataset.settingsTab, hash: location.hash}; })()"""
+
+    def secret_shot(self, name, **size):
+        shots = os.environ.get("HUB_TEST_SHOTS")
+        return [{"shot": os.path.join(shots, name), **size}] if shots else []
+
+    def on_secret(self, got, name):
+        self.assertEqual(got, {"name": name, "seen": True, "count": 1, "tab": "secrets", "hash": "#/settings/secrets/" + name})
+
+    def test_a_link_in_the_feed_opens_the_secrets_card_in_the_same_tab_and_touches_nothing(self):
+        self.ev("session.requested", "maps", session_id="s-maps", cwd="/w")
+        self.ev("session.started", "maps")
+        self.ev("session.said", "maps", text="The key: [maps.api-key](#/settings/secrets/maps.api-key), site: [tiles](https://tiles.example/)")
+        self.settle()
+        link = "main .feed a[href='#/settings/secrets/maps.api-key']"
+        at = self.SECRET_AT
+        got = self.page({"local": {"hub.settingsTab": "theme"}}, {"go": "about:blank"},
+                        {"go": f"http://127.0.0.1:{self.port}/#/s/maps", "init": self.SECRETS_STUB % "true"},
+                        {"until": f'!!document.querySelector("{link}")', "ms": 8000},
+                        {"eval": f'[document.querySelector("{link}").target, document.querySelector("main .feed a[href*=tiles]").target]'},
+                        {"mclick": link}, {"until": f"({at} || {{}}).seen === true", "ms": 8000}, {"eval": at},
+                        {"eval": "[window.__asks.filter((u) => u !== '/api/secrets'), document.querySelectorAll('.sec-form').length]"},
+                        *self.secret_shot("secret-link-wide.png", width=1300, height=900),
+                        # back to the feed and the same link again
+                        {"eval": "history.back(), 1"},
+                        {"until": f"!!document.querySelector(\"{link}\") && !document.documentElement.classList.contains('vt-pane')", "ms": 8000},
+                        {"mclick": link}, {"until": f"({at} || {{}}).seen === true", "ms": 8000}, {"eval": at})
+        evals = [g["eval"] for g in got if "eval" in g]
+        self.assertEqual(evals[0], ["", "_blank"])   # the page's own address: this tab; a site: a new one, as before
+        self.on_secret(evals[1], "maps.api-key")
+        self.assertEqual(evals[2], [[], 0])          # nothing copied, changed or opened for editing
+        self.on_secret(evals[-1], "maps.api-key")
+
+    def test_a_secrets_address_opens_its_card_directly_again_and_from_another_tab(self):
+        at, url = self.SECRET_AT, f"http://127.0.0.1:{self.port}/#/settings/secrets/omega"
+        seen = {"until": f"({at} || {{}}).seen === true", "ms": 8000}
+        got = self.page({"local": {"hub.settingsTab": "about"}}, {"go": "about:blank"},
+                        {"go": url, "init": self.SECRETS_STUB % "true"}, seen, {"eval": at},
+                        # the same address pressed again after scrolling away: there is no hashchange
+                        {"eval": "document.querySelector('main .feed').scrollTop = 0, 1"},
+                        {"eval": "(() => { const a = document.createElement('a'); a.href = '#/settings/secrets/omega'; a.id = 'again';"
+                                 " a.textContent = 'omega'; a.style.cssText = 'position:fixed;top:0;left:0;z-index:9999'; document.body.append(a); })(), 1"},
+                        {"eval": f"({at} || {{}}).seen"},
+                        {"mclick": "#again"}, seen, {"eval": at},
+                        # another tab of the settings: the address and the mark go, and the link brings them back
+                        {"eval": "document.querySelector('[data-settings-tab=general]').click(), 1"},
+                        {"until": "location.hash === '#/settings' && document.querySelector('[role=tab][aria-selected=true]').dataset.settingsTab === 'general'"},
+                        {"eval": "document.querySelector('[data-settings-tab=secrets]').click(), 1"},
+                        {"until": "document.querySelectorAll('.sec-card').length === 11"},
+                        {"eval": "document.querySelectorAll('.sec-card.linked').length"},
+                        {"eval": "document.querySelector('[data-settings-tab=general]').click(), 1"},
+                        {"mclick": "#again"}, seen, {"eval": at},
+                        # a snapshot redraws the view: the place the owner scrolled to stays
+                        {"eval": "document.querySelector('main .feed').scrollTop = 0, 1"},
+                        {"eval": "import('/static/js/state.js').then(({render}) => { render(); window.__drawn = 1; }), 1"},
+                        {"until": "window.__drawn === 1"}, {"sleep": 200}, {"eval": "document.querySelector('main .feed').scrollTop"})
+        evals = [g["eval"] for g in got if "eval" in g]
+        self.on_secret(evals[0], "omega")
+        self.assertFalse(evals[3])
+        self.on_secret(evals[4], "omega")
+        self.assertEqual(evals[7], 0)
+        self.on_secret(evals[9], "omega")
+        self.assertEqual(evals[-1], 0)
+
+    def test_the_linked_secret_is_marked_in_every_theme(self):
+        look = """(() => { const s = (q) => { const c = getComputedStyle(document.querySelector(q)); return [c.borderTopColor, c.backgroundColor, c.boxShadow]; };
+          const a = s('.sec-card.linked'), b = s('.sec-card:not(.linked)'); return a.map((x, i) => x !== b[i]); })()"""
+        for theme in ("core:classic", "core:clean"):
+            with self.subTest(theme=theme):
+                got = self.page({"local": {"hub.theme": json.dumps({"id": theme})}}, {"go": "about:blank"},
+                                {"shot": os.path.join(self.profile, "size.png"), "width": 390, "height": 780},
+                                {"go": f"http://127.0.0.1:{self.port}/#/settings/secrets/maps.api-key", "init": self.SECRETS_STUB % "true"},
+                                {"until": f"({self.SECRET_AT} || {{}}).seen === true && document.documentElement.classList.contains('th-clean') === "
+                                          + ("true" if theme == "core:clean" else "false"), "ms": 8000}, {"sleep": 300}, {"eval": look}, {"eval": f"({self.SECRET_AT} || {{}}).seen"},
+                                *self.secret_shot(f"secret-link-phone-{theme[5:]}.png", width=390, height=780))
+                self.assertEqual([g["eval"] for g in got if "eval" in g], [[True, True, True], True])
+
+    def test_a_link_to_a_secret_that_is_not_there_says_so(self):
+        text = "(document.querySelector('.sec-missing:not([hidden])') || {}).textContent"
+        got = self.page({"go": "about:blank"},
+                        {"go": f"http://127.0.0.1:{self.port}/#/settings/secrets/no.such-key", "init": self.SECRETS_STUB % "true"},
+                        {"until": f"!!{text}", "ms": 8000}, {"eval": text},
+                        {"eval": "[document.querySelectorAll('.sec-card').length, document.querySelectorAll('.sec-card.linked').length]"},
+                        {"eval": "location.hash = '#/settings/secrets/%E0%A4', 1"},   # not decodable: said as it is, no error
+                        {"until": f"({text} || '').includes('%E0%A4')"}, {"eval": text},
+                        {"eval": "location.hash = '#/settings/secrets/beta', 1"},
+                        {"until": f"({self.SECRET_AT} || {{}}).seen === true"}, {"eval": f"{text} || ''"})
+        evals = [g["eval"] for g in got if "eval" in g]
+        self.assertIn("no.such-key", evals[0])
+        self.assertEqual(evals[1], [11, 0])
+        self.assertIn("%E0%A4", evals[3])
+        self.assertEqual(evals[-1], "")
+
+    def test_a_link_to_a_secret_keeps_the_form_the_owner_is_typing_in(self):
+        got = self.page({"go": "about:blank"},
+                        {"go": f"http://127.0.0.1:{self.port}/#/settings/secrets/alpha", "init": self.SECRETS_STUB % "true"},
+                        {"until": f"({self.SECRET_AT} || {{}}).seen === true", "ms": 8000},
+                        {"eval": "document.querySelectorAll('.sec-card .btn')[2].click(), 1"},
+                        {"until": "!!document.querySelector('.sec-form')"},
+                        {"eval": "(() => { const i = document.querySelectorAll('.sec-form input')[3]; i.focus(); i.value = 'half a note'; })(), 1"},
+                        {"eval": "location.hash = '#/settings/secrets/omega', 1"},
+                        {"until": f"({self.SECRET_AT} || {{}}).seen === true"}, {"eval": self.SECRET_AT},
+                        {"eval": "document.querySelectorAll('.sec-form input')[3].value"})
+        self.on_secret(got[-2]["eval"], "omega")
+        self.assertEqual(got[-1]["eval"], "half a note")
+
+    def test_a_link_to_a_secret_with_the_vault_off_shows_the_tabs_warning(self):
+        self.web.config = lambda: {"secrets": {"enabled": False}}
+        got = self.page({"go": "about:blank"},
+                        {"go": f"http://127.0.0.1:{self.port}/#/settings/secrets/omega", "init": self.SECRETS_STUB % "false"},
+                        {"until": "(document.querySelector('.secrets') || {innerText: ''}).innerText.includes('secrets.enabled: false')", "ms": 8000},
+                        {"eval": "document.querySelector('[role=tab][aria-selected=true]').dataset.settingsTab"})
+        self.assertTrue(got[2]["until"])
+        self.assertEqual(got[-1]["eval"], "secrets")
+
+    def test_a_secret_is_copied_on_a_phone_over_http_and_the_card_says_so(self):
+        # the page by a home-network address is http: no secure context and no navigator.clipboard. The value comes with the
+        # server's answer; a browser that then refuses (Safari) copies on the second press. Either way the word about it is
+        # on the card: the top of the tab is off a phone's screen
+        plain = "Object.defineProperty(window, 'isSecureContext', {value: false}); Object.defineProperty(navigator, 'clipboard', {value: undefined});"
+        spy = """document.addEventListener('copy', () => { const a = document.activeElement;
+          window.__copied.push(a.value.slice(a.selectionStart, a.selectionEnd)); }, true);"""
+        refuse = "document.__exec = document.execCommand; document.execCommand = () => { document.execCommand = document.__exec; return false; }, 1"
+        said = """(() => { const n = document.querySelector('.sec-card.linked .sec-said'); if (!n) return null;
+          const r = n.getBoundingClientRect(); return [n.textContent, r.top >= 0 && r.bottom <= innerHeight]; })()"""
+        button = ".sec-card.linked .sec-row .btn"
+        got = self.page({"local": {"hub.settingsTab": "about"}}, {"go": "about:blank"},
+                        {"shot": os.path.join(self.profile, "size.png"), "width": 390, "height": 780},
+                        {"go": f"http://127.0.0.1:{self.port}/#/settings/secrets/maps.api-key",
+                         "init": self.SECRETS_STUB % "true" + ";" + plain + spy},
+                        {"until": f"({self.SECRET_AT} || {{}}).seen === true", "ms": 8000}, {"eval": self.SECRET_AT},
+                        {"eval": "[innerWidth, getComputedStyle(document.querySelector('#app > aside, aside')).display === 'none'"
+                                 " || document.querySelector('aside').getBoundingClientRect().right <= 0 || document.querySelector('#app').dataset.view]"},
+                        *self.secret_shot("secret-link-phone.png", width=390, height=780),
+                        {"tap": button}, {"until": "window.__copied.length === 1"}, {"until": f"!!{said}"}, {"eval": said},
+                        *self.secret_shot("secret-copied-phone.png", width=390, height=780),
+                        {"tap": button + ":nth-child(2)"}, {"until": "window.__copied.length === 2"},
+                        {"eval": refuse}, {"tap": button}, {"until": f"!!document.querySelector('{button}.primary')"},
+                        {"eval": "window.__copied.length"},
+                        {"tap": button}, {"until": "window.__copied.length === 3"}, {"until": f"!!{said}"}, {"eval": said},
+                        {"eval": "window.__copied"}, {"eval": "document.documentElement.outerHTML.includes('made-up-')"},
+                        {"touch": False})
+        evals = [g["eval"] for g in got if "eval" in g]
+        self.on_secret(evals[0], "maps.api-key")
+        self.assertEqual(evals[1][0], 390)
+        self.assertTrue(evals[2][1], evals[2])
+        self.assertEqual(evals[4], 2)           # refused once: held for the second press
+        self.assertTrue(evals[5][1], evals[5])
+        self.assertEqual(evals[6], ["made-up-password", "made-up-username", "made-up-password"])
+        self.assertFalse(evals[7])              # the value is never drawn
+
     def test_public_open_settings_selects_a_plugin_tab_even_when_already_open(self):
         self.views_plugin()
         self.assertEqual(self.page({"eval": "typeof window.__viewsHub.openSettings"})[-1]["eval"], "function")

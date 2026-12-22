@@ -5018,6 +5018,7 @@
  "web.secrets.login": "Login (optional)",
  "web.secrets.lost": "The vault key is lost: the values cannot be read. The names and notes are kept — start over and put the values in again",
  "web.secrets.main_hub": "the main hub",
+ "web.secrets.missing": "There is no secret “{name}”",
  "web.secrets.name": "Name",
  "web.secrets.name_hint": "The agent names it in its command: Latin letters, digits, . _ -",
  "web.secrets.never_used": "Not used yet",

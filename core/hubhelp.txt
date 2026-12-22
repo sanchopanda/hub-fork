@@ -878,7 +878,8 @@ hub secret add <name> --from-file <file|-> [--key KEY] [--login-key KEY | --logi
 hub secret fill <name> [password|username]
 hub secret exec --env VAR=<name>[:login] … -- <command> [args]
 : add a secret from a file, put one into a form field or a command
-  The owner keeps passwords and API keys in Settings → Secrets; you never see a value. `add` takes one from a file
+  The owner keeps passwords and API keys in Settings → Secrets; you never see a value. The owner asks for an access:
+  give the link `list` prints, `[<name>](#/settings/secrets/<name>)` — it opens the card, they copy it there. `add` takes one from a file
   the owner pointed you to or a command gave you in this task (.env, an export; `-` — stdin) straight into the vault:
   never open, cat or grep that file. Without --key, a file of several keys answers with their names only. An existing
   name gets the new value; the owner sees who changed it and can return the old one. Removing — only the owner.
