@@ -1,7 +1,7 @@
 // A session's model and reasoning level under the input field: the model by its full name ("Opus 5.5"), a click opens
 // a menu above the row with the current choice marked; the choice goes through the existing /api/session/model and
 // /api/session/effort (the session is restarted with the same conversation).
-import { S, isRunner, renderPane } from "./state.js";
+import { S, isRunner, render, renderPane } from "./state.js";
 import { moreMenu, menuQuery } from "./menu.js";
 import { searchable, matching, split, pinIcon, pinTitle, togglePin } from "./modelpins.js";
 import { banner, post } from "./api.js";

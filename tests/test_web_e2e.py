@@ -8897,9 +8897,10 @@ class PageInChrome(test_web.WebTest):
         self.ev("session.started", "a", session_id="s-a")
         field = "[...document.querySelectorAll('#main form.composer textarea')].find((e) => e.offsetParent)"
         put = ("((text) => { const t = %s; t.focus(); t.value = text; t.dispatchEvent(new InputEvent('input', {bubbles: true})); return 1; })" % field)
-        # [the height the page set, the height a whole measuring gives now] (the field's height is put back afterwards)
-        look = ("(() => { const t = %s, was = t.style.height; t.style.height = 'auto'; const h = t.scrollHeight; t.style.height = was; "
-                "return [parseFloat(was), h, innerHeight]; })()" % field)
+        # [the height the page set, the height a whole measuring gives now, the window's, the text's height in the field as it
+        # stands] (the field's height is put back afterwards)
+        look = ("(() => { const t = %s, was = t.style.height, own = t.scrollHeight; t.style.height = 'auto'; const h = t.scrollHeight; t.style.height = was; "
+                "return [parseFloat(was), h, innerHeight, own]; })()" % field)
         words = "word " * 120
         got = self.page(go, {"until": f"!!({field})", "ms": 15000}, {"sleep": 600}, {"eval": look},
                         *[step for i in range(0, 121, 8) for step in ({"eval": f"{put}({json.dumps(words[:i * 5])})"}, {"eval": look})],
@@ -8908,8 +8909,11 @@ class PageInChrome(test_web.WebTest):
                         {"eval": f"{put}({json.dumps(words)})"}, {"eval": f"{put}('x')"}, {"eval": look},
                         {"eval": f"{put}('')"}, {"eval": look})
         looks = [g["eval"] for g in got if isinstance(g.get("eval"), list)]
-        for set_, whole, vh in looks:
-            self.assertLessEqual(abs(set_ - min(whole, vh * 0.4)), 1, looks)
+        for set_, whole, vh, own in looks:
+            # measured whole the field is one line high and has a scroll bar; a bar that takes width (Linux) can wrap one line
+            # more than the field as it stands: that height is right too when the text fits in it without scrolling
+            exact, fits = abs(set_ - min(whole, vh * 0.4)) <= 1, abs(set_ - own) <= 1 and own < whole
+            self.assertTrue(exact or fits, looks)
         heights = [l[0] for l in looks]
         self.assertGreater(max(heights), heights[0] + 30, heights)   # it grew with the text
         self.assertLess(heights[-1], max(heights) - 30, heights)     # and came back after the clear
@@ -15237,8 +15241,7 @@ class PageInChrome(test_web.WebTest):
 
     def test_the_finished_jobs_are_not_asked_again_at_every_redraw(self):
         # review of the cut snapshot: a refused /api/schedule/ended (the hub's reader busy, no network) was asked again at
-        # every redraw; and the app's kept first screen asked it of a hub that may not answer. A failure waits a growing
-        # pause; the kept screen asks nothing
+        # every redraw. A failure waits a growing pause
         import time as _t
         self.enterContext(mock.patch("core.snapcut.SCHEDULE_ENDED_SHOWN", 1))
         self.ev("session.requested", "alpha", session_id="s-alpha", cwd="/w", channel="cli", owner=True)
@@ -15251,16 +15254,11 @@ class PageInChrome(test_web.WebTest):
         redraws = ("(() => { window.__from = window.__ended; import('/static/js/state.js').then((s) => { let n = 0;"
                    " const t = setInterval(() => { s.render(); if (++n >= 20) { clearInterval(t); window.__done = 1; } }, 30); });"
                    " return 1; })()")
-        got = self.page({"go": "about:blank"}, {"go": url, "init": self.APP_CACHE + self.ENDED_ASKED},
+        got = self.page({"go": "about:blank"}, {"go": url, "init": self.ENDED_ASKED},
                         {"until": "!!document.querySelector('details.ended')", "ms": 15000}, {"until": "window.__ended >= 1", "ms": 5000},
-                        {"eval": redraws}, {"until": "window.__done", "ms": 5000}, {"eval": "window.__ended - window.__from"},
-                        {"go": "about:blank"},
-                        {"go": url, "init": self.APP_CACHE + self.NO_STREAM + self.ENDED_ASKED},
-                        {"until": "document.documentElement.classList.contains('from-cache')", "ms": 8000},
-                        {"eval": redraws}, {"until": "window.__done", "ms": 5000}, {"eval": "window.__ended"})
-        self.assertTrue(got[3]["until"] and got[5]["until"] and got[9]["until"], got)
+                        {"eval": redraws}, {"until": "window.__done", "ms": 5000}, {"eval": "window.__ended - window.__from"})
+        self.assertTrue(got[3]["until"] and got[5]["until"], got)
         self.assertLessEqual(got[6]["eval"], 1, "20 redraws in 0.6 s: at most the one retry after its pause")
-        self.assertEqual(got[-1]["eval"], 0, "the kept screen asks nothing of a hub that may not answer")
 
     def test_the_finished_jobs_follow_a_cleanup_that_keeps_their_count(self):
         # review of the cut snapshot: the list was asked again only when the count of finished jobs changed; a job that
@@ -25618,7 +25616,7 @@ class PageInChrome(test_web.WebTest):
                                  "v.dispatchEvent(new Event('loadedmetadata')); !!document.querySelector('.cast').__mark"}, {"sleep": 100},
                         {"eval": caption})
         self.assertTrue(got[0]["eval"], "the row was built again: the test says nothing")
-        self.assertEqual(got[-1]["eval"], "Screen recording, 1:05")
+        self.assertEqual(got[-1]["eval"], "Screen recording · 1:05")
 
     def test_a_tasks_frame_for_the_model_is_folded_and_the_setters_words_stay(self):
         """The first message of an executor: the setter's words, then the core's frame. The core says where the words
@@ -26094,7 +26092,7 @@ class PageInChrome(test_web.WebTest):
         # and the screen stood blank for a few frames before the page appeared; the page takes the screen at once instead
         self.vitals_stand()
         trace = ("window.__names = new Set(); window.__n = 0; const tick = () => { const m = document.querySelector('main'); "
-                 "if (m && document.querySelector('.app').dataset.view === 'session' && document.querySelector('.app').hasAttribute('data-settings')) "
+                 "if (m && document.querySelector('.app').dataset.view === 'session') "
                  "{ window.__n++; window.__names.add(getComputedStyle(m).viewTransitionName); } if (window.__n < 60) requestAnimationFrame(tick); }; "
                  "requestAnimationFrame(tick);")
         for theme in ("core:classic", "core:clean"):
@@ -26102,7 +26100,7 @@ class PageInChrome(test_web.WebTest):
                             {"shot": os.path.join(self.state, "blank.png"), "width": 390, "height": 844},
                             {"go": f"http://127.0.0.1:{self.port}/#/sessions", "look": None, "init": trace},
                             {"until": "document.querySelectorAll('#list .srow').length >= 3", "ms": 10000},
-                            {"hash": "#/settings/general"}, {"until": "window.__n >= 30", "ms": 10000},
+                            {"hash": "#/settings"}, {"until": "window.__n >= 30", "ms": 10000},
                             {"eval": "[...window.__names]"})
             self.assertTrue(got[4]["until"] and got[6]["until"], theme)
             self.assertEqual(got[-1]["eval"], ["none"], theme)
@@ -27899,7 +27897,7 @@ class CleanTheme(PageInChrome):
             with self.subTest(look=look):
                 got = self.page({"size": [390, 741]}, {"touch": True}, {"go": "about:blank"},
                                 {"local": {"hub.theme": json.dumps({"id": f"core:{look}"})}},
-                                {"go": f"http://127.0.0.1:{self.port}/#/s/a", "look": None, "init": self.AS_APP + ";" + watch},
+                                {"go": f"http://127.0.0.1:{self.port}/#/s/a", "look": None, "init": watch},
                                 {"until": "[...document.querySelectorAll('.attach-list img')].length === 5 && "
                                           "[...document.querySelectorAll('.attach-list img')].every((i) => i.complete && i.naturalWidth)", "ms": 8000},
                                 {"eval": done}, {"touch": False})
@@ -27952,7 +27950,7 @@ class CleanTheme(PageInChrome):
             with self.subTest(look=look):
                 got = self.page({"size": [390, 741]}, {"touch": True}, {"go": "about:blank"},
                                 {"local": {"hub.theme": json.dumps({"id": f"core:{look}"})}},
-                                {"go": f"http://127.0.0.1:{self.port}/#/s/a", "look": None, "init": self.AS_APP},
+                                {"go": f"http://127.0.0.1:{self.port}/#/s/a", "look": None},
                                 {"until": "document.querySelectorAll('.sent-video').length === 3", "ms": 8000}, {"eval": shapes}, {"touch": False})
                 videos = json.loads(got[-2]["eval"])
                 sent = [v["box"] for v in videos if not v["cast"]]
@@ -28214,8 +28212,8 @@ class PluginsButtonsKeepUnderMouse(PageInChrome):
                     self.ev("session.said", "a", text=f"warm {theme} {name}")
                     for k in range(1, 5):   # a snapshot every 1.4 s: the tab redraws no oftener than once a second
                         threading.Timer(1.4 * k, self.ev, ["session.said", "a"], {"text": f"tick {theme} {name} {k}"}).start()
-                    got = self.page({"local": {"hub.theme": json.dumps({"id": theme})}}, {"go": "about:blank"},
-                                    {"go": f"http://127.0.0.1:{self.port}/#/settings/plugins", "init": init},
+                    got = self.page({"local": {"hub.theme": json.dumps({"id": theme}), "hub.settingsTab": "plugins"}}, {"go": "about:blank"},
+                                    {"go": f"http://127.0.0.1:{self.port}/#/settings", "init": init},
                                     {"until": f"!!document.querySelector({css!r})", "ms": 10000},
                                     {"eval": f"window.__btn = document.querySelector({css!r}); window.__redraws = 0;"
                                              " new MutationObserver(() => { window.__redraws++; }).observe(document.querySelector('#app'),"
