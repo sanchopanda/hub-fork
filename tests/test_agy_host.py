@@ -106,8 +106,8 @@ class Agy(unittest.TestCase):
     # agy cuts the end of one message past 192000 bytes: with long instructions in front of it the task was lost, and the
     # turn still ended as a success ("ready, what is the task?")
     def long_agent(self, h, size=250_000):
-        """The host's instructions with an agent's file of `size` bytes: numbered Cyrillic lines."""
-        line = "правило " * 8
+        """The host's instructions with an agent's file of `size` bytes: numbered lines of two-byte letters."""
+        line = ("\u0436" * 7 + " ") * 8
         text = "".join(f"R{i:05d} {line}\n" for i in range(size // (len(line.encode()) + 8)))
         patch = mock.patch("hosts.agy.native.instructions", return_value=text + "\nTHE-NOTE")
         patch.start()
@@ -159,7 +159,7 @@ class Agy(unittest.TestCase):
         self.long_agent(h, 60_000)
         self.spawn(h)
         for n, size in ((1, 100_000), (2, 150_000)):   # with the instructions in front of it, and a later one
-            text = f"[hub:m{n}] " + "слово " * (size // 6) + "\nTHE-END"
+            text = f"[hub:m{n}] " + ("\u0436" * 5 + " ") * (size // 6) + "\nTHE-END"
             got = self.turn(h, text, f"m{n}")
             seen = self.model_got()[-1][0]
             self.assertFalse("<truncated" in seen, "agy cut the message")
