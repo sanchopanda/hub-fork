@@ -12,7 +12,8 @@ import textwrap
 import unittest
 from unittest import mock
 
-from core import reducer
+from core import parking, reducer
+from tests.test_fold_invariants import cases, dump, numbered
 
 OWNER = {"channel": "cli", "owner": True}
 NAMES = ("a", "b", "c", "z")   # z is only for the tick: an accepted event after which _pump runs
@@ -226,6 +227,41 @@ class RemovedSessions(unittest.TestCase):
         self.assertIsNone(why)
         self.assertNotIn("mcp_live", st["sessions"]["gone7"])
         self.assertEqual(acts, [])
+
+
+class QuietWalk(unittest.TestCase):
+    """A live hub walks about 260 free and busy sessions in _pump on every event and acts on a handful. A session with
+    nothing to type and no marks is passed with one check, before the compaction, folder-move and sleep checks: it costs
+    an event no compaction check. Counted in calls, not time."""
+    QUIET, REMOVED = 40, 0   # RemovedSessions.state, without removed sessions
+
+    def checks(self, quiet):
+        """Compaction checks the ticks cost, with `quiet` free and busy copies of a session that have nothing to do."""
+        st, seq = RemovedSessions.state(self)
+        for i in range(quiet):   # a live hub keeps dirty: false on a free session
+            st["sessions"][f"q{i}"] = {**copy.deepcopy(st["sessions"]["a"]), "name": f"q{i}", "dirty": False,
+                                       "state": ("idle", "busy")[i % 2]}
+        calls, compacting = [], parking.compacting
+        with mock.patch.object(parking, "compacting", lambda *a, **kw: calls.append(1) or compacting(*a, **kw)):
+            for i in range(10):
+                seq += 1
+                st, _, why = reducer.reduce(st, {"seq": seq, "ts": 200 + i, **tick()}, "accepted")
+                self.assertIsNone(why)
+        return len(calls)
+
+    def test_quiet_sessions_cost_no_compaction_check(self):
+        self.assertEqual(self.checks(self.QUIET), self.checks(0))
+
+    def test_the_skip_folds_every_replay_to_the_same_bytes(self):
+        for name, raw in cases():   # the fold invariants' replays, with the skip and with the full walk, event by event
+            with self.subTest(name):
+                fast, slow = reducer.empty(), reducer.empty()
+                for ev in numbered(raw):
+                    fast, acts, why = reducer.reduce(fast, ev)
+                    with mock.patch.object(reducer, "_pump_quiet", lambda s: False):
+                        slow, acts_slow, why_slow = reducer.reduce(slow, ev)
+                    self.assertEqual((why, json.dumps(acts, sort_keys=True)), (why_slow, json.dumps(acts_slow, sort_keys=True)))
+                    self.assertEqual(dump(fast), dump(slow), f"seq {ev['seq']} {ev['type']}")
 
 
 if __name__ == "__main__":

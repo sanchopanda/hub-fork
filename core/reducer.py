@@ -8102,12 +8102,13 @@ def _timer(st, ev, data, actions):
 # --- queue -----------------------------------------------------------------------------------------------------
 
 def _pump_quiet(sess):
-    """For a free session with no messages _pump does nothing: there are no marks the loop branches work on without
-    messages (respawn_minihub and compact by key presence, the rest by value, as the branches read them). _pump runs on
-    every event and the state holds hundreds of sessions (25.10: 389): a full pass over each on every event costs about
-    a quarter of the CPU while the page reads the journal for the first time (a copy, 20k events: 6.8 -> 5.1 s)."""
-    return not ("respawn_minihub" in sess or "compact" in sess or sess.get("rename_to") or sess.get("plugins_stale")
-                or sess.get("env_stale") or sess.get("dirty") or sess.get("limit_cut"))
+    """For a busy session with no messages _pump does nothing (its branch only rushes urgent ones), nor for a free one
+    with no marks the loop branches work on without messages (respawn_minihub and compact by key presence, the rest by
+    value, as the branches read them: a free session carries dirty: false). _pump runs on every event and the state
+    holds hundreds of sessions (25.10: 389; 12.15: about 260 free or busy per event, a handful acted on): such a session
+    is passed right after the MCP grant mark, before the compaction, folder-move and sleep checks."""
+    return sess["state"] == "busy" or not ("respawn_minihub" in sess or "compact" in sess or sess.get("rename_to")
+        or sess.get("plugins_stale") or sess.get("env_stale") or sess.get("dirty") or sess.get("limit_cut"))
 
 
 # the session states _pump acts on (busy: an urgent message; idle: typing). A tuple, not a set: `in` compares as the
@@ -8168,6 +8169,8 @@ def _pump(st, ev, actions, pumped=None):
             # restart after the turn (dirty) stays the fallback and the source of truth. Codex keeps the restart
             actions.append({"do": "mcp_set", "session": name, "tools": list(sess.get("tools") or []),
                             "live": tools.live(st, sess)})
+        if name not in active and _pump_quiet(sess):
+            continue   # busy or free, nothing to write to it, no marks: no branch below would fire (one check, not five)
         if sess["state"] == "busy":   # an urgent message waited for the session to answer "yes" or come up; it is mid-turn again: now
             for m in active.get(name, []):
                 if m.get("urgent") and m["state"] == "queued":
@@ -8188,8 +8191,6 @@ def _pump(st, ev, actions, pumped=None):
         if "dark" in st:
             continue   # the Mac between sleeps (_dark): typing, a compaction and a relaunch wait for the full wake
 
-        if name not in active and _pump_quiet(sess):
-            continue   # free, nothing to write to it and no marks: none of the branches below would fire
         if sess.get("rename_to") and not sess.get("pending") and not sess.get("background") and not active.get(name):
             new = sess.pop("rename_to")
             try:
