@@ -11535,7 +11535,7 @@ class PageInChrome(test_web.WebTest):
         import time as _time
         os.makedirs(os.path.join(self.state, "cache"), exist_ok=True)
         lists = {"claude": [{"id": "opus", "label": "Opus", "efforts": ["low", "medium", "high", "xhigh", "max"]},
-                            {"id": "sonnet", "label": "Sonnet", "efforts": ["low", "medium", "high", "xhigh", "max"]}],
+                            {"id": "sonnet", "label": "Sonnet 5.5", "efforts": ["low", "medium", "high", "xhigh", "max"]}],
                  "codex": [{"id": "gpt-6.2-sol", "label": "GPT-6.2-Sol", "efforts": ["low", "medium", "high"]}],
                  "agy": [{"id": "gemini-4-neon", "label": "Gemini 4 Neon", "efforts": ["low", "medium", "high"]},
                          {"id": "gemini-pro-orchestrator", "label": "Orchestrator", "efforts": []}],
@@ -11565,7 +11565,7 @@ class PageInChrome(test_web.WebTest):
                         {"eval": "(document.querySelector('.eng-foot .btn:not(.ghost)').click(), 1)"}, {"sleep": 800})
         first, agy, picked = (json.loads(got[i]["eval"]) for i in (6, 8, 11))
         self.assertEqual(first[0], ["Provider", ["Claude*", "Codex", "Antigravity", "OpenCode"]])
-        self.assertEqual(first[1][1], ["Opus*", "Sonnet"])   # the model it runs on is marked; no "Default" row
+        self.assertEqual(first[1][1], ["Opus*", "Sonnet 5.5"])   # the model it runs on is marked; no "Default" row
         self.assertEqual(agy[0][1], ["Claude", "Codex", "Antigravity*", "OpenCode"])
         self.assertEqual(agy[1][1], ["Gemini 4 Neon*", "Orchestrator"])   # the first of the list
         self.assertEqual(agy[2][1], ["low", "medium*", "high"])                       # the middle level is marked
@@ -11811,7 +11811,7 @@ class PageInChrome(test_web.WebTest):
         menu = {n: json.loads(got[5 + 8 * i]["eval"]) for i, n in enumerate(sessions)}
         label = {n: got[6 + 8 * i]["eval"] for i, n in enumerate(sessions)}
         level = {n: got[7 + 8 * i]["eval"] for i, n in enumerate(sessions)}
-        self.assertEqual([r[0] for r in menu["s-claude"]][:4], ["Opus 5.5", "Sonnet", "Fable", "Haiku"])
+        self.assertEqual([r[0] for r in menu["s-claude"]][:4], ["Opus 5.5", "Sonnet 5.5", "Fable", "Haiku"])   # the version, as the engine's list names it
         self.assertEqual(menu["s-claude"][0], ["Opus 5.5", "true"])                               # the running model, not "Default"
         self.assertEqual(menu["s-codex"], [["GPT-6.2-Sol", "true"]])
         self.assertEqual(menu["s-agy"], [["Gemini 4 Neon", "true"], ["Orchestrator", "false"]])   # the level is not a row

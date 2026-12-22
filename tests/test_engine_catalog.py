@@ -178,6 +178,30 @@ class Cache(unittest.TestCase):
         self.assertEqual([m["id"] for m in got["models"]], ["opus", "sonnet", "fable", "haiku"])
         self.assertEqual(got["models"][0]["efforts"], ["low", "medium", "high", "xhigh", "max"])
 
+    def test_claude_names_the_versions_its_aliases_stand_for(self):
+        rows = [{"value": "default", "resolvedModel": "claude-opus-9-1"}, {"value": "opus", "resolvedModel": "claude-opus-9-1"},
+                {"value": "claude-fable-9-2[1m]", "resolvedModel": "claude-fable-9-2"},
+                {"value": "sonnet", "resolvedModel": "claude-sonnet-9-20300101"}, {"value": "haiku"}, "junk"]
+        answer = json.dumps({"type": "control_response", "response": {"subtype": "success", "response": {"models": rows}}})
+        asked = []
+
+        def run(argv, **kw):
+            asked.append((argv, kw))
+            return 0, "not json\n[]\n" + answer + "\n"
+        with mock.patch.dict(os.environ, {"HUB_NO_MODEL": "", "HUB_CLAUDE": "/bin/echo"}):
+            got = enginecatalog.read("claude", self.state, now=1, run=run)
+        self.assertEqual([(m["id"], m["label"]) for m in got["models"]],
+                         [("opus", "Opus 9.1"), ("sonnet", "Sonnet 9"), ("fable", "Fable 9.2"), ("haiku", "Haiku")])
+        self.assertEqual(json.loads(asked[0][1]["input"])["request"], {"subtype": "initialize"})   # no turn, no model call
+
+    def test_claude_that_does_not_answer_keeps_the_plain_names(self):
+        def slow(argv, **kw):
+            raise subprocess.TimeoutExpired(argv, 1)
+        for run in (slow, lambda argv, **kw: (1, "")):
+            with mock.patch.dict(os.environ, {"HUB_NO_MODEL": "", "HUB_CLAUDE": "/bin/echo"}):
+                models, _ = enginecatalog._claude(self.state, run)
+            self.assertEqual([m["label"] for m in models], ["Opus", "Sonnet", "Fable", "Haiku"])
+
     def test_read_all_has_four_providers_and_their_efforts(self):
         with mock.patch.object(enginecatalog, "_from_engine", return_value=([], "off")):
             got = enginecatalog.read_all(self.state, now=1)

@@ -3,7 +3,7 @@
     read(provider, state_dir) -> {"provider", "models": [{"id", "label", "efforts"}], "ok", "error", "age"}
 
 `id` is the model as the choice keeps it (core/engines): for agy without its level suffix (`gemini-4-neon`, the levels are
-in `efforts`), for opencode `<provider>/<model>`, for codex the id of model/list, for claude the short name. The list is
+in `efforts`), for opencode `<provider>/<model>`, for codex the id of model/list, for claude the short name (the label says the version). The list is
 cached for five minutes in <state>/cache/engine-models-<provider>.json. A source that fails (no binary, no sign-in, no
 answer in time) gives ok False and one line in `error`; an older cached list, if there is one, is still given, with its
 age: the page shows the age, it does not hide the list. Nothing here prints a secret: the engines' own commands list models
@@ -247,9 +247,10 @@ def installed_map():
     return {p: installed(p) for p in engines.PROVIDERS}
 
 
-def _run(argv, timeout=TIMEOUT):
+def _run(argv, timeout=TIMEOUT, input=None):
     """(exit code, stdout) of an engine's listing command; the environment is the process's own."""
-    done = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+    given = {"stdin": subprocess.DEVNULL} if input is None else {"input": input, "cwd": tempfile.gettempdir()}
+    done = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, **given)
     return done.returncode, done.stdout
 
 
@@ -297,8 +298,38 @@ def parse_opencode(text):
             if "/" in line.strip() and " " not in line.strip()]
 
 
+CLAUDE_ASK = json.dumps({"type": "control_request", "request_id": "hub-models", "request": {"subtype": "initialize"}}) + "\n"
+CLAUDE_FULL = re.compile(r"claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?")
+
+
+def _claude_versions(state_dir, run):
+    """{alias: "Opus 5.5"} — the models Claude Code's aliases stand for now, from its answer to the SDK's `initialize`
+    (a short `claude -p`: no turn, no model call); {} when it does not say."""
+    from core import ownclaude
+    if os.environ.get("HUB_NO_MODEL"):   # tests: do not start the live claude
+        return {}
+    try:
+        _, out = run([*ownclaude.command(state_dir), "-p", "--input-format", "stream-json", "--output-format", "stream-json",
+                      "--verbose", "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence"],
+                     timeout=15, input=CLAUDE_ASK)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    names = {}
+    for line in out.splitlines():
+        try:
+            rows = json.loads(line)["response"]["response"]["models"]
+        except (ValueError, KeyError, TypeError):
+            continue
+        for row in rows if isinstance(rows, list) else []:
+            m = CLAUDE_FULL.fullmatch(str(row.get("resolvedModel"))) if isinstance(row, dict) and row.get("value") != "default" else None
+            if m:
+                names.setdefault(m[1], f"{m[1].capitalize()} {m[2]}" + (f".{m[3]}" if m[3] else ""))
+    return names
+
+
 def _claude(state_dir, run):
-    return [{"id": m, "label": label, "efforts": list(engines.caps("claude").efforts)} for m, label in CLAUDE], None
+    names = _claude_versions(state_dir, run)
+    return [{"id": m, "label": names.get(m, label), "efforts": list(engines.caps("claude").efforts)} for m, label in CLAUDE], None
 
 
 def _codex(state_dir, run):
