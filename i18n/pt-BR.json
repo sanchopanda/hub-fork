@@ -2233,6 +2233,10 @@
  "core.daemon.claude_missing_app": "Claude Code não encontrado ({path}) — as sessões estão aguardando. O hub o instala sozinho: a faixa na página do hub mostra o andamento (no terminal: hub setup claude).",
  "core.daemon.cleanup_failed": "a limpeza não funcionou: {error}",
  "core.daemon.copy_in_use": "{who} trabalha na cópia — vou mantê-la",
+ "core.daemon.disk_low": "Pouco espaço no disco {disk}: {free} GB livres (o hub avisa abaixo de {limit} GB). As maiores pastas que o hub conhece:\n{top}",
+ "core.daemon.disk_low_folder": "• {size} GB  {path}",
+ "core.daemon.disk_low_hint": "Cópias prontas de executores que entregaram podem sair sozinhas: executors.drop_copy_after_hours no hub.json",
+ "core.daemon.disk_low_none": "nenhuma pasta do hub é grande: o espaço foi para outro lugar",
  "core.daemon.gateway_down": "sem resposta há {seconds} s — as sessões sobem diretamente até ele voltar",
  "core.daemon.gateway_no_search": "sem busca de ferramentas",
  "core.daemon.gateway_off": "desligado nas configurações",
@@ -3846,6 +3850,7 @@
  "core.worktree.check_tree": "é uma cópia de trabalho git",
  "core.worktree.copy_dropped": "a cópia foi removida",
  "core.worktree.copy_left": "não foi possível remover a cópia: {path}",
+ "core.worktree.disk_full": "o disco está cheio: {free} GB livres em {disk}; não há espaço para a cópia do executor; libere espaço e rode a tarefa de novo",
  "core.worktree.drop_ahead": {
   "one": "{count} commit não está em nenhum remote nem em {base} — mantendo a cópia",
   "other": "{count} commits não estão em nenhum remote nem em {base} — mantendo a cópia"

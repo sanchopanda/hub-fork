@@ -2271,6 +2271,10 @@
  "core.daemon.claude_missing_app": "Claude Code не знайдено ({path}) — сесії чекають на нього. Хаб встановить його сам: смуга на сторінці хаба показує, як іде процес (у терміналі: hub setup claude).",
  "core.daemon.cleanup_failed": "прибирання не вдалося: {error}",
  "core.daemon.copy_in_use": "у копії працює {who} — залишаю",
+ "core.daemon.disk_low": "Мало місця на диску {disk}: вільно {free} ГБ (хаб попереджає нижче {limit} ГБ). Найбільші папки, які знає хаб:\n{top}",
+ "core.daemon.disk_low_folder": "• {size} ГБ  {path}",
+ "core.daemon.disk_low_hint": "Готові копії виконавців, що здали роботу, можуть зникати самі: executors.drop_copy_after_hours у hub.json",
+ "core.daemon.disk_low_none": "великих папок у хаба немає: місце пішло на інше",
  "core.daemon.gateway_down": "не відповідав {seconds} с — сесії запускаються напряму, доки він не повернеться",
  "core.daemon.gateway_no_search": "немає пошуку інструментів",
  "core.daemon.gateway_off": "вимкнено в налаштуваннях",
@@ -3913,6 +3917,7 @@
  "core.worktree.check_tree": "це робоча копія git",
  "core.worktree.copy_dropped": "копію прибрано",
  "core.worktree.copy_left": "не вдалося прибрати копію: {path}",
+ "core.worktree.disk_full": "диск заповнений: вільно {free} ГБ на {disk} — копії виконавця нема де лягти; звільніть місце й запустіть задачу знову",
  "core.worktree.drop_ahead": {
   "few": "{count} коміти немає ні в remote, ні в {base} — копію залишаю",
   "many": "{count} комітів немає ні в remote, ні в {base} — копію залишаю",

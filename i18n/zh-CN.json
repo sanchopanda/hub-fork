@@ -2214,6 +2214,10 @@
  "core.daemon.claude_missing_app": "未找到 Claude Code（{path}），会话正在等待。Hub 会自动安装它：进度见 Hub 页面的提示栏（终端中：hub setup claude）。",
  "core.daemon.cleanup_failed": "清理失败：{error}",
  "core.daemon.copy_in_use": "{who} 正在副本中工作 — 保留副本",
+ "core.daemon.disk_low": "磁盘 {disk} 空间不足：剩余 {free} GB（低于 {limit} GB 时 hub 会提醒）。hub 已知的最大文件夹：\n{top}",
+ "core.daemon.disk_low_folder": "• {size} GB  {path}",
+ "core.daemon.disk_low_hint": "已交付执行者的完成副本可以自动删除：hub.json 中的 executors.drop_copy_after_hours",
+ "core.daemon.disk_low_none": "hub 的文件夹都不大：空间被其他内容占用了",
  "core.daemon.gateway_down": "{seconds} 秒无响应 — 在其恢复前，会话直接启动",
  "core.daemon.gateway_no_search": "无工具搜索",
  "core.daemon.gateway_off": "已在设置中关闭",
@@ -3808,6 +3812,7 @@
  "core.worktree.check_tree": "是 git 工作副本",
  "core.worktree.copy_dropped": "副本已移除",
  "core.worktree.copy_left": "无法移除副本：{path}",
+ "core.worktree.disk_full": "磁盘已满：{disk} 上仅剩 {free} GB 可用，执行者的副本没有空间；请释放空间后重新运行任务",
  "core.worktree.drop_ahead": {
   "other": "有 {count} 个提交不在任何 remote 中，也不在 {base} 中 — 保留副本"
  },

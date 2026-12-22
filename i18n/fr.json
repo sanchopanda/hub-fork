@@ -2238,6 +2238,10 @@
  "core.daemon.claude_missing_app": "Claude Code introuvable ({path}) — les sessions l'attendent. Le hub l'installe lui-même : le bandeau de la page du hub montre l'avancement (dans un terminal : hub setup claude).",
  "core.daemon.cleanup_failed": "le nettoyage a échoué : {error}",
  "core.daemon.copy_in_use": "{who} travaille dans la copie — je la garde",
+ "core.daemon.disk_low": "Peu de place sur le disque {disk} : {free} Go libres (le hub avertit sous {limit} Go). Les plus gros dossiers que le hub connaît :\n{top}",
+ "core.daemon.disk_low_folder": "• {size} Go  {path}",
+ "core.daemon.disk_low_hint": "Les copies terminées des exécutants qui ont rendu leur travail peuvent partir d'elles-mêmes : executors.drop_copy_after_hours dans hub.json",
+ "core.daemon.disk_low_none": "aucun dossier du hub n'est gros : la place est partie ailleurs",
  "core.daemon.gateway_down": "sans réponse depuis {seconds} s — les sessions démarrent en direct jusqu'à son retour",
  "core.daemon.gateway_no_search": "pas de recherche d'outils",
  "core.daemon.gateway_off": "désactivée dans les paramètres",
@@ -3856,6 +3860,7 @@
  "core.worktree.check_tree": "c'est une copie de travail git",
  "core.worktree.copy_dropped": "copie supprimée",
  "core.worktree.copy_left": "impossible de supprimer la copie : {path}",
+ "core.worktree.disk_full": "le disque est plein : {free} Go libres sur {disk} — pas de place pour la copie de l'exécutant ; libérez de l'espace et relancez la tâche",
  "core.worktree.drop_ahead": {
   "one": "{count} commit n'est dans aucun remote ni dans {base} — je garde la copie",
   "other": "{count} commits ne sont dans aucun remote ni dans {base} — je garde la copie"

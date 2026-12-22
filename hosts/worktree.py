@@ -54,6 +54,10 @@ HALF_DROPPED = T("core.worktree.half_dropped", "the unfinished copy was removed"
 HALF_LEFT = T("core.worktree.half_left", "the unfinished copy could not be removed: {path}")
 ADD_TIMEOUT = T("core.worktree.add_timeout", "git worktree add did not finish within {minutes} min (a big repo or a "
                 "slow disk) — {left}; without a copy: --repo <folder> --here")
+# the disk of the copy is full: said before `git worktree add` (ADD_MIN_FREE) and for git's own failure from a full disk
+# (no_room), not git's progress lines — whoever raised the executor and the owner see what to do
+DISK_FULL = T("core.worktree.disk_full", "the disk is full: {free} GB free on {disk} — no room for the executor's copy; "
+              "free some space and run the task again")
 COPY_DROPPED = T("core.worktree.copy_dropped", "the copy was removed")
 COPY_LEFT = T("core.worktree.copy_left", "the copy could not be removed: {path}")
 NOT_INCLUDED = T("core.worktree.not_included", "files from .worktreeinclude were not copied: {error}")
@@ -796,6 +800,9 @@ def _add(top, path, branch, has_branch, start):
     not the 30 s of a plain git call); a timeout stops git's whole tree: the checkout is its child `git reset --hard`,
     which outlived a killed git and wrote into the folder while it was being removed (a repo of 60 000 files: the copy
     "could not be removed", and the next wake took what the child had written for a copy in place)."""
+    full = room_for_copy(top)
+    if full:
+        return full
     args = ["worktree", "add", path, branch] if has_branch else ["worktree", "add", "-b", branch, path] + ([start] if start else [])
     try:
         code, _, err = _git(top, *args, timeout=COPY_TIMEOUT, group=True)
@@ -803,10 +810,74 @@ def _add(top, path, branch, has_branch, start):
         code, err = None, ""
     if code == 0:
         return None
+    # read before the half copy goes: the space it took comes back, and a checkout that filled the disk would look like a
+    # plain failure; git's own words of a full disk say it too
+    free = free_space(top)
     gone = _drop_half(top, path, None if has_branch else branch, start)
     if code is None:
         return ADD_TIMEOUT.format(minutes=COPY_TIMEOUT // 60, left=HALF_DROPPED if gone else HALF_LEFT.format(path=path))
-    return f"git worktree add: {err[:300]}"
+    if no_room(err):
+        return disk_full(top, free)
+    if free is not None and free < ADD_MIN_FREE:
+        # the disk filled up; git's own other reason (a hook, a filter) is kept beside it, not replaced
+        reason = "\n".join(x for x in _said(err).splitlines() if not PREPARING.match(x))
+        return coretext.join(disk_full(top, free), f" (git worktree add: {reason[:300]})") if reason else disk_full(top, free)
+    return f"git worktree add: {_said(err)[:300]}"
+
+
+def _said(err):
+    """git's error without its progress: a checkout writes "Updating files: 12% (…)" pieces split by \\r before the
+    reason, and the first 300 characters held nothing but them."""
+    lines = [x.strip() for x in re.split(r"[\r\n]+", err or "")]
+    return "\n".join(x for x in lines if x and not PROGRESS.match(x)) or (err or "").strip()
+
+
+PROGRESS = re.compile(r"^(Updating files|Checking out files|Enumerating objects|Counting objects|Receiving objects|"
+                      r"Resolving deltas|Filtering content)\b.*\d+%")
+PREPARING = re.compile(r"^(Preparing worktree|HEAD is now at)\b|^(Updating files|Checking out files)\b")
+ADD_MIN_FREE = 1 << 29   # bytes: with less free on the copy's disk `git worktree add` is not started (DISK_FULL)
+# the words of a full disk in git's and the system's errors: POSIX ENOSPC (errno 28) and a quota (EDQUOT), Windows
+# ERROR_DISK_FULL (112) and ERROR_HANDLE_DISK_FULL (39)
+NO_ROOM = re.compile(r"no space left|enospc|errno 28\b|\[errno 28\]|disk quota exceeded|edquot|not enough space on the "
+                     r"disk|disk is full|winerror 112\b|winerror 39\b|error_disk_full|error_handle_disk_full", re.I)
+
+
+def no_room(text):
+    """Whether an error text says the disk is full."""
+    return bool(NO_ROOM.search(text or ""))
+
+
+def disk_of(path):
+    """The disk path lives on, as people name it: the drive (C:\\) on Windows, the mount point elsewhere. Through links,
+    as the free space is read: a state folder linked to another volume is that volume."""
+    path = os.path.realpath(path)
+    drive = os.path.splitdrive(path)[0]
+    if drive:
+        return drive + os.sep
+    while not os.path.ismount(path):
+        up = os.path.dirname(path)
+        if up == path:
+            break
+        path = up
+    return path
+
+
+def disk_full(path, free=None):
+    """DISK_FULL for the disk of path (free — bytes free if already read)."""
+    free = free_space(path) if free is None else free
+    return DISK_FULL.format(free=f"{(free or 0) / GB:.1f}", disk=disk_of(path))
+
+
+def says_disk_full(text):
+    """Whether a refusal (prepare, restore) is DISK_FULL: by the mark of its phrase, in any language it is shown in."""
+    return any(span[2] == DISK_FULL.key for span in getattr(text, "spans", ()))
+
+
+def room_for_copy(top):
+    """None — there is room for a new copy beside the repo top; otherwise DISK_FULL (less than ADD_MIN_FREE free). An
+    unreadable disk is not a full one: git will say."""
+    free = free_space(top)
+    return disk_full(top, free) if free is not None and free < ADD_MIN_FREE else None
 
 
 def fetch_main(top, main, every=0):

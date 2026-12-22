@@ -2233,6 +2233,10 @@
  "core.daemon.claude_missing_app": "Claude Code bulunamadı ({path}) — oturumlar onu bekliyor. Hub onu kendisi kurar: nasıl gittiğini hub sayfasındaki şerit gösterir (terminalde: hub setup claude).",
  "core.daemon.cleanup_failed": "temizlik başarısız oldu: {error}",
  "core.daemon.copy_in_use": "kopyada {who} çalışıyor — kopyayı tutuyorum",
+ "core.daemon.disk_low": "{disk} diskinde az yer kaldı: {free} GB boş (hub {limit} GB altında uyarır). Hub'ın bildiği en büyük klasörler:\n{top}",
+ "core.daemon.disk_low_folder": "• {size} GB  {path}",
+ "core.daemon.disk_low_hint": "Teslim etmiş yürütücülerin bitmiş kopyaları kendiliğinden silinebilir: hub.json içinde executors.drop_copy_after_hours",
+ "core.daemon.disk_low_none": "hub'ın klasörlerinden hiçbiri büyük değil: yer başka yere gitti",
  "core.daemon.gateway_down": "{seconds} sn boyunca yanıt vermedi — geri gelene kadar oturumlar doğrudan başlatılıyor",
  "core.daemon.gateway_no_search": "araç araması yok",
  "core.daemon.gateway_off": "ayarlarda kapatılmış",
@@ -3843,6 +3847,7 @@
  "core.worktree.check_tree": "bir git çalışma kopyası",
  "core.worktree.copy_dropped": "kopya kaldırıldı",
  "core.worktree.copy_left": "kopya kaldırılamadı: {path}",
+ "core.worktree.disk_full": "disk dolu: {disk} üzerinde {free} GB boş; yürütücünün kopyasına yer yok; biraz yer açın ve görevi yeniden başlatın",
  "core.worktree.drop_ahead": {
   "one": "{count} commit hiçbir remote'ta ve {base} içinde yok — kopya korunuyor",
   "other": "{count} commit hiçbir remote'ta ve {base} içinde yok — kopya korunuyor"

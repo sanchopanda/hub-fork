@@ -79,6 +79,20 @@ LOW_DISK_DROPPED = coretext.T("core.daemon.low_disk_dropped", {
            "free now. Branches stay",
     "other": "Little room on the disk: {count} finished copies of handed-in tasks removed early, {size} GB freed, {free} GB "
              "free now. Branches stay"})
+# a low disk ahead of a full one (watch_disk, hub.json executors.warn_disk_below_gb): the disk of the state and of the
+# executors' copies; one notice with the biggest folders the hub knows, not a failed spawn as the first sign
+DISK_NOTICE = "disk-low"
+DISK_EVERY = 600       # s between looks at the disks
+DISK_AGAIN = 86400     # a repeat notice of the same disk no sooner, and only when less is free than the last one said
+DISK_REFUSED = 3600    # an executor refused for a full disk: the notice goes at once, but not more often than this
+DISK_TOP = 5           # folders in the notice
+DISK_CLEAR = 1.5       # the spell of a low disk ends when this many times the threshold is free again
+DISK_LOW = coretext.T("core.daemon.disk_low", "Little room on the disk {disk}: {free} GB free (the hub warns below "
+                      "{limit} GB). The biggest folders the hub knows:\n{top}")
+DISK_LOW_HINT = coretext.T("core.daemon.disk_low_hint", "Finished copies of handed-in executors can go by themselves: "
+                           "executors.drop_copy_after_hours in hub.json")
+DISK_LOW_NONE = coretext.T("core.daemon.disk_low_none", "none of the hub's folders is big: the room went elsewhere")
+DISK_LOW_FOLDER = coretext.T("core.daemon.disk_low_folder", "• {size} GB  {path}")
 COPY_STEP = 1   # s; a spawn whose dropped copy is coming back (wait_copy) looks again in this long
 CODEX_FOLDER_STEP = 0.5   # and whether a Codex pool account's folder is prepared (wait_codex_folder),
 CODEX_FOLDER_WAIT = 120   # at most that long from the first deferral: then the hub folder as its row (CodexHost.folder)
@@ -197,6 +211,9 @@ class Hub:
         # background cleanup of working copies (clean_worktrees): the thread, its results, what it is cleaning now (name -> copy)
         self.cleaner, self.cleaned, self.cleaned_lock, self.cleaning = None, [], threading.Lock(), {}
         self.low_disk_spell = None   # copies dropped early for a low disk lately (tell_low_disk): in memory only
+        # watch_disk: the next look, a disk to look at now (an executor refused for a full one), the measuring
+        # background, and per disk what the last notice said ({"at", "free"})
+        self.disk_next, self.disk_force, self.disk_job, self.disk_told = 0, None, None, {}
         self.restoring = {}   # name -> a dropped copy coming back before its spawn (wait_copy)
         self.clean_retry = {}   # copy path -> (tries so far, when to try next by self.mono): in memory only, a restart starts over
         # the merge check in the background — the thread, its results;
@@ -924,6 +941,8 @@ class Hub:
         self.record("session.worktree_restored", name, coretext.put({"ok": bool(ok), "path": wt.get("path")}, "why", why))
         if ok:
             return False
+        if worktree.says_disk_full(why):
+            self.disk_force = wt.get("repo") or wt.get("path")   # the owner hears it too (watch_disk), as for a new copy
         self.record("host.error", name, {"do": "spawn", "message": action.get("message"), "error": str(why)[:300]})
         return True
 
@@ -1848,7 +1867,7 @@ class Hub:
                      self.run_tasks,   # executors for a task (spec, release 2)
                      self.runs_tick,   # `hub run`: start, pick up, outcome, stop (core/runjobs.py)
                      self.check_merged,   # experiment, slice C: before retirement — a reminder wakes one not asleep yet
-                     self.retire_executors, self.clean_worktrees, self.prune_due, self.reload_catalog_if_due,
+                     self.retire_executors, self.clean_worktrees, self.watch_disk, self.prune_due, self.reload_catalog_if_due,
                      self.watch_config,   # after the settings re-read: the check sees the fresh hub.json
                      self.watch_app,
                      self.run_delayed, self.rotate_if_big, self.retry_state, self.compact_idle, self.park_idle, self.switch_accounts,
@@ -2330,6 +2349,119 @@ class Hub:
             "text": LOW_DISK_DROPPED.format(count=spell["count"], size=f"{spell['bytes'] / worktree.GB:.1f}",
                                             free=f"{(free or 0) / worktree.GB:.0f}")})
 
+    def watch_disk(self):
+        """A low disk before it is full (hub.json executors.warn_disk_below_gb, executors.WARN_DISK_GB by default, 0 —
+        off): the disk of the state and the disks of the executors' copies, every DISK_EVERY. Below the threshold — one
+        notice to the owner with the DISK_TOP biggest folders the hub knows (the copies, the sessions' own folders, the
+        state's), measured in the background; again only after DISK_AGAIN and with less free than it said, at once
+        (DISK_REFUSED apart) when an executor was refused for a full disk, even above the threshold. Room back — the
+        notice is withdrawn; a refusal told above the threshold (the dropped half copy gave the room back) stays
+        DISK_AGAIN, unless the disk gets low for real meanwhile: that is told at once."""
+        job = self.disk_job
+        if job is not None:
+            if job["done"].is_set():
+                self.disk_job = None
+                self.tell_disk(job)
+            return
+        limit = (self.config.get("executors") or {}).get("warn_disk_below_gb", executors.WARN_DISK_GB)
+        limit = limit if isinstance(limit, (int, float)) and not isinstance(limit, bool) and limit > 0 else 0
+        now, force = self.clock(), self.disk_force
+        notice = (self.state.get("notices") or {}).get("n:core:" + DISK_NOTICE)
+        if not limit:   # turned off: an open notice goes with it, not left to its day
+            self.disk_force = None
+            if notice:
+                self.record("owner.notify_resolved", None, {"id": DISK_NOTICE, "channel": "core", "owner": False})
+            return
+        if now < self.disk_next and not force:
+            return
+        self.disk_next, self.disk_force = now + DISK_EVERY, None
+        frees = {}   # disk -> bytes free
+        for path in [self.state_dir, force] + [p for p, _ in self.copy_folders()]:
+            disk = worktree.disk_of(path) if path else None
+            if disk and disk not in frees:
+                frees[disk] = worktree.free_space(path)
+        low, worst = False, None
+        for disk, free in frees.items():
+            if free is None:
+                continue
+            # an executor refused for a full disk: told even above the threshold and its clearing — the dropped half
+            # copy gave its room back, and the next copy of that repo will not fit either; that notice stays a day
+            refused = force and worktree.disk_of(force) == disk
+            told = self.disk_told.get(disk)
+            if free >= DISK_CLEAR * limit * worktree.GB and not refused:
+                if told and told.get("hold") and now - told["at"] < DISK_AGAIN:
+                    low = True
+                    continue
+                self.disk_told.pop(disk, None)   # the spell is over: the next low one is told at once
+                continue
+            low = True   # low, or not clear of the threshold yet: the notice stays
+            if free >= limit * worktree.GB and not refused:
+                continue
+            if told is None and notice and now - notice["at"] < DISK_AGAIN:
+                told = self.disk_told[disk] = {"at": notice["at"], "free": free}   # said before a restart
+            # below the threshold after a refusal told above it: a new spell, told at once with its own folders
+            due = told is None or (now - told["at"] >= DISK_REFUSED if refused else told.get("hold") or
+                                   now - told["at"] >= DISK_AGAIN and free < told["free"])
+            if due and (worst is None or free < worst[1]):
+                worst = (disk, free, bool(refused) and free >= limit * worktree.GB)
+        if worst:
+            disk, free, hold = worst
+            self.disk_told[disk] = {"at": now, "free": free, "hold": hold}
+            folders = [(p, name) for p, name in self.copy_folders() + self.hub_folders() if worktree.disk_of(p) == disk]
+            job = self.disk_job = {"done": threading.Event(), "disk": disk, "free": free, "limit": limit, "top": []}
+
+            def measure():
+                try:
+                    seen, sizes = set(), []
+                    for path, name in folders:
+                        try:   # a file gone meanwhile (a rotated journal, a dropped copy) costs only its own line
+                            real = os.path.realpath(path)
+                            if real in seen:
+                                continue
+                            seen.add(real)
+                            size = os.path.getsize(path) if os.path.isfile(path) else worktree.size_of(path)
+                        except OSError:
+                            continue
+                        sizes.append((size, path, name))
+                    job["top"] = sorted(sizes, key=lambda x: -x[0])[:DISK_TOP]
+                finally:
+                    job["done"].set()
+            threading.Thread(target=measure, name="disk-sizes", daemon=True).start()
+        elif not low and notice:
+            self.record("owner.notify_resolved", None, {"id": DISK_NOTICE, "channel": "core", "owner": False})
+
+    def copy_folders(self):
+        """The executors' copies on disk -> [(path, session)]."""
+        return [(wt["path"], name) for name, s in self.state["sessions"].items()
+                for wt in [s.get("worktree") or {}] if wt.get("path") and os.path.isdir(wt["path"])]
+
+    def hub_folders(self):
+        """The folders of the state the hub knows: the sessions' own folders (workspaces/<name>) and what else lies in the
+        state (journal archives, logs, attachments) -> [(path, session or None)]."""
+        out, spaces = [], os.path.join(self.state_dir, "workspaces")
+        try:
+            out += [(os.path.join(spaces, n), n) for n in sorted(os.listdir(spaces))]
+        except OSError:
+            pass
+        try:
+            out += [(os.path.join(self.state_dir, n), None) for n in sorted(os.listdir(self.state_dir)) if n != "workspaces"]
+        except OSError:
+            pass
+        return out
+
+    def tell_disk(self, job):
+        """The notice of watch_disk, once its background measured the folders. In the owner's language, as the core's
+        other notices (i18n.t): a notice keeps plain text, the marks of a T would be lost and it would read English."""
+        top = "\n".join(i18n.t(DISK_LOW_FOLDER.key, size=f"{size / worktree.GB:.1f}", path=path)
+                        + (f" ({name})" if name else "")
+                        for size, path, name in job["top"] if size >= worktree.GB // 10) or i18n.t(DISK_LOW_NONE.key)
+        text = i18n.t(DISK_LOW.key, disk=job["disk"], free=f"{job['free'] / worktree.GB:.1f}",
+                      limit=f"{job['limit']:g}", top=top)
+        if not (self.config.get("executors") or {}).get("drop_copy_after_hours"):
+            text += "\n" + i18n.t(DISK_LOW_HINT.key)
+        self.record("owner.notify", None, {"id": DISK_NOTICE, "title": i18n.t("core.daemon.low_disk_title"),
+                                           "source": "core", "channel": "core", "owner": False, "text": text})
+
     def _drop(self, name, since, info, mode, owner, foreign, cwds, held):
         """One copy of drop_copies, in the background: checked and removed under the repo's lock (hosts/worktree.drop),
         an own folder holding nothing but empty folders — erased; the result with the size goes to the next tick. A
@@ -2626,7 +2758,9 @@ class Hub:
                     if moved and info:
                         info["checks"].append([moved, True])
             except (OSError, subprocess.SubprocessError) as e:
-                cwd, info, err = None, None, repr(e)[:300]
+                cwd, info, err = None, None, worktree.disk_full(base) if worktree.no_room(repr(e)) else repr(e)[:300]
+            if err and worktree.says_disk_full(err):
+                self.disk_force = base   # the owner hears it too, with what took the room (watch_disk), not only the raiser
             if err:   # the mini-hub's folder was already switched but the copy failed — report that too
                 # the reason with the marks of its phrases (reason_l10n): the message about it reads in the owner's language
                 self.record("task.run_failed", name,
@@ -2677,7 +2811,7 @@ class Hub:
             except TimeoutError:
                 job["result"] = (None, None, worktree.LOCK_BUSY.format(seconds=worktree.COPY_TIMEOUT))
             except Exception as e:   # noqa: BLE001 — the background is not silent: whoever spawned it gets the reason
-                job["result"] = (None, None, repr(e)[:300])
+                job["result"] = (None, None, worktree.disk_full(base) if worktree.no_room(repr(e)) else repr(e)[:300])
             job["done"].set()
         job["thread"] = threading.Thread(target=work, name=f"worktree-{name}", daemon=True)
         self.preparing[name] = job

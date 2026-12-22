@@ -2214,6 +2214,10 @@
  "core.daemon.claude_missing_app": "Claude Code를 찾을 수 없습니다({path}) — 세션이 대기 중입니다. 허브가 직접 설치하며, 진행 상황은 허브 페이지 배너에 표시됩니다(터미널에서: hub setup claude).",
  "core.daemon.cleanup_failed": "정리 실패: {error}",
  "core.daemon.copy_in_use": "{who}이(가) 복사본에서 작업 중 — 유지합니다",
+ "core.daemon.disk_low": "디스크 {disk}의 공간이 부족합니다: {free} GB 남음 (허브는 {limit} GB 미만에서 경고합니다). 허브가 아는 가장 큰 폴더:\n{top}",
+ "core.daemon.disk_low_folder": "• {size} GB  {path}",
+ "core.daemon.disk_low_hint": "제출을 마친 실행자의 완료된 복사본은 자동으로 정리될 수 있습니다: hub.json의 executors.drop_copy_after_hours",
+ "core.daemon.disk_low_none": "허브의 폴더 중 큰 것은 없습니다: 공간은 다른 곳에 쓰였습니다",
  "core.daemon.gateway_down": "{seconds}초 동안 응답 없음 — 복구될 때까지 세션을 직접 띄웁니다",
  "core.daemon.gateway_no_search": "도구 검색 없음",
  "core.daemon.gateway_off": "설정에서 꺼짐",
@@ -3808,6 +3812,7 @@
  "core.worktree.check_tree": "git 작업 사본임",
  "core.worktree.copy_dropped": "사본을 제거했습니다",
  "core.worktree.copy_left": "사본을 제거하지 못했습니다: {path}",
+ "core.worktree.disk_full": "디스크가 가득 찼습니다: {disk}에 {free} GB 남음, 실행자의 복사본을 둘 공간이 없습니다. 공간을 확보한 뒤 작업을 다시 실행하세요",
  "core.worktree.drop_ahead": {
   "other": "커밋 {count}개가 어느 리모트에도, {base}에도 없어 사본을 유지합니다"
  },

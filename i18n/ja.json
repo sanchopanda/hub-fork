@@ -2214,6 +2214,10 @@
  "core.daemon.claude_missing_app": "Claude Code が見つかりません（{path}）— セッションは待機中です。ハブが自動でインストールします。進行状況はハブのページのバナーに表示されます（ターミナルでは hub setup claude）。",
  "core.daemon.cleanup_failed": "クリーンアップに失敗しました: {error}",
  "core.daemon.copy_in_use": "コピーで {who} が作業中です — 残します",
+ "core.daemon.disk_low": "ディスク {disk} の空きが少なくなっています：残り {free} GB（{limit} GB を下回るとハブが警告します）。ハブが把握している最大のフォルダー：\n{top}",
+ "core.daemon.disk_low_folder": "• {size} GB  {path}",
+ "core.daemon.disk_low_hint": "提出済みの実行者の完了したコピーは自動で削除できます：hub.json の executors.drop_copy_after_hours",
+ "core.daemon.disk_low_none": "ハブのフォルダーに大きなものはありません：容量は別のものに使われています",
  "core.daemon.gateway_down": "{seconds} 秒応答なし — 復帰するまでセッションは直接起動します",
  "core.daemon.gateway_no_search": "ツール検索なし",
  "core.daemon.gateway_off": "設定でオフになっています",
@@ -3808,6 +3812,7 @@
  "core.worktree.check_tree": "git の作業コピーである",
  "core.worktree.copy_dropped": "コピーを削除しました",
  "core.worktree.copy_left": "コピーを削除できませんでした: {path}",
+ "core.worktree.disk_full": "ディスクがいっぱいです：{disk} の空きは {free} GB で、実行役のコピーを置く場所がありません。空き容量を作ってからタスクを再実行してください",
  "core.worktree.drop_ahead": {
   "other": "{count} 件のコミットがどのリモートにも {base} にもありません — コピーを残します"
  },

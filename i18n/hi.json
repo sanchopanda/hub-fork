@@ -2233,6 +2233,10 @@
  "core.daemon.claude_missing_app": "Claude Code नहीं मिला ({path}) — सत्र उसकी प्रतीक्षा कर रहे हैं। हब इसे खुद इंस्टॉल करता है: प्रगति हब के पेज की पट्टी पर दिखती है (टर्मिनल में: hub setup claude)।",
  "core.daemon.cleanup_failed": "सफ़ाई नहीं हो सकी: {error}",
  "core.daemon.copy_in_use": "कॉपी में {who} काम कर रहा है — इसे रख रहा हूँ",
+ "core.daemon.disk_low": "डिस्क {disk} पर जगह कम है: {free} GB खाली (हब {limit} GB से नीचे चेतावनी देता है)। हब के जाने हुए सबसे बड़े फ़ोल्डर:\n{top}",
+ "core.daemon.disk_low_folder": "• {size} GB  {path}",
+ "core.daemon.disk_low_hint": "काम सौंप चुके executors की पूरी कॉपियाँ अपने आप हट सकती हैं: hub.json में executors.drop_copy_after_hours",
+ "core.daemon.disk_low_none": "हब का कोई फ़ोल्डर बड़ा नहीं है: जगह कहीं और गई",
  "core.daemon.gateway_down": "{seconds} s से जवाब नहीं दे रहा — इसके लौटने तक सत्र सीधे शुरू होंगे",
  "core.daemon.gateway_no_search": "टूल खोज नहीं",
  "core.daemon.gateway_off": "सेटिंग्स में बंद है",
@@ -3843,6 +3847,7 @@
  "core.worktree.check_tree": "यह git वर्किंग कॉपी है",
  "core.worktree.copy_dropped": "कॉपी हटा दी गई",
  "core.worktree.copy_left": "कॉपी हटाई नहीं जा सकी: {path}",
+ "core.worktree.disk_full": "डिस्क भर गई है: {disk} पर {free} GB खाली है, निष्पादक की कॉपी के लिए जगह नहीं है; कुछ जगह खाली करें और टास्क फिर से चलाएँ",
  "core.worktree.drop_ahead": {
   "one": "{count} कमिट किसी remote में नहीं है और {base} में भी नहीं — कॉपी रखी जा रही है",
   "other": "{count} कमिट किसी remote में नहीं हैं और {base} में भी नहीं — कॉपी रखी जा रही है"

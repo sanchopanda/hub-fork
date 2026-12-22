@@ -779,6 +779,10 @@ def worktrees_to_clean(st):
 
 
 DROP_BELOW_GB = 15   # executors.drop_copy_below_gb by default: below it a finished copy goes without waiting out the term
+# executors.warn_disk_below_gb by default: below it on the disk of the state or of the copies the owner gets one notice
+# with the biggest folders (hubd watch_disk; 0 — off). Low on purpose: a few GB left is a few executors' copies away
+# from a spawn failing on a full disk, and a machine that lives with a fuller disk is not told every day
+WARN_DISK_GB = 5
 DROP_BATCH = 5   # copies dropped per background pass: a wake of one of them waits at most this many removals (busy_copy)
 
 

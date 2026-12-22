@@ -1227,6 +1227,10 @@
  "cli.version.own": "working copy of the core: {path} (release {version}), own commits on local: {count}",
  "cli.version.own_build": "{release} · {commit} + your edits of the core ({count}), the build {build}",
  "core.chats.in_rule": "Answer yourself, as the owner's secretary: a work answer on his task, a status, an answer to a question, the owner's own words verbatim. First ask the owner by a form and send only after his yes: money (prices, discounts, payments), promises and deadlines in his name, the first answer to a person not in his contacts book, access, files and data, a refusal or a conflict, anything unusual. The owner's own rules for you come first.",
+ "core.daemon.disk_low": "Little room on the disk {disk}: {free} GB free (the hub warns below {limit} GB). The biggest folders the hub knows:\n{top}",
+ "core.daemon.disk_low_folder": "• {size} GB  {path}",
+ "core.daemon.disk_low_hint": "Finished copies of handed-in executors can go by themselves: executors.drop_copy_after_hours in hub.json",
+ "core.daemon.disk_low_none": "none of the hub's folders is big: the room went elsewhere",
  "core.daemon.low_disk_dropped": {
   "one": "Little room on the disk: {count} finished copy of a handed-in task removed early, {size} GB freed, {free} GB free now. Branches stay",
   "other": "Little room on the disk: {count} finished copies of handed-in tasks removed early, {size} GB freed, {free} GB free now. Branches stay"
@@ -3203,6 +3207,7 @@
  "core.worktree.check_tree": "it is a git working copy",
  "core.worktree.copy_dropped": "the copy was removed",
  "core.worktree.copy_left": "the copy could not be removed: {path}",
+ "core.worktree.disk_full": "the disk is full: {free} GB free on {disk} — no room for the executor's copy; free some space and run the task again",
  "core.worktree.drop_ahead": {
   "one": "{count} commit is in no remote and not in {base} — keeping the copy",
   "other": "{count} commits are in no remote and not in {base} — keeping the copy"

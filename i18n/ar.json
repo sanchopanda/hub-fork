@@ -2309,6 +2309,10 @@
  "core.daemon.claude_missing_app": "لم يُعثر على Claude Code ({path}) — الجلسات بانتظاره. يثبّته المركز تلقائيًا: يعرض الشريط على صفحة المركز سير العملية (في الطرفية: hub setup claude).",
  "core.daemon.cleanup_failed": "فشل التنظيف: {error}",
  "core.daemon.copy_in_use": "{who} يعمل في النسخة — سأبقيها",
+ "core.daemon.disk_low": "مساحة قليلة على القرص {disk}: {free} غيغابايت متاحة (ينبّه المركز تحت {limit} غيغابايت). أكبر المجلدات التي يعرفها المركز:\n{top}",
+ "core.daemon.disk_low_folder": "• {size} غيغابايت  {path}",
+ "core.daemon.disk_low_hint": "يمكن أن تُحذف النسخ المكتملة للمنفّذين الذين سلّموا عملهم تلقائيًا: executors.drop_copy_after_hours في hub.json",
+ "core.daemon.disk_low_none": "لا يوجد مجلد كبير من مجلدات المركز: ذهبت المساحة إلى شيء آخر",
  "core.daemon.gateway_down": "لا يستجيب منذ {seconds} ث — الجلسات تبدأ مباشرة حتى يعود",
  "core.daemon.gateway_no_search": "لا بحث عن الأدوات",
  "core.daemon.gateway_off": "معطّلة في الإعدادات",
@@ -3983,6 +3987,7 @@
  "core.worktree.check_tree": "هذه نسخة عاملة من git",
  "core.worktree.copy_dropped": "أُزيلت النسخة",
  "core.worktree.copy_left": "تعذّرت إزالة النسخة: {path}",
+ "core.worktree.disk_full": "القرص ممتلئ: {free} غيغابايت متاحة على {disk}، ولا مكان لنسخة المنفّذ؛ أفرغ بعض المساحة ثم شغّل المهمة من جديد",
  "core.worktree.drop_ahead": {
   "few": "{count} إيداعات غير موجودة في أي remote ولا في {base} — سأُبقي النسخة",
   "many": "{count} إيداعًا غير موجود في أي remote ولا في {base} — سأُبقي النسخة",
