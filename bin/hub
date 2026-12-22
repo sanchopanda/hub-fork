@@ -407,12 +407,17 @@ def put(type, entity=None, data=None, wait=None, quiet=False, say=True):
     from core import i18n
     data = speaker(type, data)
     data["req"] = uuid.uuid4().hex[:12]
+    path = os.path.join(STATE, "journal.jsonl")
+    # the journal's end before the spool: hubd may record the fact at once, and the wait reads only what is appended after
+    # it (not the 4 MB tail on every pass: on a loaded machine two such passes did not fit the wait and a recorded fact
+    # was called "not recorded yet")
+    start = None if quiet else journal.mark(path)
     spool.put(SPOOL, type, entity, data, src=SRC)
     if quiet:
         return None
     what = f"{type} {entity or ''}".strip()
     wait = float(os.environ.get("HUB_CLI_WAIT", "5")) if wait is None else wait
-    seq, why = journal.decided(os.path.join(STATE, "journal.jsonl"), data["req"], wait)
+    seq, why = journal.decided(path, data["req"], wait, start=start)
     if why:
         from core import coretext
         if say:   # the core's phrases: English in a session's step, the owner's language in his terminal; the logic below

@@ -1009,14 +1009,15 @@ NOT_DECIDED = "The command is in the hub's spool, but the core has not recorded 
 def mark(path):
     """Where the journal ends now — the end of the last complete line: decided(start=mark(…)) reads only what is
     appended after it. Take it before putting a fact in the inbox. A fragment at the end (a failed write) will be cut
-    by hubd back to its start and the next record goes there — the mark stands at that start."""
+    by hubd back to its start and the next record goes there — the mark stands at that start. A journal it cannot read
+    gives no mark (a wait reads the tail, as without one): the mark is taken before the inbox and must not stop the fact."""
     try:
         with open(path, "rb") as f:
             st = os.fstat(f.fileno())
             base = max(0, st.st_size - 65536)
             f.seek(base)
             chunk = f.read(st.st_size - base)
-    except FileNotFoundError:
+    except OSError:
         return None, 0
     return st.st_ino, base + chunk.rfind(b"\n") + 1
 
@@ -1069,9 +1070,13 @@ def decided(path, req, wait, max_bytes=4 << 20, start=None):
     not recorded within wait seconds (hubd is busy or down). The core writes the rejection in the same record as the
     fact (daemon.record); one more pass after the fact is for journals of earlier versions.
     start — a mark() taken before the inbox: read only what is appended after it (on a long wait, do not re-read the
-    tail and do not lose the fact behind a batch of events); without it, the last 200 events of the tail."""
+    tail and do not lose the fact behind a batch of events); without it, the last 200 events of the tail.
+    wait is the time to find the fact: a fact found at the deadline costs one more short pass (0.1 s and a read) for its
+    refusal."""
     end, seq, seen, at = time.time() + wait, None, False, start
-    while time.time() < end:
+    # a fact found on the last pass before the deadline still gets its pass for a refusal behind it (not "not recorded":
+    # it is in the journal); a fact not found by the deadline ends the wait
+    while seq is not None or time.time() < end:
         got = _appended(path, at) if at is not None else None
         if got is None:
             at, evs = None, read_tail(path, max_bytes)[-200:]
