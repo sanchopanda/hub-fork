@@ -1,15 +1,15 @@
 {
  "channels": {
   "stable": {
-   "version": "1.14.10",
-   "commit": "b193c84e733bab10e489c0026d56a64ff2160126",
+   "version": "1.14.11",
+   "commit": "58b257ccc0caeda6f01bedf2bc88c129e881c50d",
    "runtime_min": 1,
-   "notes": "- A faster page: the first load is several times smaller, the finished schedule jobs come when they are shown, and pictures, cards and buttons no longer blink or make a chat jump.\n- Typing, scrolling and pressing do less work, which a phone notices most. A background tab lets its live connection go and takes it back when opened.\nRestart the Hub after updating, then reload the open tabs.",
-   "published_at": "2026-12-22T19:35:54Z",
+   "notes": "- An executor runs on the model you set in Settings - Executors for its kind of work, not on the model of whoever raised it. An empty setting, or one for another provider, keeps the model of whoever raised it.\n- An executor brought back with `hub session revive` keeps its model.\nRestart the Hub after updating.",
+   "published_at": "2026-12-22T20:38:43Z",
    "layer": {
-    "url": "/v1/layer/code-1.14.10-open.tar.gz",
-    "sha256": "c7ff431619fb382a074ff4ea2a1bd3ae011cfc9527e29b720b11f4524775e5a1",
-    "size": 17304213
+    "url": "/v1/layer/code-1.14.11-open.tar.gz",
+    "sha256": "a89ab9940fb6f6e864dd1dea9dad5964375c91aec47489c4a3ed17fd1767b30c",
+    "size": 17312055
    }
   }
  },
