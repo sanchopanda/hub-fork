@@ -407,14 +407,24 @@ class Supervisor:
         return self._disk[exe][1]
 
     def busy(self, name):
-        """Is there a session with this browser in the middle of a turn (by the core snapshot, state.json)."""
+        """Is there a session with this browser in the middle of a turn (by the core snapshot, state.json, and the journal
+        after it: a large one is minutes behind). A fold that fails — by the file alone, judged before the fold (it
+        changes the file's state in place)."""
         from core import journal
+
+        def busy(st):
+            return any(f"browser:{name}" in (s.get("tools") or []) and s.get("state") in ("busy", "dialog")
+                       for s in ((st or {}).get("sessions") or {}).values())
         try:
-            sessions = (journal.read_state_file(self.state_dir).get("state") or {}).get("sessions") or {}
-        except (OSError, ValueError):
+            snap = journal.read_state_file(self.state_dir)
+        except (OSError, ValueError, AttributeError):
             return False
-        return any(f"browser:{name}" in (s.get("tools") or []) and s.get("state") in ("busy", "dialog")
-                   for s in sessions.values())
+        by_file = busy(snap.get("state"))
+        try:
+            now = journal.state_at(self.state_dir, None, snap)
+        except Exception:  # noqa: BLE001 — this process's reducer on a newer core's events: the file alone
+            now = None
+        return by_file if now is None else busy(now)
 
     def stop_chrome(self, name, b):
         """Stop the Chrome of its own profile: its own process as a whole, a foreign launch (a past life) by pid. First it

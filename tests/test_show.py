@@ -600,7 +600,8 @@ class Cache(unittest.TestCase):
                 self.assertEqual(os.stat(os.path.join(self.state, "cache", f)).st_mode & 0o077, 0, f)
 
     def test_no_such_session_is_answered_without_the_journal(self):
-        # "no such session" — by the core state file, the journal is not read (2026-10-07)
+        # "no such session" — by the core state file, the journal is not read (2026-10-07); only its tail after the
+        # file is folded (tail.known: a large state file is minutes behind) — empty here
         with open(os.path.join(self.state, journal.STATE_FILE), "w") as f:
             json.dump({"seq": 12, "offset": os.path.getsize(self.j.path), "first": 1,
                        "state": {"sessions": {"site-build": {}, "other": {}}}}, f)

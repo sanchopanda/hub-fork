@@ -907,11 +907,13 @@ def state_at(state_dir, seq, snap=None):
     read the journal only to seq and wants the core's decisions up to the same place - load_state gives the state at the
     journal's end now, and on a journal hubd writes into that is never the same place. The same checks as load_state (no
     replay of the whole journal instead: a reader has its own). snap - the state file already read (read_state_file),
-    taken outside the reader's lock; it is consumed (folded in place)."""
+    taken outside the reader's lock; it is consumed (folded in place). seq None - up to the journal's last whole line: a
+    reader of the state file alone that needs it fresh (a large state file is minutes behind, daemon.state_due) and
+    has no reader of its own to fall back on."""
     path = os.path.join(state_dir, "journal.jsonl")
     try:
         snap = snap or read_state_file(state_dir)
-        if snap["seq"] > seq:
+        if seq is not None and snap["seq"] > seq:
             return AHEAD
         tail = []
         with open(path, "rb") as f:
@@ -923,7 +925,7 @@ def state_at(state_dir, seq, snap=None):
                     break   # an unfinished line: hubd is writing it
                 if line.strip():
                     event = json.loads(line)
-                    if event["seq"] > seq:
+                    if seq is not None and event["seq"] > seq:
                         break
                     tail.append(event)
         if tail and tail[0]["seq"] != snap["seq"] + 1:
@@ -934,7 +936,7 @@ def state_at(state_dir, seq, snap=None):
         state = reducer.fold(state, tail)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
-    return state if state.get("seq") == seq else None
+    return state if seq is None or state.get("seq") == seq else None
 
 
 def identity(path):

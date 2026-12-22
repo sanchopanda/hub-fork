@@ -345,6 +345,109 @@ class Rotation(unittest.TestCase):
         self.assertIsNone(h.snapshot_due())
 
 
+class StateCost(unittest.TestCase):
+    """The state file is the whole state, rewritten: a large one is written past STATE_EVERY events and its gap
+    (weight / STATE_RATE, at most STATE_GAP_MAX) — a 29 MB state every 50 events was ~1 MB/s of writes while the journal
+    grew ~0.1 MB a minute. A small one — every STATE_EVERY events, as before."""
+
+    def setUp(self):
+        self.mono = [100.0]
+        self.h = hub(mono=lambda: self.mono[0])
+
+    def writes(self, n, start=0, big=True):
+        real, count = journal.save_state, []
+        with mock.patch.object(journal, "save_state", lambda *a: (count.append(1), real(*a))[1]), \
+                mock.patch.object(daemon, "STATE_SMALL", 0 if big else 1 << 20), \
+                mock.patch.object(daemon, "STATE_RATE", 1):   # any state of 300+ bytes: the full gap
+            events(self.h, n, start)
+            self.h.retry_state()   # the tick
+        return len(count)
+
+    def test_a_large_state_is_not_rewritten_every_50_events(self):
+        self.assertEqual(self.writes(daemon.STATE_EVERY), 1)   # the first one: nothing written yet
+        self.assertEqual(self.writes(10 * daemon.STATE_EVERY, start=daemon.STATE_EVERY), 0)
+        self.mono[0] += daemon.STATE_GAP_MAX
+        self.assertEqual(self.writes(0), 1)   # the gap is over: the tick writes it, no new event needed
+        self.assertEqual(journal.read_state_file(self.h.state_dir)["seq"], self.h.state["seq"])
+        self.assertEqual(self.writes(0), 0)
+        self.mono[0] += daemon.STATE_GAP_MAX
+        self.assertEqual(self.writes(daemon.STATE_EVERY - 1, start=11 * daemon.STATE_EVERY), 0)   # nor without the events
+
+    def test_a_small_state_is_written_every_50_events(self):
+        self.assertEqual(self.writes(3 * daemon.STATE_EVERY, big=False), 3)
+
+    def test_a_core_killed_between_writes_comes_back_with_everything(self):
+        """hubd killed with hundreds of events after the last state file: the next start folds them from the journal."""
+        n = 7 * daemon.STATE_EVERY + 3
+        self.assertEqual(self.writes(n), 1)
+        self.assertLess(journal.read_state_file(self.h.state_dir)["seq"], self.h.state["seq"] - 300)
+        live = {k: v for k, v in self.h.state.items() if not k.startswith("_")}
+        got = journal.load_state(self.h.state_dir)
+        self.assertEqual(got["seq"], self.h.state["seq"])
+        self.assertEqual({k: v for k, v in got.items() if not k.startswith("_")}, live)
+        again = Hub(self.h.state_dir, types.SimpleNamespace())   # the next hubd on the same folder
+        self.assertEqual(sorted(again.state["sessions"]), sorted(self.h.state["sessions"]))
+        self.assertEqual(len(again.state["sessions"]), n)
+
+
+class BehindStateFile(unittest.TestCase):
+    """Readers of the state file alone that need it fresh fold the journal after it: a large state file is minutes behind
+    (state_due) — `hub show` of a session raised since then, a browser session that went busy, a delivered message."""
+
+    def setUp(self):
+        self.h = hub(mono=lambda: 100.0)
+        for p in (mock.patch.object(daemon, "STATE_SMALL", 0), mock.patch.object(daemon, "STATE_RATE", 1)):
+            p.start()
+            self.addCleanup(p.stop)
+        events(self.h, 2)
+        self.h.record("session.started", "s-0", {})
+        self.h.state["sessions"]["s-0"]["tools"] = ["browser:x"]   # (granting a tool needs a catalog — not the point here)
+        self.h.save_state()
+        self.dir, self.seq = self.h.state_dir, self.h.state["seq"]
+
+    def behind(self):
+        self.assertEqual(journal.read_state_file(self.dir)["seq"], self.seq)   # the file stayed where it was
+        self.assertGreater(self.h.state["seq"], self.seq)
+
+    def test_a_session_raised_since_the_file_is_known(self):
+        events(self.h, 1, start=7)
+        self.behind()
+        self.assertTrue(tail.known(self.dir, "s-7"))
+        self.assertFalse(tail.known(self.dir, "s-8"))
+
+    def test_a_browser_session_that_went_busy_is_busy(self):
+        browser = types.SimpleNamespace(state_dir=self.dir)
+        self.assertFalse(Supervisor.busy(browser, "x"))
+        self.h.record("turn.started", "s-0", {"marker": None, "prompt_head": "x"})
+        self.behind()
+        self.assertEqual(self.h.state["sessions"]["s-0"]["state"], "busy")
+        self.assertTrue(Supervisor.busy(browser, "x"))
+
+    def test_a_message_delivered_since_the_file_is_not_waiting(self):
+        self.h.record("message.received", None, {"to": "s-0", "text": "go on", **OWN})
+        mid = f"m{self.h.state['seq']}"
+        self.assertIn(mid, self.h.state["messages"])
+        reader = types.SimpleNamespace(state_dir=self.dir)
+        self.assertTrue(watch.Watcher.core_waits(reader, mid))
+        self.h.record("turn.started", "s-0", {"marker": mid, "prompt_head": "go on"})
+        self.behind()
+        self.assertEqual(self.h.state["messages"][mid]["state"], "delivered")
+        self.assertFalse(watch.Watcher.core_waits(reader, mid))
+
+    def test_a_fold_that_fails_answers_by_the_file(self):
+        """This process's reducer on a newer core's events (a module started before an update) may raise anything:
+        the readers answer by the file alone, as before, not crash."""
+        self.h.record("message.received", None, {"to": "s-0", "text": "go on", **OWN})
+        mid = f"m{self.h.state['seq']}"
+        self.h.save_state()
+        self.h.record("turn.started", "s-0", {"marker": mid, "prompt_head": "go on"})
+        reader = types.SimpleNamespace(state_dir=self.dir)
+        with mock.patch("core.reducer.fold", side_effect=IndexError("a newer event")):
+            self.assertTrue(watch.Watcher.core_waits(reader, mid))   # queued in the file
+            self.assertFalse(Supervisor.busy(reader, "x"))
+            self.assertTrue(tail.known(self.dir, "nobody"))
+
+
 class StateFile(unittest.TestCase):
     def test_the_state_file_is_text_as_before(self):
         """Decoded as UTF-8 while it is read (one full-size buffer, not bytes and then their text); a BOM is an error, as
