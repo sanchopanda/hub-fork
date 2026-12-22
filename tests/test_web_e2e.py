@@ -11542,7 +11542,44 @@ class PageInChrome(test_web.WebTest):
                  "opencode": [{"id": "deepseek/deepseek-v4-pro", "label": "deepseek/deepseek-v4-pro", "efforts": []}]}
         for provider, models in lists.items():
             with open(os.path.join(self.state, "cache", f"engine-models-{provider}.json"), "w") as f:
-                json.dump({"ts": _time.time(), "models": models}, f)
+                json.dump({"ts": _time.time(), "models": models, "key": ""}, f)   # the key of a hub that asks no live claude
+
+    def test_the_claude_menu_has_the_models_and_versions_claude_code_lists(self):
+        # nothing of the list is in the page's code: a new model, its version and its levels come with the provider's answer;
+        # the session keeps the choice it has, and the caption names the version it runs on
+        import time as _time
+        levels = ["low", "medium", "high", "xhigh", "max"]
+        os.makedirs(os.path.join(self.state, "cache"), exist_ok=True)
+        with open(os.path.join(self.state, "cache", "engine-models-claude.json"), "w") as f:
+            json.dump({"ts": _time.time(), "key": "", "models": [
+                {"id": "opus", "label": "Opus 9.1", "efforts": levels}, {"id": "sonnet", "label": "Sonnet 9", "efforts": levels},
+                {"id": "claude-mythos-2-1", "label": "Mythos 2.1", "efforts": ["low", "high"], "alias": "mythos"}]}, f)
+        for n, model, run in (("a", "opus", "claude-opus-9-0"), ("b", "sonnet", None), ("c", "claude-mythos-2-1", "claude-mythos-2-1")):
+            self.ev("session.requested", n, session_id="s-" + n, cwd="/w", channel="cli", owner=True)
+            self.ev("session.started", n, session_id="s-" + n)
+            self.ev("session.model_set", n, model=model, channel="cli", owner=True)
+            self.ev("session.started", n, session_id="s-" + n)
+            if run:
+                self.ev("session.info", n, model=run)
+        rows = "JSON.stringify([...document.querySelectorAll('%s .menu [role=menuitemcheckbox]:not(.mod-eff)')].map((x) => [x.textContent.trim(), x.getAttribute('aria-checked')]))"
+        shots = os.environ.get("HUB_TEST_SHOTS")
+        steps = []
+        for n in "abc":
+            steps += [{"go": f"http://127.0.0.1:{self.port}/#/s/{n}"}, {"until": "document.querySelector('.stat-mod .menu-btn')", "ms": 8000}, {"sleep": 600},
+                      {"eval": "document.querySelector('.stat-mod .menu-btn .mod-long').textContent"},
+                      {"eval": "(document.querySelector('.stat-mod .menu-btn').click(), 1)"}, {"sleep": 300}, {"eval": rows % ".stat-mod"}]
+        got = self.page(*steps, {"eval": "(document.querySelector('.stat-eff .menu-btn').click(), 1)"}, {"sleep": 300}, {"eval": rows % ".stat-eff"})
+        if shots:
+            self.page({"go": f"http://127.0.0.1:{self.port}/#/s/b"}, {"until": "document.querySelector('.stat-mod .menu-btn')", "ms": 8000}, {"sleep": 600},
+                      {"eval": "(document.querySelector('.stat-mod .menu-btn').click(), 1)"}, {"sleep": 300},
+                      {"shot": os.path.join(shots, "claude-models.png"), "width": 1300, "height": 800})
+        menu = [json.loads(got[6 + 7 * i]["eval"]) for i in range(3)]
+        self.assertEqual([got[3 + 7 * i]["eval"] for i in range(3)], ["Opus 9.0", "Sonnet 9", "Mythos 2.1"])
+        self.assertEqual(menu[0], [["Opus 9.0", "true"], ["Sonnet 9", "false"], ["Mythos 2.1", "false"]])
+        self.assertEqual(menu[1], [["Opus 9.1", "false"], ["Sonnet 9", "true"], ["Mythos 2.1", "false"]])
+        self.assertEqual(menu[2], [["Opus 9.1", "false"], ["Sonnet 9", "false"], ["Mythos 2.1", "true"]])
+        self.assertEqual(json.loads(got[-1]["eval"]), [["low", "true"], ["high", "false"]])
+        self.assertEqual([e for e in self.spooled() if e["type"].startswith("session.")], [])   # nothing was chosen for the owner
 
     def test_the_model_window_chooses_provider_model_and_level(self):
         # the window from the model menu: four providers, the provider's models, only the levels it has; Apply sends the
@@ -11811,7 +11848,7 @@ class PageInChrome(test_web.WebTest):
         menu = {n: json.loads(got[5 + 8 * i]["eval"]) for i, n in enumerate(sessions)}
         label = {n: got[6 + 8 * i]["eval"] for i, n in enumerate(sessions)}
         level = {n: got[7 + 8 * i]["eval"] for i, n in enumerate(sessions)}
-        self.assertEqual([r[0] for r in menu["s-claude"]][:4], ["Opus 5.5", "Sonnet 5.5", "Fable", "Haiku"])   # the version, as the engine's list names it
+        self.assertEqual([r[0] for r in menu["s-claude"]], ["Opus 5.5", "Sonnet 5.5"])   # the version, as the engine's list names it
         self.assertEqual(menu["s-claude"][0], ["Opus 5.5", "true"])                               # the running model, not "Default"
         self.assertEqual(menu["s-codex"], [["GPT-6.2-Sol", "true"]])
         self.assertEqual(menu["s-agy"], [["Gemini 4 Neon", "true"], ["Orchestrator", "false"]])   # the level is not a row

@@ -259,7 +259,8 @@ def pin_flags(words, need=False, task=None):
 def codex_model(model):
     """A model typed for a session or an executor, in the form the hub's engine takes (core/modelrule.codex_name: on a
     Codex hub a bare listed id becomes codex/<id>); an unknown one ends the command with the form and real ids."""
-    from core import catalog, engines, modelrule
+    from core import catalog, enginecatalog, engines, modelrule
+    model = enginecatalog.claude_named(model, STATE)   # Claude Code's own word for a model the core has no alias for
     try:
         cfg = catalog.load_config(STATE)
     except ValueError:   # broken hub.json: as typed, the core decides
@@ -2691,6 +2692,7 @@ def main(argv):
             print(f"{provider}: {line}")
     elif cmd == "engines" and len(rest) <= 1 and set(rest) <= {"--json"}:   # the models of each engine (core/enginecatalog.py)
         from core import enginecatalog
+        enginecatalog.ACCOUNT["active"] = (current().get("account") or {}).get("active")
         got = enginecatalog.read_all(STATE)
         if rest:
             print(json_text(got))

@@ -23,13 +23,13 @@ function parse(id) {
   const [fam, major, minor] = m ? m.slice(1) : old ? [old[3], old[1], old[2]] : [];
   return fam && { family: fam[0].toUpperCase() + fam.slice(1), version: major + (minor ? "." + minor : ""), wide };
 }
-// a hub entirely on Codex: its models are codex/<id> in the snapshot with their names (commands.titles);
-// the session reports the bare id it runs on
-const codexTitle = (id) => S.snap?.commands?.titles?.[id.startsWith("codex/") ? id : "codex/" + id];
+// the names the engine itself gives its models (commands.titles): Claude's by the choice's id, with the version it stands
+// for now (opus — "Opus 5.6"); a hub entirely on Codex: codex/<id>, while the session reports the bare id it runs on
+const saidTitle = (id) => { const said = S.snap?.commands?.titles; return said?.[id] || said?.["codex/" + id]; };
 export function modelTitle(id) {
   if (id === "default") return t("web.dock.model_default");
-  const cx = codexTitle(id);
-  if (cx) return cx;
+  const said = saidTitle(id);
+  if (said) return said;
   const bare = /^(agy|opencode|codex)\/$/.exec(id);   // a provider alone: its default model, not the raw string
   if (bare) return t("web.dock.model_provider_default", { provider: providerName(bare[1]) });
   const other = /^(agy|opencode)\/(.+)$/.exec(id);   // the engines the core drives itself (core/engines.py)
@@ -41,8 +41,6 @@ export function modelTitle(id) {
   if (/^gpt-[\w.-]+$/.test(id)) return id.toUpperCase();
   return id[0].toUpperCase() + id.slice(1);
 }
-// Claude's alias with the version it stands for now ("Opus 5.6"), as Claude Code itself says (GET /api/engines)
-const claudeTitle = (id) => modelsOf("claude", render)?.find((m) => m.id === id)?.label || modelTitle(id);
 const shortTitle = (id) => modelTitle(id).replace(/ \(1M\)$/, "");   // keep the version on narrow screens
 
 // what to caption the button with: the model the session is running on, while it is also the chosen one (or nothing
@@ -189,13 +187,13 @@ export function modelControl(s) {
   const gone = !isInstalled(provider);   // the session's engine is not on this machine: its models cannot be chosen
   // search from SEARCH_MIN rows up; a pin per row; the pinned ones go first (in pin order) under their heading
   const bare = (id) => (claude || !id.startsWith(provider + "/") ? id : id.slice(provider.length + 1));   // pins are kept by the engine's own id
-  const all = ids.map((id) => ({ id: bare(id), full: id, label: claude ? (id === marked ? label : claudeTitle(id)) : names.get(id) || bare(id) }));
+  const all = ids.map((id) => ({ id: bare(id), full: id, label: claude ? (id === marked ? label : names.get(id) || modelTitle(id)) : names.get(id) || bare(id) }));
   const long = searchable(all), found = long ? matching(all, menuQuery("model:" + s.name)) : all;
   const [pinned, others] = split(found, provider);
   const shownIds = [...pinned, ...others].map((m) => m.full);
   const pins = (id) => ({ pin: { id: bare(id), on: pinned.some((m) => m.full === id), title: pinTitle(provider, bare(id)), icon: pinIcon, onClick: () => togglePin(provider, bare(id)) } });
   const items = options(s, { key: "model", own: marked, ids: shownIds, lock: gone, pin: gone ? null : pins,
-    title: (id) => claude ? (id === marked ? label : claudeTitle(id)) : names.get(id) || bare(id),   // Claude's marked row: the full name of the running model
+    title: (id) => claude ? (id === marked ? label : names.get(id) || modelTitle(id)) : names.get(id) || bare(id),   // Claude's marked row: the full name of the running model
     path: "/api/session/model", body: (id) => ({ model: id }) });
   if (pinned.length && others.length) items.splice(pinned.length, 0, { text: t("web.engines.all_head") });
   if (pinned.length) items.unshift({ text: t("web.engines.pins_head") });

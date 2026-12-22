@@ -36,7 +36,7 @@ export function agentRow(model, effort) {
   const row = el("div", "set-row set-agent");
   row.dataset.agent = model.agent;
   const same = { "": t("web.settings.executors_agent_same") };
-  const [m, e] = [settingRow({ ...model, names: same }, t("web.settings.executors_agent_caption_model")),
+  const [m, e] = [settingRow({ ...model, names: { ...model.names, ...same } }, t("web.settings.executors_agent_caption_model")),
     settingRow({ ...effort, names: same }, t("web.settings.executors_agent_caption_effort"))];
   row.append(el("span", "set-label", model.agent), m.node, e.node);
   return { node: row, setModel: m.set, setEffort: e.set };

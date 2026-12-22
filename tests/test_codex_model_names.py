@@ -271,6 +271,18 @@ class ProviderModelRequired(Base):
         with open(os.path.join(cache, f"engine-models-{provider}.json"), "w", encoding="utf-8") as f:
             json.dump({"ts": time.time(), "models": models}, f)
 
+    def test_a_model_the_core_has_no_alias_for_goes_by_the_full_id(self):
+        self.config({})
+        os.makedirs(os.path.join(self.state, "cache"), exist_ok=True)
+        with open(os.path.join(self.state, "cache", "engine-models-claude.json"), "w", encoding="utf-8") as f:
+            json.dump({"ts": time.time(), "key": "k", "models": [
+                {"id": "opus", "label": "Opus 9.1", "efforts": []},
+                {"id": "claude-mythos-2-1", "label": "Mythos 2.1", "efforts": [], "alias": "mythos"}]}, f)
+        for typed, sent in (("mythos", "claude-mythos-2-1"), ("opus", "opus"), ("claude-opus-5-5", "claude-opus-5-5")):
+            self.hub("session", "model", "maps", typed)
+            self.assertEqual([e["data"]["model"] for e in self.spooled()], [sent])
+        self.refused_bare("session", "model", "maps", "claude/", expect="opus, claude-mythos-2-1")
+
     def refused_bare(self, *args, expect=None):
         r = self.hub(*args)
         out = r.stdout + r.stderr

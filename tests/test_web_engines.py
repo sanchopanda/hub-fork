@@ -65,6 +65,52 @@ class Engines(unittest.TestCase):
         with mock.patch.object(enginecatalog, "installed_map", lambda: have):
             self.assertEqual(views.Reader().snapshot()["engines_installed"], have)
 
+    def claude_said(self, models):
+        os.makedirs(os.path.join(self.state, "cache"), exist_ok=True)
+        with open(os.path.join(self.state, "cache", "engine-models-claude.json"), "w", encoding="utf-8") as f:
+            json.dump({"ts": 1, "key": "", "models": models}, f)   # an old answer is still the last good one
+
+    def test_the_commands_and_the_settings_have_the_models_claude_code_lists(self):
+        self.claude_said([{"id": "opus", "label": "Opus 9.1", "efforts": ["low", "high"]},
+                          {"id": "claude-mythos-2-1", "label": "Mythos 2.1", "efforts": [], "alias": "mythos"}])
+        got = self.web.model_lists({})
+        self.assertEqual(got["models"], ["opus", "claude-mythos-2-1", "default"])
+        self.assertEqual(got["titles"], {"opus": "Opus 9.1", "claude-mythos-2-1": "Mythos 2.1"})
+        self.assertEqual(got["model_efforts"], {"opus": ["low", "high"], "claude-mythos-2-1": []})
+        self.assertNotIn("codex", got)
+        cfg = {"model": "sonnet", "executors": {"agents": {"maps": {"model": "opus"}}}}
+        rows = {r["key"]: r for r in self.web.settings_view(cfg, "en")}
+        self.assertEqual(rows["model"]["choices"], ["", "opus", "claude-mythos-2-1", "sonnet"])   # what is set stays listed and set
+        self.assertEqual(rows["model"]["value"], "sonnet")
+        for key in ("model", "executors.normal.model", "executors.economy.model", "executors.agents.maps.model"):
+            self.assertIn("claude-mythos-2-1", rows[key]["choices"], key)
+            self.assertEqual(rows[key]["names"]["opus"], "Opus 9.1", key)
+        self.assertNotIn("names", rows["executors.normal.effort"])
+
+    def test_until_claude_code_has_answered_the_lists_are_the_aliases_with_no_versions(self):
+        got = self.web.model_lists({})
+        self.assertEqual(got["models"], ["opus", "sonnet", "fable", "haiku", "default"])
+        self.assertNotIn("titles", got)
+        rows = {r["key"]: r for r in self.web.settings_view({}, "en")}
+        self.assertEqual(rows["model"]["choices"], ["", "opus", "sonnet", "haiku", "fable"])
+        self.assertNotIn("names", rows["model"])
+
+    def test_a_listed_model_can_be_saved_in_the_settings(self):
+        from modules.web import settings
+        for key in ("model", "executors.normal.model", "executors.agents.maps.model"):
+            self.assertEqual(settings.validate(key, "claude-mythos-2-1", "en", {}), ("claude-mythos-2-1", None))
+            self.assertIsNotNone(settings.validate(key, "gpt-9", "en", {})[1])
+
+    def test_an_open_page_gets_another_list_without_an_event(self):
+        snap = self.web.tail.snapshot
+        key, _ = self.web.stream_view(snap, [], "en")
+        self.claude_said([{"id": "opus", "label": "Opus 9.1", "efforts": []}])
+        self.web.claude_rev += 1
+        self.web._view = None
+        again, parts = self.web.stream_view(snap, [], "en", seen=key)
+        self.assertNotEqual(again, key)
+        self.assertIn("Opus 9.1", parts["commands"])
+
     def test_a_failing_engine_says_why_and_the_others_are_there(self):
         def read(provider, *a, **k):
             if provider == "agy":

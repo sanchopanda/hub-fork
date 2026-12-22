@@ -175,6 +175,7 @@ class Web:
                          on_rotate=lambda: self.history.build_in_background(appeared=True))   # the new archive is parsed without waiting for a scroll
         # send receipt: (recipient, client_id) -> the spool file of this page's latest send
         self.boxed, self.boxed_lock = {}, threading.Lock()
+        self.claude_rev = 0   # how many times Claude's list of models became another one: a stream's key, there is no event for it
         self.view_lock, self._view = threading.Lock(), None   # shared snapshot build for event streams (stream_view)
         self.view_stalled = False   # its builder was not awaited within READ_WAIT: until it returns, streams build their own
         self.shown = shown.Index(state_dir)   # what /api/file serves — across the whole journal history (core/shown.py)
@@ -1985,7 +1986,7 @@ class Web:
             full = self.with_clock(snap, records, lang)
             # a stopped clock or one waiting for hubd is news too; as are module keys and features: a module's
             # readiness changes without an event (a pause ended, hubd removed the module)
-            key, parts = (full["seq"], full["clock"]["state"], tuple(full["features"]), tuple(full), rev), None
+            key, parts = (full["seq"], full["clock"]["state"], tuple(full["features"]), tuple(full), (rev, self.claude_rev)), None
         # a build older than the stream's connection: the key is marked (None in front — the stream does not wait for
         # an event with the same seq); equal timestamps (the Windows clock ticks in ~15.6 ms steps) count as older too
         mine = (None, *key) if fresh and since is not None and started <= since else key
@@ -2079,7 +2080,7 @@ class Web:
         return getattr(self, "_bus_list", None)
 
     def settings_view(self, cfg, lang):
-        from core import modelrule, packaged
+        from core import enginecatalog, modelrule, packaged
         from modules.web import settings
         from modules.watch import watch
         from core import admit
@@ -2095,7 +2096,8 @@ class Web:
                 continue
         agents = getattr(self, "_agents", [])   # busy three times in a row: the last list, the rows do not vanish
         listed = self.codex_models() if modelrule.codex_only(cfg) else None   # experiment, slice E
-        rows = settings.view(cfg, watch.config(), lang, admit.mode(state), agents, [m["id"] for m in listed or []])
+        rows = settings.view(cfg, watch.config(), lang, admit.mode(state), agents, [m["id"] for m in listed or []],
+                             enginecatalog.claude_models(self.state_dir))
         data = packaged.info()
         if data is not None:   # a packaged hub: updates come as a new package, the app's — by its own button; not from here
             for r in rows:
@@ -2199,10 +2201,13 @@ class Web:
         """What the core accepts in /model and /effort (commands.models, commands.efforts). Codex (experimental): a hub entirely on Codex lists its Codex models
         as codex/<id> (core/codexcli.models: model/list, no model call), with their names (titles) and the efforts each one knows (model_efforts; "default" — those of the
         hub's model); until the list is read — the hub's model from the settings; codex — the page knows the hub is on
-        Codex before any model is listed. Any other hub — as on main."""
-        from core import modelrule
+        Codex before any model is listed. Any other hub — Claude's models as Claude Code lists them (core/enginecatalog.claude_models: its
+        last answer), with their names and versions (titles) and levels (model_efforts); until it has answered — the standard aliases alone."""
+        from core import enginecatalog, modelrule
         if not modelrule.codex_only(cfg):
-            return {"models": [*catalog.MODELS, "default"], "efforts": list(catalog.EFFORTS)}
+            rows, said = enginecatalog.claude_models(self.state_dir)
+            return {"models": [*(m["id"] for m in rows), "default"], "efforts": list(catalog.EFFORTS),
+                    **({"titles": {m["id"]: m["label"] for m in rows}, "model_efforts": {m["id"]: m["efforts"] for m in rows}} if said else {})}
         from core import codexcli
         listed = self.codex_models() or []
         own = (cfg.get("codex") or {}).get("model") if isinstance(cfg.get("codex"), dict) else None
@@ -2219,6 +2224,19 @@ class Web:
             efforts["default"] = efforts[hub]
         return {"codex": True, "models": [f"codex/{i}" for i in ids] + ["default"], "efforts": list(catalog.EFFORTS),
                 "titles": {f"codex/{m['id']}": m["title"] for m in listed}, "model_efforts": efforts}
+
+    def keep_claude_models(self):
+        """Claude's list of models, read by this process and never on a request or an event (core/enginecatalog.keep)."""
+        from core import enginecatalog, modelrule
+
+        def changed():
+            self.claude_rev += 1
+            with self.tail.changed:
+                self.tail.changed.notify_all()
+        while not self.tail.ready and not self.stop.wait(0.2):   # the pool account is in the core's state
+            pass
+        enginecatalog.keep(self.state_dir, self.stop, lambda: (self.tail.reader.state.get("account") or {}).get("active"),
+                           lambda: not modelrule.codex_only(self.config()) and enginecatalog.installed("claude"), changed)
 
     def codex_models(self):
         """The models of the hub's Codex (core/codexcli.models) or None: read anew in the background when missing or
@@ -4022,6 +4040,8 @@ class Web:
         threading.Thread(target=self.shown.follow, args=(self.stop,), daemon=True).start()
         threading.Thread(target=self.push.run, args=(self.stop,), daemon=True).start()
         threading.Thread(target=self.prepare_flow, daemon=True, name="flow-files").start()
+        if not os.environ.get("HUB_NO_MODEL"):   # tests: no live claude
+            threading.Thread(target=self.keep_claude_models, daemon=True, name="claude-models").start()
         from core import pagepass
         pagepass.new_local(self.state_dir)   # `hub secret fill` of this start (core/pagepass.py)
         from modules.web import signin   # the notice of a hub with the old link with a key: set a password

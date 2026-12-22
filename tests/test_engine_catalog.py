@@ -173,40 +173,201 @@ class Cache(unittest.TestCase):
             enginecatalog.read_all(self.state, now=1)
         self.assertGreater(peak[0], 1)
 
-    def test_claude_is_the_constant_list(self):
-        got = enginecatalog.read("claude", self.state, now=1)
-        self.assertEqual([m["id"] for m in got["models"]], ["opus", "sonnet", "fable", "haiku"])
-        self.assertEqual(got["models"][0]["efforts"], ["low", "medium", "high", "xhigh", "max"])
-
-    def test_claude_names_the_versions_its_aliases_stand_for(self):
-        rows = [{"value": "default", "resolvedModel": "claude-opus-9-1"}, {"value": "opus", "resolvedModel": "claude-opus-9-1"},
-                {"value": "claude-fable-9-2[1m]", "resolvedModel": "claude-fable-9-2"},
-                {"value": "sonnet", "resolvedModel": "claude-sonnet-9-20300101"}, {"value": "haiku"}, "junk"]
-        answer = json.dumps({"type": "control_response", "response": {"subtype": "success", "response": {"models": rows}}})
-        asked = []
-
-        def run(argv, **kw):
-            asked.append((argv, kw))
-            return 0, "not json\n[]\n" + answer + "\n"
-        with mock.patch.dict(os.environ, {"HUB_NO_MODEL": "", "HUB_CLAUDE": "/bin/echo"}):
-            got = enginecatalog.read("claude", self.state, now=1, run=run)
-        self.assertEqual([(m["id"], m["label"]) for m in got["models"]],
-                         [("opus", "Opus 9.1"), ("sonnet", "Sonnet 9"), ("fable", "Fable 9.2"), ("haiku", "Haiku")])
-        self.assertEqual(json.loads(asked[0][1]["input"])["request"], {"subtype": "initialize"})   # no turn, no model call
-
-    def test_claude_that_does_not_answer_keeps_the_plain_names(self):
-        def slow(argv, **kw):
-            raise subprocess.TimeoutExpired(argv, 1)
-        for run in (slow, lambda argv, **kw: (1, "")):
-            with mock.patch.dict(os.environ, {"HUB_NO_MODEL": "", "HUB_CLAUDE": "/bin/echo"}):
-                models, _ = enginecatalog._claude(self.state, run)
-            self.assertEqual([m["label"] for m in models], ["Opus", "Sonnet", "Fable", "Haiku"])
-
     def test_read_all_has_four_providers_and_their_efforts(self):
         with mock.patch.object(enginecatalog, "_from_engine", return_value=([], "off")):
             got = enginecatalog.read_all(self.state, now=1)
         self.assertEqual(sorted(got), ["agy", "claude", "codex", "opencode"])
         self.assertEqual(got["agy"]["efforts"], ["low", "medium", "high"])
+
+
+LEVELS = ["low", "medium", "high", "xhigh", "max"]
+
+
+def row(value, full, **more):
+    return {"value": value, "resolvedModel": full, "displayName": value.capitalize(), "description": "", "supportsEffort": True,
+            "supportedEffortLevels": LEVELS, **more}
+
+
+ROWS = [row("default", "claude-opus-9-1"), row("opus", "claude-opus-9-1"), row("sonnet", "claude-sonnet-9-20300101"),
+        row("haiku", "claude-haiku-9-5", supportsEffort=False), row("mythos", "claude-mythos-2-1", supportedEffortLevels=["low", "high", "new"])]
+
+
+def answer(rows, **more):
+    body = {"claude_code_version": "9.9.9", "account": {"email": "someone@example.com"}, **more}
+    if rows is not None:
+        body["models"] = rows
+    return "not json\n[]\n" + json.dumps({"type": "control_response", "response": {"subtype": "success", "response": body}}) + "\n"
+
+
+class Claude(unittest.TestCase):
+    """Claude's models come from Claude Code's answer to `initialize`; its last good answer outlives any failure."""
+
+    def setUp(self):
+        self.state = tempfile.mkdtemp(prefix="claude-models-")
+        self.addCleanup(platforms.current.rmtree, self.state)
+        self.exe = os.path.join(self.state, "claude")
+        with open(self.exe, "w", encoding="utf-8") as f:
+            f.write("one")
+        env = mock.patch.dict(os.environ, {"HUB_NO_MODEL": "", "HUB_CLAUDE": self.exe, "CLAUDE_CONFIG_DIR": self.state,
+                                           "HUB_CONFIG": os.path.join(self.state, "hub.json")})
+        env.start()
+        self.addCleanup(env.stop)
+        self.addCleanup(enginecatalog._failed.clear)
+        self.addCleanup(enginecatalog.ACCOUNT.update, active=None)
+        self.asked, self.out = [], (0, answer(ROWS))
+
+    def run_it(self, argv, **kw):
+        self.asked.append((argv, kw))
+        if isinstance(self.out, Exception):
+            raise self.out
+        return self.out
+
+    def read(self, now, **kw):
+        return enginecatalog.read("claude", self.state, now=now, run=self.run_it, **kw)
+
+    def test_the_answer_gives_the_models_their_versions_and_levels(self):
+        got = self.read(1)
+        self.assertEqual([(m["id"], m["label"], m["efforts"]) for m in got["models"]],
+                         [("opus", "Opus 9.1", LEVELS), ("sonnet", "Sonnet 9", LEVELS), ("haiku", "Haiku 9.5", []),
+                          ("claude-mythos-2-1", "Mythos 2.1", ["low", "high"])])   # a new model is there; the core knows no level "new"
+        self.assertTrue(got["ok"])
+        self.assertEqual(enginecatalog.claude_models(self.state), (got["models"], True))
+        self.assertEqual(enginecatalog.claude_named("mythos", self.state), "claude-mythos-2-1")
+        self.assertEqual([enginecatalog.claude_named(m, self.state) for m in ("opus", "claude-opus-5-5", "default", "")],
+                         ["opus", "claude-opus-5-5", "default", ""])
+
+    def test_every_listed_model_passes_the_cores_gate(self):
+        from core import catalog
+        self.assertTrue(all(catalog.known_model(m["id"]) for m in self.read(1)["models"]))
+
+    def test_the_process_has_no_turn_no_hooks_no_mcp_and_nothing_of_the_hub(self):
+        with mock.patch.dict(os.environ, {"HUB_STATE_DIR": self.state, "CLAUDECODE": "1", "CLAUDE_CODE_MESSAGING_SOCKET": "/s"}):
+            self.read(1)
+        argv, kw = self.asked[0]
+        self.assertEqual([json.loads(x)["request"] for x in kw["input"].splitlines()], [{"subtype": "initialize"}])
+        self.assertEqual(argv[0], self.exe)
+        for flag, value in (("--setting-sources", ""), ("--tools", "")):
+            self.assertEqual(argv[argv.index(flag) + 1], value)
+        self.assertIn("--strict-mcp-config", argv)
+        self.assertIn("--no-session-persistence", argv)
+        self.assertEqual(kw["timeout"], enginecatalog.CLAUDE_TIMEOUT)
+        self.assertEqual([k for k in kw["env"] if k.startswith("HUB_") or k in ("CLAUDECODE", "CLAUDE_CODE_MESSAGING_SOCKET")], [])
+        self.assertEqual(kw["env"]["CLAUDE_CONFIG_DIR"], self.state)
+
+    def test_nothing_of_the_account_is_kept(self):
+        with open(os.path.join(self.state, ".claude.json"), "w", encoding="utf-8") as f:
+            json.dump({"oauthAccount": {"accountUuid": "uuid-of-someone", "emailAddress": "someone@example.com"}}, f)
+        self.read(1)
+        with open(enginecatalog._path(self.state, "claude"), encoding="utf-8") as f:
+            kept = f.read()
+        self.assertNotIn("someone", kept)
+
+    def test_names_come_from_the_answer_only(self):
+        rows = [row("opus", "", description="Opus 9.3 · For complex work"), row("sonnet", "my-gateway-model", displayName="Sonnet"),
+                row("claude-fable-9-2[1m]", "claude-fable-9-2"), row("opusplan", "claude-haiku-9-5"), row("haiku", "claude-haiku-9-5"),
+                row("custom", "my-gateway-model"), "junk", {"value": 5}]
+        models, version = enginecatalog.parse_claude(answer(rows))
+        self.assertEqual([(m["id"], m["label"]) for m in models],
+                         [("opus", "Opus 9.3"), ("sonnet", "Sonnet"), ("claude-fable-9-2[1m]", "Fable 9.2 (1M)"), ("haiku", "Haiku 9.5")])
+        self.assertEqual(version, "9.9.9")
+
+    def test_the_model_default_stands_for_goes_first(self):
+        listed = [row("sonnet", "claude-sonnet-9"), row("fable", "claude-fable-9-2"), row("opus", "claude-opus-9-1")]
+        ids = lambda rows: [m["id"] for m in enginecatalog.parse_claude(answer(rows))[0]]   # noqa: E731
+        self.assertEqual(ids([row("default", "claude-opus-9-1[1m]"), *listed]), ["opus", "sonnet", "fable"])
+        self.assertEqual(ids([row("default", "claude-other-1"), *listed]), ["sonnet", "fable", "opus"])
+        self.assertEqual(ids(listed), ["sonnet", "fable", "opus"])
+
+    def test_an_older_claude_code_without_levels_keeps_the_engines_ones(self):
+        models, _ = enginecatalog.parse_claude(answer([{"value": "opus", "resolvedModel": "claude-opus-9-1"}]))
+        self.assertEqual(models, [{"id": "opus", "label": "Opus 9.1", "efforts": LEVELS}])
+
+    def test_a_failure_after_a_good_answer_keeps_the_versions_and_the_new_models(self):
+        good, now = self.read(1)["models"], 1
+        for out in (subprocess.TimeoutExpired("claude", 1), OSError("gone"), (1, ""), (0, answer([])), (0, answer(None))):
+            enginecatalog._failed.clear()
+            now += enginecatalog.TTL + 1
+            self.out = out
+            got = self.read(now)
+            self.assertEqual((got["ok"], got["models"]), (False, good), out)
+            self.assertNotIn("\n", got["error"])
+            self.assertEqual(enginecatalog.claude_models(self.state), (good, True))
+
+    def test_until_it_has_answered_the_aliases_have_no_versions(self):
+        for out in (subprocess.TimeoutExpired("claude", 1), (0, answer(None))):   # no answer; a Claude Code without `models`
+            enginecatalog._failed.clear()
+            self.out = out
+            got = self.read(1)
+            self.assertFalse(got["ok"])
+            self.assertEqual([m["label"] for m in got["models"]], ["Opus", "Sonnet", "Fable", "Haiku"])
+            self.assertFalse(enginecatalog.claude_models(self.state)[1])
+
+    def test_a_failure_is_not_asked_again_at_once(self):
+        self.out = (0, answer(None))
+        self.read(1)
+        self.read(2)
+        self.assertEqual(len(self.asked), 1)
+        self.read(1 + enginecatalog.RETRY)
+        self.read(2 + 2 * enginecatalog.RETRY)   # the second wait is twice as long
+        self.assertEqual(len(self.asked), 2)
+
+    def test_another_version_or_sign_in_is_asked_at_once(self):
+        self.read(1)
+        self.read(2)
+        self.assertEqual(len(self.asked), 1)
+        with open(self.exe, "w", encoding="utf-8") as f:
+            f.write("another version")
+        self.read(3)
+        self.assertEqual(len(self.asked), 2)
+        with open(os.path.join(self.state, ".claude.json"), "w", encoding="utf-8") as f:
+            json.dump({"oauthAccount": {"accountUuid": "another"}}, f)
+        self.read(4)
+        self.assertEqual(len(self.asked), 3)
+        enginecatalog.ACCOUNT["active"] = "spare"
+        with mock.patch("core.profiles.model_env", lambda env, account, state=None: {**env, "WHO": account}):
+            self.read(5)
+        self.assertEqual(self.asked[3][1]["env"]["WHO"], "spare")
+
+    def test_a_session_does_not_ask_with_its_own_environment(self):
+        with mock.patch.dict(os.environ, {"HUB_SESSION": "maps"}):
+            self.assertFalse(self.read(1)["ok"])
+        self.assertEqual(self.asked, [])
+
+    def test_the_file_of_an_earlier_release_is_not_the_engines_word(self):
+        os.makedirs(os.path.join(self.state, "cache"))
+        with open(enginecatalog._path(self.state, "claude"), "w", encoding="utf-8") as f:   # its constant list
+            json.dump({"ts": 1, "models": [{"id": "opus", "label": "Opus", "efforts": LEVELS}]}, f)
+        self.assertFalse(enginecatalog.claude_models(self.state)[1])
+        self.assertEqual(self.read(2)["models"][0]["label"], "Opus 9.1")
+
+    def test_an_earlier_release_reads_the_file_after_a_rollback(self):
+        self.read(7)
+        with open(enginecatalog._path(self.state, "claude"), encoding="utf-8") as f:
+            got = json.load(f)
+        self.assertEqual(float(got["ts"]), 7.0)   # what the release before reads: ts and models with id, label, efforts
+        self.assertTrue(all(isinstance(m["id"], str) and m["label"] and isinstance(m["efforts"], list) for m in got["models"]))
+
+    def test_the_page_servers_thread_reads_at_the_start_and_on_another_version(self):
+        stop, told, rounds = threading.Event(), [], []
+
+        def wait(_seconds):
+            rounds.append(len(self.asked))
+            if len(rounds) == 2:   # the second look asked nothing: the same version
+                with open(self.exe, "w", encoding="utf-8") as f:
+                    f.write("another version")
+                self.out = (0, answer(ROWS[:2]))
+            if len(rounds) == 3:
+                self.out = OSError("gone")
+                os.unlink(self.exe)
+            if len(rounds) == 4:
+                stop.set()
+        self.read(time.time())   # a young list of the run before: the start asks anyway
+        self.asked.clear()
+        with mock.patch.object(stop, "wait", wait):
+            enginecatalog.keep(self.state, stop, lambda: None, changed=lambda: told.append(1), run=self.run_it)
+        self.assertEqual(rounds, [1, 1, 2, 3])
+        self.assertEqual(len(told), 1)   # only the list that became another one; the failure changed nothing
+        self.assertEqual([m["label"] for m in enginecatalog.claude_models(self.state)[0]], ["Opus 9.1"])
 
 
 if __name__ == "__main__":

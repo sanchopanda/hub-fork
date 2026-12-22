@@ -139,6 +139,7 @@ export function openEnginePicker(s, project = false) {
   const modelsOf = () => data?.[pick.provider]?.models || [];
   const levelsOf = () => {
     const m = modelsOf().find((x) => x.id === pick.model);
+    if (m && pick.provider === "claude") return m.efforts || [];   // Claude Code says it per model: none is an answer too
     return (m?.efforts?.length ? m.efforts : data?.[pick.provider]?.efforts) || [];
   };
   const choice = (parent, text, on, onClick, title) => {

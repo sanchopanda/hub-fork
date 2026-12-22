@@ -3,7 +3,8 @@
     read(provider, state_dir) -> {"provider", "models": [{"id", "label", "efforts"}], "ok", "error", "age"}
 
 `id` is the model as the choice keeps it (core/engines): for agy without its level suffix (`gemini-4-neon`, the levels are
-in `efforts`), for opencode `<provider>/<model>`, for codex the id of model/list, for claude the short name (the label says the version). The list is
+in `efforts`), for opencode `<provider>/<model>`, for codex the id of model/list, for claude the short name (the label says the version; a model with no short name in the
+core — its full id). The list is
 cached for five minutes in <state>/cache/engine-models-<provider>.json. A source that fails (no binary, no sign-in, no
 answer in time) gives ok False and one line in `error`; an older cached list, if there is one, is still given, with its
 age: the page shows the age, it does not hide the list. Nothing here prints a secret: the engines' own commands list models
@@ -15,11 +16,13 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
+import platforms
 from core import engines
 
 TTL = 300           # s: how long a list is fresh (design 8.4, as the Antigravity module kept it)
@@ -29,7 +32,6 @@ BIN_HOME = {"agy": os.path.join("~", ".local", "bin", "agy"), "opencode": os.pat
             "codex": os.path.join("~", ".local", "bin", "codex")}
 PINS_HOME = ("codex",)   # engines whose launcher script of the machine may send them to the owner's sign-in, and that the hub puts itself
 BIN_MORE = {"codex": ("/opt/homebrew/bin", "/usr/local/bin")}   # where Homebrew and the installers put it, outside a service's PATH
-CLAUDE = (("opus", "Opus"), ("sonnet", "Sonnet"), ("fable", "Fable"), ("haiku", "Haiku"))
 LAUNCH_ENV = {**BIN_ENV, "claude": "HUB_CLAUDE"}
 PIN_MARK = "HUB_ENGINE_BIN_PINS"
 SELECTION = "engine_binaries"
@@ -247,10 +249,10 @@ def installed_map():
     return {p: installed(p) for p in engines.PROVIDERS}
 
 
-def _run(argv, timeout=TIMEOUT, input=None):
-    """(exit code, stdout) of an engine's listing command; the environment is the process's own."""
+def _run(argv, timeout=TIMEOUT, input=None, env=None):
+    """(exit code, stdout) of an engine's listing command; the environment is the process's own unless given."""
     given = {"stdin": subprocess.DEVNULL} if input is None else {"input": input, "cwd": tempfile.gettempdir()}
-    done = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, **given)
+    done = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, env=env, **given)
     return done.returncode, done.stdout
 
 
@@ -298,38 +300,160 @@ def parse_opencode(text):
             if "/" in line.strip() and " " not in line.strip()]
 
 
+# Claude Code lists its models in the answer to the SDK's `initialize`: a short process of its own, no turn and no model call.
+# Not asked of a live session: its stdin is the session's, and an SDK `initialize` there also sets the hooks and the agents.
 CLAUDE_ASK = json.dumps({"type": "control_request", "request_id": "hub-models", "request": {"subtype": "initialize"}}) + "\n"
+CLAUDE_ARGS = ("-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--setting-sources", "",
+               "--strict-mcp-config", "--no-session-persistence", "--tools", "")
 CLAUDE_FULL = re.compile(r"claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?")
+CLAUDE_SAID = re.compile(r"[A-Z][A-Za-z]* \d+(?:\.\d+)*")   # the head of a description: "Opus 5.6 · For complex work…"
+CLAUDE_TIMEOUT = 15
+ACCOUNT = {"active": None}   # the pool account the sessions are on (the page server and `hub engines` put it from the core's state)
 
 
-def _claude_versions(state_dir, run):
-    """{alias: "Opus 5.5"} — the models Claude Code's aliases stand for now, from its answer to the SDK's `initialize`
-    (a short `claude -p`: no turn, no model call); {} when it does not say."""
-    from core import ownclaude
-    if os.environ.get("HUB_NO_MODEL"):   # tests: do not start the live claude
-        return {}
+def _claude_env(state_dir):
+    """The environment the hub's Claude sessions have (their sign-in folder, login, network and remaps of the aliases: the
+    question is what an alias stands for there), before the pool account's login; nothing of a session that called us."""
+    from core import catalog
+    folder = catalog.claude_dir_setting(state_dir)
+    env = {**platforms.current.owner_env(os.environ), **catalog.user_env(folder)}
+    env = {k: v for k, v in env.items() if k != "CLAUDECODE" and not k.startswith(
+        ("HUB_", "CLAUDE_CODE_SESSION", "CLAUDE_CODE_MESSAGING_", "CLAUDE_CODE_CHILD_"))}
+    if folder:
+        env["CLAUDE_CONFIG_DIR"] = folder
+    elif folder == "":
+        env.pop("CLAUDE_CONFIG_DIR", None)
+    return env
+
+
+def _claude_key(state_dir):
+    """What the list depends on, as one hash: the program (its file changes with a version), the sign-in folder and who is
+    signed in there, the pool account, the login and the remaps of the environment. Another key — the list is read again."""
+    if os.environ.get("HUB_NO_MODEL"):
+        return ""
+    from core import catalog, ownclaude
+    cmd = ownclaude.command(state_dir)
+    path = os.path.realpath(shutil.which(cmd[0]) or cmd[0]) if cmd else ""
     try:
-        _, out = run([*ownclaude.command(state_dir), "-p", "--input-format", "stream-json", "--output-format", "stream-json",
-                      "--verbose", "--setting-sources", "", "--strict-mcp-config", "--no-session-persistence"],
-                     timeout=15, input=CLAUDE_ASK)
-    except (OSError, subprocess.SubprocessError):
-        return {}
-    names = {}
-    for line in out.splitlines():
+        st = os.stat(path)
+        exe = [path, st.st_mtime_ns, st.st_size]
+    except OSError:
+        exe = [path]
+    env = _claude_env(state_dir)
+    folder = env.get("CLAUDE_CONFIG_DIR") or ""
+    try:
+        with open(os.path.join(folder or os.path.expanduser("~"), ".claude.json"), encoding="utf-8") as f:
+            who = json.load(f).get("oauthAccount") or {}
+        who = [who.get("accountUuid"), who.get("organizationUuid")]
+    except (OSError, ValueError, AttributeError):
+        who = []
+    named = {k: v for k, v in env.items() if catalog.model_remap(k) or k in (
+        "ANTHROPIC_BASE_URL", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")}
+    return hashlib.sha256(json.dumps([exe, cmd[1:], folder, who, ACCOUNT["active"], named], sort_keys=True)
+                          .encode("utf-8", errors="surrogatepass")).hexdigest()[:32]
+
+
+def _claude_label(row):
+    """"Opus 5.6" from what the provider said: the full id the alias stands for, else the head of the description; the name
+    as it is, when neither has a version. No version is ever guessed."""
+    full = str(row.get("resolvedModel") or "")
+    wide = " (1M)" if (full + str(row.get("value"))).lower().count("[1m]") else ""
+    m = CLAUDE_FULL.fullmatch(re.sub(r"(?i)\[1m\]$", "", full))
+    if m:
+        return f"{m[1].capitalize()} {m[2]}" + (f".{m[3]}" if m[3] else "") + wide
+    head = str(row.get("description") or "").split(" · ")[0].strip()
+    if CLAUDE_SAID.fullmatch(head):
+        return head + wide
+    name = row.get("displayName")
+    return name.strip() if isinstance(name, str) and name.strip() else str(row["value"])
+
+
+def parse_claude(text):
+    """Claude Code's answer to `initialize` -> (models, its version or None). The aliases the core knows (catalog.MODELS) keep
+    their short id; a model the core has no alias for goes by its full claude-… id, which every version of the core takes (so
+    a new model needs no change here, and a rollback keeps the sessions on it), with the provider's own word in `alias`.
+    "default" is no model of its own: the one it stands for goes first, as the page takes the first of a list for a session
+    that has chosen none and has not said what it runs; a second name of a listed model (opusplan) is left out. Nothing else of the answer
+    (the account) is taken."""
+    from core import catalog
+    rows, version, usual = [], None, ""
+    plain = lambda r: re.sub(r"(?i)\[1m\]$", "", str(r.get("resolvedModel") or ""))   # noqa: E731
+    for line in text.splitlines():
         try:
-            rows = json.loads(line)["response"]["response"]["models"]
+            got = json.loads(line)["response"]["response"]
+            listed = got["models"]
         except (ValueError, KeyError, TypeError):
             continue
-        for row in rows if isinstance(rows, list) else []:
-            m = CLAUDE_FULL.fullmatch(str(row.get("resolvedModel"))) if isinstance(row, dict) and row.get("value") != "default" else None
-            if m:
-                names.setdefault(m[1], f"{m[1].capitalize()} {m[2]}" + (f".{m[3]}" if m[3] else ""))
-    return names
+        if isinstance(listed, list):
+            rows = [r for r in listed if isinstance(r, dict) and isinstance(r.get("value"), str) and r["value"]]
+            usual = next((plain(r) for r in rows if r["value"] == "default"), "")
+            rows = [r for r in rows if r["value"] != "default"]
+            rows.sort(key=lambda r: not usual or plain(r) != usual)   # stable: the provider's order otherwise
+            version = got.get("claude_code_version") if isinstance(got.get("claude_code_version"), str) else None
+    levels = engines.caps("claude").efforts
+    short = {str(r.get("resolvedModel")) for r in rows if r["value"] in catalog.MODELS}
+    out, seen = [], set()
+    for r in rows:
+        value, mid = r["value"], r["value"]
+        if value not in catalog.MODELS:
+            full = str(r.get("resolvedModel") or "")
+            if not value.startswith("claude-"):
+                mid = full + ("[1m]" if value.lower().endswith("[1m]") and not full.lower().endswith("[1m]") else "")
+            if not CLAUDE_ID.fullmatch(mid) or mid in short:
+                continue
+        if mid in seen:
+            continue
+        seen.add(mid)
+        said = r.get("supportedEffortLevels")
+        efforts = [] if r.get("supportsEffort") is False else [e for e in levels if e in said] if isinstance(said, list) else list(levels)
+        out.append({"id": mid, "label": _claude_label(r), "efforts": efforts, **({"alias": value} if value != mid else {})})
+    return out, version
+
+
+CLAUDE_ID = re.compile(r"claude-[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}(?:\[1[mM]\])?")
 
 
 def _claude(state_dir, run):
-    names = _claude_versions(state_dir, run)
-    return [{"id": m, "label": names.get(m, label), "efforts": list(engines.caps("claude").efforts)} for m, label in CLAUDE], None
+    from core import ownclaude, profiles
+    if os.environ.get("HUB_NO_MODEL"):   # tests: do not start the live claude
+        return None, "Claude Code was not asked (HUB_NO_MODEL)"
+    if os.environ.get("HUB_SESSION"):    # a session's environment is its own (its login, its remaps): only the hub asks
+        return None, "the hub has not read Claude's models yet"
+    cmd = ownclaude.command(state_dir)
+    try:
+        env = profiles.model_env({**_claude_env(state_dir), **{k: os.environ[k] for k in ownclaude.ENV if k in os.environ}},
+                                 ACCOUNT["active"], state_dir)
+        _, out = run([*cmd, *CLAUDE_ARGS], timeout=CLAUDE_TIMEOUT, input=CLAUDE_ASK, env=env)
+    except subprocess.TimeoutExpired:
+        return None, f"Claude Code did not list its models in {CLAUDE_TIMEOUT} s"
+    except profiles.NoProfile:
+        return None, "Claude Code has no sign-in to list its models with"
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        return None, f"Claude Code could not be started: {type(e).__name__}"
+    models, _ = parse_claude(out)
+    return (models, None) if models else (None, "this Claude Code did not list its models")
+
+
+def _spare(provider):
+    """The list to offer until the engine has answered once: Claude Code's standard aliases, with no version (nobody said
+    which); an engine with no such aliases — nothing."""
+    if provider not in KEYS:
+        return []
+    from core import catalog
+    return [{"id": m, "label": m.capitalize(), "efforts": list(engines.caps(provider).efforts)} for m in catalog.MODELS]
+
+
+def claude_models(state_dir):
+    """(models, whether Claude Code itself listed them): its last good answer whatever its age, else the standard aliases.
+    Reads the file only — for the snapshot, the settings and the commands; the page server keeps it fresh (keep)."""
+    models, _ = _cached(state_dir, engines.DEFAULT_PROVIDER) if state_dir else (None, None)
+    return (models, True) if models else (_spare(engines.DEFAULT_PROVIDER), False)
+
+
+def claude_named(model, state_dir):
+    """A model as typed -> the id the core takes: the provider's own word for a model the core has no alias for ("mythos")
+    becomes its full id; anything else stays as typed."""
+    return next((m["id"] for m in claude_models(state_dir)[0] if model and m.get("alias") == model), model)
 
 
 def _codex(state_dir, run):
@@ -385,10 +509,25 @@ def _path(state_dir, provider):
     return os.path.join(state_dir, "cache", f"engine-models-{provider}.json")
 
 
+KEYS = {"claude": _claude_key}   # engines whose list belongs to a version and a sign-in: another key — read it again
+RETRY, RETRY_MAX = 300, 6 * 3600   # s: a failed reading of such an engine waits, doubling, unless its key changes
+_failed = {}   # (provider, state folder) -> (key, how many in a row, until when, why)
+
+
+def _kept_key(state_dir, provider):
+    try:
+        with open(_path(state_dir, provider), encoding="utf-8") as f:
+            return json.load(f).get("key")
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 def _cached(state_dir, provider):
     try:
         with open(_path(state_dir, provider), encoding="utf-8") as f:
             got = json.load(f)
+        if provider in KEYS and "key" not in got:   # an earlier release's file: its constant list, not the engine's word
+            return None, None
         return got["models"], float(got["ts"])
     except (OSError, ValueError, KeyError, TypeError):
         return None, None
@@ -406,12 +545,14 @@ def _refresh(provider, state_dir, now, run):
             _refreshing.discard((provider, state_dir))
 
 
-def read(provider, state_dir, now=None, run=_run, stale_ok=False):
+def read(provider, state_dir, now=None, run=_run, stale_ok=False, fresh=True):
     """The catalog of one engine (see the module doc). `now` and `run` are for tests. stale_ok: an expired list is given at
-    once (with its age) and read again in the background — the page does not wait for an engine to answer."""
+    once (with its age) and read again in the background — the page does not wait for an engine to answer. fresh False: ask
+    the engine now, however young the list is. A failure never drops the last good list."""
     now = time.time() if now is None else now
     models, ts = _cached(state_dir, provider)
-    if models is not None and now - ts < TTL:
+    key = KEYS[provider](state_dir) if provider in KEYS else None
+    if fresh and models is not None and now - ts < TTL and (key is None or key == _kept_key(state_dir, provider)):
         return {"provider": provider, "models": models, "ok": True, "error": None, "age": int(now - ts)}
     if models is not None and stale_ok:
         with _refresh_lock:
@@ -419,19 +560,54 @@ def read(provider, state_dir, now=None, run=_run, stale_ok=False):
                 _refreshing.add((provider, state_dir))
                 threading.Thread(target=_refresh, args=(provider, state_dir, now, run), daemon=True).start()
         return {"provider": provider, "models": models, "ok": True, "error": None, "age": int(now - ts)}
-    fresh, error = _from_engine(provider, state_dir, run)
-    if fresh is not None:
+    held = _failed.get((provider, state_dir))
+    if held and held[0] == key and now < held[2]:
+        listed, error = None, held[3]
+    else:
+        listed, error = _from_engine(provider, state_dir, run)
+        if key is not None and listed is None:
+            fails = held[1] + 1 if held and held[0] == key else 1
+            _failed[(provider, state_dir)] = (key, fails, now + min(RETRY * 2 ** (fails - 1), RETRY_MAX), error)
+        else:
+            _failed.pop((provider, state_dir), None)
+    if listed is not None:
         try:
             os.makedirs(os.path.dirname(_path(state_dir, provider)), exist_ok=True)
-            tmp = _path(state_dir, provider) + ".tmp"
+            tmp = f"{_path(state_dir, provider)}.{os.getpid()}-{threading.get_ident()}.tmp"   # the page server and the CLI both write
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({"ts": now, "models": fresh}, f)
+                json.dump({"ts": now, "models": listed, **({} if key is None else {"key": key})}, f)
             os.replace(tmp, _path(state_dir, provider))
         except OSError:
             pass   # a list that is not kept is still a list
-        return {"provider": provider, "models": fresh, "ok": True, "error": None, "age": 0}
-    return {"provider": provider, "models": models or [], "ok": False, "error": error,
+        return {"provider": provider, "models": listed, "ok": True, "error": None, "age": 0}
+    return {"provider": provider, "models": models or _spare(provider), "ok": False, "error": error,
             "age": int(now - ts) if ts else None}
+
+
+KEEP_EVERY = 30   # s between looks at the key
+
+
+def keep(state_dir, stop, account=lambda: None, wanted=lambda: True, changed=lambda: None, run=_run):
+    """The page server's thread: Claude's list is read at the hub's start and again when its key changes (a version, a
+    sign-in) or its file is a quarter of a day old; a failure keeps the last good list and is retried later (read). changed()
+    — the list is another one now, whoever read it: the open pages get it."""
+    first, last = True, _cached(state_dir, "claude")[0]
+    while not stop.is_set():
+        try:
+            if wanted():
+                ACCOUNT["active"] = account()
+                have, ts = _cached(state_dir, "claude")
+                if first or have is None or time.time() - ts > RETRY_MAX or \
+                        _kept_key(state_dir, "claude") != _claude_key(state_dir):
+                    read("claude", state_dir, run=run, fresh=False)
+                    first = False
+                now = _cached(state_dir, "claude")[0]
+                if now != last:
+                    last = now
+                    changed()
+        except Exception as e:  # noqa: BLE001 — the page works on the last list
+            print(f"web: Claude's models were not read: {type(e).__name__}", file=sys.stderr, flush=True)
+        stop.wait(KEEP_EVERY)
 
 
 def read_all(state_dir, now=None, run=_run, stale_ok=False):

@@ -71,6 +71,12 @@ def _provider_examples(provider, cache_kind, state_dir):
     return ", ".join(f"{provider}/{i}" for i in ids[:3]) if ids else ""
 
 
+def claude_names(state_dir):
+    """The Claude models a command may name, for its refusals: as Claude Code lists them, else the standard aliases."""
+    from core import enginecatalog
+    return [m["id"] for m in enginecatalog.claude_models(state_dir)[0]]
+
+
 def incomplete_provider(model, state_dir=None, tr=None):
     """Refusal when a typed model names only a provider (or an empty/incomplete model after the slash), else None.
     Used by CLI commands and `/api/session/model` so `agy` or `opencode/` never writes a broken `<provider>/` into state."""
@@ -81,7 +87,7 @@ def incomplete_provider(model, state_dir=None, tr=None):
     t = tr or i18n.t
     text = str(model or "").strip()
     provider, form, cache_kind = bad
-    form = form or ", ".join(catalog.MODELS)
+    form = form or ", ".join(claude_names(state_dir))
     examples = _provider_examples(provider, cache_kind, state_dir)
     if examples:
         return t("cli.model.provider_needs_model", model=text, provider=engines.NAMES[provider],
@@ -124,7 +130,7 @@ def codex_name(model, cfg, state_dir=None, host=None, claude_route=None):
         return model, None
     from core import i18n
     examples = ", ".join([f"codex/{i}" for i in ids[:3]] or ["codex/<id>"])
-    examples += f" (Claude: {', '.join(catalog.MODELS)})" if mixed else ""
+    examples += f" (Claude: {', '.join(claude_names(state_dir))})" if mixed else ""
     return None, i18n.t("cli.model.codex_unknown", model=model, examples=examples)
 
 

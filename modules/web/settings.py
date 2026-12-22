@@ -323,7 +323,7 @@ def validate(key, value, lang=None, cfg=None):
         return None, t("web.settings.err_string")
     if kind == "enum" and listed_model(key, cfg):
         return (value, None) if modelrule.model_ok(value, cfg) else (None, t("web.settings.cx_e_codex_model"))
-    if kind == "enum" and key.endswith(".model") and key.startswith("executors.") and catalog.known_model(value):
+    if kind == "enum" and (key == "model" or key.endswith(".model") and key.startswith("executors.")) and catalog.known_model(value):
         return value, None   # and a full claude-… id (core/modelrule.pair accepts it)
     if kind == "enum":
         return (value, None) if value in limits else \
@@ -405,7 +405,17 @@ def codex_choices(cfg, row, codex_models):
     return [""] + [f"codex/{m}" for m in codex_models or []]
 
 
-def agent_rows(cfg, agents, lang, group, codex_models=None):
+def claude_choices(cfg, row, claude):
+    """{choices, names} of a row that names a Claude model — the session's or the executors' — from Claude Code's own list
+    (core/enginecatalog.claude_models: (models, whether it has answered)); {} for any other row, on a hub entirely on
+    Codex and until it has answered: the row's own choices."""
+    if not (claude and claude[1]) or not (row[0] == "model" or row[0].startswith("executors.") and row[0].endswith(".model")) \
+            or modelrule.codex_only(cfg):
+        return {}
+    return {"choices": ["", *(m["id"] for m in claude[0])], "names": {m["id"]: m["label"] for m in claude[0]}}
+
+
+def agent_rows(cfg, agents, lang, group, codex_models=None, claude=None):
     """Two rows (model, effort) per agent for the "Executors" group: the agents of the hub (agents) and those the file
     already holds a pair for (otherwise a pair of an agent that has gone could not be cleared from the page). Empty —
     the kind of work decides, as without the setting."""
@@ -424,10 +434,12 @@ def agent_rows(cfg, agents, lang, group, codex_models=None):
             value = raw if isinstance(raw, str) else ""
             if field == "model" and not modelrule.model_ok(value, cfg):   # a Claude model left on a Codex hub: not in effect
                 value = ""
-            listed = codex_choices(cfg, row, codex_models)
+            own = claude_choices(cfg, row, claude)
+            listed = own.get("choices") or codex_choices(cfg, row, codex_models)
             choices = listed if value in listed else listed + [value]
             out.append({"key": key, "kind": "enum", "value": value, "group": group, "advanced": True, "place": "more",
-                        "label": label(row, lang), "hint": "", "agent": name, "field": field, "choices": choices})
+                        "label": label(row, lang), "hint": "", "agent": name, "field": field, "choices": choices,
+                        **({"names": own["names"]} if own else {})})
     return out
 
 
@@ -444,13 +456,13 @@ def sandbox_stale(value):
     return chosen != (opened or "@default")
 
 
-def view(cfg, watch, lang=None, admit_now=None, agents=(), codex_models=None):
+def view(cfg, watch, lang=None, admit_now=None, agents=(), codex_models=None, claude=None):
     """Rows for the page: the current value (the default if absent from the file), the group, whether under the fold;
     the label, hint and group name are in the language lang (or without it in the process language, core/i18n.py
     current). admit_now — the mode the mailbox check is in now (core/admit.mode): the "auto" choice names it. agents —
     the hub's agents: each gets the row pair of its executors. codex_models — the model ids of a hub entirely on Codex
     (core/codexcli.models): its executor rows offer them; the Claude session model and effort rows are not shown there
-    (the host runs on the hub's Codex model, "codex.model")."""
+    (the host runs on the hub's Codex model, "codex.model"). claude — Claude Code's own list (claude_choices)."""
     lang = lang or i18n.current()
     rows, groups = texts(lang)
     out = []
@@ -477,7 +489,8 @@ def view(cfg, watch, lang=None, admit_now=None, agents=(), codex_models=None):
             value = default
         if kind == "boolnot":   # the watchdog stores "off" — the page shows "on"
             value = not bool(raw)
-        listed = codex_choices(cfg, row, codex_models) if kind == "enum" else row[8]
+        own = claude_choices(cfg, row, claude) if kind == "enum" else {}
+        listed = own.get("choices") or (codex_choices(cfg, row, codex_models) if kind == "enum" else row[8])
         choices = listed if kind != "enum" or value in listed or not isinstance(value, str) else listed + [value]
         hint = rows[row[6]][1]
         if key == "claude_config_dir" and sandbox_stale(value):
@@ -486,7 +499,8 @@ def view(cfg, watch, lang=None, admit_now=None, agents=(), codex_models=None):
                     "group": groups[row[4]], "advanced": row[5], "place": place(key, row[4]),
                     "label": rows[row[6]][0], "hint": hint,
                     **({"choices": choices} if kind == "enum" else {}),
+                    **({"names": own["names"]} if own else {}),
                     **({"names": {"": i18n.tr(lang, "web.settings.language_auto"), **i18n.SELF}} if key == "language" else {}),
                     **({"names": admit_names(lang, admit_now)} if key == "admit.mode" else {}),
                     **({"min": row[8][0], "max": row[8][1]} if kind == "num" else {})})
-    return out + agent_rows(cfg, agents, lang, groups[EXECUTORS], codex_models)
+    return out + agent_rows(cfg, agents, lang, groups[EXECUTORS], codex_models, claude)
