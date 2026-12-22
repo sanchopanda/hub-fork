@@ -28,6 +28,7 @@ import time
 import platforms
 from core import codestore, coretext, perms
 from core.coretext import T
+from hosts import copyfolder   # it calls back into this module only at run time
 
 # why there is no copy, what the cleanup did (to whoever raised the executor, the hub's notice) and the copy's checks
 NO_FOLDER = T("core.worktree.no_folder", "there is no folder {path}")
@@ -234,18 +235,22 @@ def slug(path):
     return re.sub(r"[^A-Za-z0-9]", "-", os.path.realpath(path))
 
 
-def _git(cwd, *args, raw=False, timeout=30, english=False, group=False, env=None):
+def _git(cwd, *args, raw=False, timeout=30, english=False, group=False, env=None, binary=False, input=None):
     # git output is UTF-8 (paths, branch names): the system encoding (Windows cp1251) broke parsing on a Cyrillic letter
     # in a path; raw is the output as is (`status -z`). GIT_OPTIONAL_LOCKS=0: the core's status does not rewrite the
     # index, otherwise it holds index.lock, and a stash, merge or commit in the same folder at that moment fails with
     # "index.lock exists". english: the core parses a git refusal by its text: LC_ALL=C for this call only (git hooks
     # inherit it too, and they should get the owner's locale). group: a timeout stops git's children too (POSIX: its
-    # own group; Windows stops the tree anyway)
+    # own group; Windows stops the tree anyway). binary: the output stays bytes (`cat-file --batch`).
+    # input: what git reads from stdin (bytes with binary, text otherwise; `cat-file --batch`)
     # the user's repo: working copy files get the user's umask, not the hub's closed one (core/perms.py)
     env = {**os.environ, "GIT_OPTIONAL_LOCKS": "0", **({"LC_ALL": "C"} if english else {}), **(env or {})}
+    text = {} if binary else {"text": True, "encoding": "utf-8", "errors": "replace"}
     r = platforms.current.run(["git", "-c", "core.longpaths=true", "-C", cwd, *args], timeout, capture_output=True,
-                              text=True, encoding="utf-8", errors="replace", env=env, umask=perms.user_umask(),
+                              **text, env=env, umask=perms.user_umask(), input=input,
                               **(platforms.current.no_terminal() if group else {}))
+    if binary:
+        return r.returncode, r.stdout or b"", (r.stderr or b"").decode("utf-8", "replace").strip()
     out = r.stdout or ""
     return r.returncode, out if raw else out.strip(), (r.stderr or "").strip()
 
@@ -800,7 +805,7 @@ def _add(top, path, branch, has_branch, start):
     not the 30 s of a plain git call); a timeout stops git's whole tree: the checkout is its child `git reset --hard`,
     which outlived a killed git and wrote into the folder while it was being removed (a repo of 60 000 files: the copy
     "could not be removed", and the next wake took what the child had written for a copy in place)."""
-    full = room_for_copy(top)
+    full = copyfolder.room(top, path, branch, has_branch, start)   # its checkout and ADD_MIN_FREE after it
     if full:
         return full
     args = ["worktree", "add", path, branch] if has_branch else ["worktree", "add", "-b", branch, path] + ([start] if start else [])
@@ -873,11 +878,15 @@ def says_disk_full(text):
     return any(span[2] == DISK_FULL.key for span in getattr(text, "spans", ()))
 
 
-def room_for_copy(top):
-    """None — there is room for a new copy beside the repo top; otherwise DISK_FULL (less than ADD_MIN_FREE free). An
-    unreadable disk is not a full one: git will say."""
-    free = free_space(top)
-    return disk_full(top, free) if free is not None and free < ADD_MIN_FREE else None
+def nearest(path):
+    """The nearest folder of path that exists (path itself, if it does): where a copy not made yet will be measured."""
+    path = os.path.abspath(path)
+    while not os.path.exists(path):
+        up = os.path.dirname(path)
+        if up == path:
+            break
+        path = up
+    return path
 
 
 def fetch_main(top, main, every=0):
