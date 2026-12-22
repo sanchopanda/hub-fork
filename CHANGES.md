@@ -12,6 +12,7 @@ attaches to each session's next message only what it has not seen yet; the page 
   session's own folder, the usual CLI profile is not touched. A message that is too long itself goes as its beginning plus a
   file with the whole text, and the session is told where to read on; a line in the feed says so. A restart before the first
   message no longer leaves the conversation without the instructions. Restart the hub after the update.
+- 2026-12-22 — The mask of keys hides the login and password of a proxy address that is cut (`*_proxy` variables, `--proxy`, `-x`): at the end of the text or before an ellipsis, inside the password, the host or the port; in an ordinary address `user:password@host` the password is hidden when the host or the port is cut. An address in escaped JSON (`\"`) is masked too. Restart the hub after the update; `hub journal scrub` cleans the records written earlier.
 - 2026-12-22 — Performance and disk-safety improvements ported from upstream `icons8/hub` (stage 1):
   - Mini-hub uncommitted-changes note no longer lists changed files in the system prompt, preserving the prompt cache across writes in the working tree; the note names the exact `git status` command to inspect changes instead.
   - The watchdog steps question now uses the same exponential backoff as the line model when the model fails or limits are exhausted, instead of retrying every window.

@@ -119,6 +119,68 @@ class Mask(unittest.TestCase):
         plain = "HTTPS_PROXY=https://proxy.example.com:443"
         self.assertEqual(redact.mask(plain), plain)
 
+    def test_a_cut_proxy_address_keeps_no_login_or_password(self):
+        # the text was cut before the mask saw it: the "@host" that tells a password from a port is gone or not whole
+        m = redact.MASK
+        cases = {
+            "'HTTPS_PROXY': 'https://bob:Zx9kQwe77t": f"'HTTPS_PROXY': 'https://{m}",
+            "HTTPS_PROXY=https://bob:Zx9kQwe7… (cut)": f"HTTPS_PROXY=https://{m}… (cut)",
+            "HTTPS_PROXY=https://bob:Zx9kQwe7... (cut)": f"HTTPS_PROXY=https://{m}... (cut)",
+            "https_proxy=http://bob:Zx9k\n… (+2402)": f"https_proxy=http://{m}\n… (+2402)",
+            "'HTTPS_PROXY': 'https://bob:Zx9kQwe77t@p.example.com:44… (+2402)":
+                f"'HTTPS_PROXY': 'https://{m}@p.example.com:44… (+2402)",
+            "ALL_PROXY=socks5h://bob:Zx9kQwe77t@p.exam… (+7)": f"ALL_PROXY=socks5h://{m}@p.exam… (+7)",
+            "http_proxy=http://bob:Zx9k@… (+7)": f"http_proxy=http://{m}… (+7)",
+            "http_proxy=http://bob:Zx@9k… (+7)": f"http_proxy=http://{m}… (+7)",   # "@" of the password itself
+            "http_proxy='http://bob:Zx@9$k(w!": f"http_proxy='http://{m}",
+            "npm_config_https_proxy=http://bob:Zx9k": f"npm_config_https_proxy=http://{m}",
+            "curl --proxy https://bob:Zx9kQ": f"curl --proxy https://{m}",
+            "curl -x http://bob:Zx9kQ… (+31)": f"curl -x http://{m}… (+31)",
+            r'{\"HTTPS_PROXY\": \"https://bob:Zx9kQ': r'{\"HTTPS_PROXY\": \"https://' + m,
+            r'\"HTTPS_PROXY\": \"https://bob:Zx9kQ@p.example.com:443\"}':
+                r'\"HTTPS_PROXY\": \"https://' + m + r'@p.example.com:443\"}',
+            # an ordinary address: only when its "@host" is there
+            "git clone https://bob:Zx9kQwe77t@git.example.com:44… (+2402)":
+                f"git clone https://bob:{m}@git.example.com:44… (+2402)",
+            "git clone https://bob:Zx9kQwe77t@git.exam...": f"git clone https://bob:{m}@git.exam...",
+            "see https://bob:Zx9kQwe77t@git.example.com:44... (+2)": f"see https://bob:{m}@git.example.com:44... (+2)",
+            # what the shell runs stays in sight
+            "curl -x http://bob:Zx9k;reboot": f"curl -x http://{m};reboot",
+            "curl -x http://bob:$(reboot)": "curl -x http://bob:$(reboot)",
+            'curl -x "http://bob:Zx9k$(reboot)': f'curl -x "http://{m}$(reboot)',
+        }
+        for raw, want in cases.items():
+            with self.subTest(raw):
+                got = redact.mask(raw)
+                self.assertEqual(got, want)
+                self.assertEqual(redact.mask(got), want)
+
+    def test_a_proxy_address_cut_anywhere_shows_no_password(self):
+        whole = "HTTPS_PROXY=https://bob:Zx9kQwe77t@p.example.com:443"
+        for end in range(whole.index("Zx9") + 1, len(whole)):
+            for tail in ("", "…", "… (+2402)", "...", "\n… (+2)"):
+                with self.subTest(cut=whole[:end] + tail):
+                    out = redact.mask(whole[:end] + tail)
+                    self.assertNotIn("Zx", out)
+                    self.assertNotIn("bob", out)
+                    self.assertEqual(redact.mask(out), out)
+
+    def test_a_proxy_address_without_a_login_stays_when_it_is_cut(self):
+        for whole in ("HTTP_PROXY=http://127.0.0.1:8080", "https_proxy=http://localhost:3128",
+                      "'HTTPS_PROXY': 'https://proxy.example.com:443", "curl -x http://proxy:3128",
+                      "ALL_PROXY=socks5://[2001:db8::1]:1080"):
+            for end in range(1, len(whole) + 1):
+                for tail in ("", "…", "… (+2402)", "...", ")"):
+                    with self.subTest(cut=whole[:end] + tail):
+                        self.assertEqual(redact.mask(whole[:end] + tail), whole[:end] + tail)
+        for text in ("echo $HTTPS_PROXY", "NO_PROXY=localhost,127.0.0.1,.example.com", "NO_PROXY=localhost,127.0.0…",
+                     "HTTP_PROXY=http://$HOST:$PORT", "HTTP_PROXY=http://${HOST}:${PORT:-3128}",
+                     "http_proxy=http://{host}:{port}", "http_proxy=http://%s:%d", "HTTP_PROXY=http://host:port",
+                     "HTTP_PROXY=http://127.0.0.1:8080;ls", "curl https://example.com:8443",
+                     "curl https://example.com:84… (+3)", "see https://bob:Zx9kQwe7… (cut)"):
+            with self.subTest(text):
+                self.assertEqual(redact.mask(text), text)
+
     def test_names_and_references_are_not_values(self):
         # code, placeholders, variables, paths and numbers next to a "key-like" name stay as they are
         for text in ("token=token", "api_key=os.environ['API_KEY']", "GITHUB_TOKEN=$(gh auth token)",
@@ -181,6 +243,7 @@ class Mask(unittest.TestCase):
         limit = 1 if os.name == "nt" else 0.25
         word = labels("ru")[0]   # a label in words (LabelInWords), with a bracket, words and an escaped letter after it
         for piece in ("ab=", "a:", "token=$", "token=/", "TOKEN=x$", "password: '", 'x="', "a.", "a://b:",
+                      "http_proxy=http://b:", "a_proxy", "-x http://b:x@", "http_proxy=http://b:x…", "--proxy ",
                       BEGIN_KEY, "Authorization: Bearer ", word + " ", word + ": ", word + " (", "password (",
                       "\\u043f", word + " x1 x2 x3 x4", labels("zh-CN")[0], word + ":" + VALUE + " "):
             with self.subTest(piece):

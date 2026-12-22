@@ -81,14 +81,23 @@ def mask_links(value):
 _TOKEN = re.compile("|".join(f"(?:{p})" for p in _TOKENS))
 # the value after the Authorization scheme: the header name and the scheme stay readable
 _AUTH = re.compile(r"(?i)(authorization[\"']?\s*[:=]\s*[\"']?(?:bearer|basic|token)\s+)[A-Za-z0-9._~+/=\-]{8,}")
-# Full userinfo (user:pass or token) in proxy URLs (HTTP_PROXY, HTTPS_PROXY, ALL_PROXY, --proxy, -x): neither the
-# proxy login nor the password (even with special characters like @, $, parens) stays in the journal.
-_URL_HOST_AFTER_AT = r"(?=@[A-Za-z0-9.\-\[\]]+(?::\d{1,5})?(?:[/?#\"'` ,;)}\]\s]|$))"
-_PROXY_USERINFO = re.compile(
-    r"""(?i)((?:(?<![A-Za-z0-9_.\-])(?:http|https|all|ftp|socks)_?proxy["']?\s*[:=]\s*"""
-    r"""|(?:--proxy(?:=|\s+)|(?<!\S)-x\s+))["']?(?:https?|socks[45]h?)://)"""
-    rf"""([^\s/"'<>\\]+){_URL_HOST_AFTER_AT}"""
-)
+# Where a text is cut: its end or an ellipsis ("… (+2402)", "...", the escaped one of JSON), maybe on the next line
+_CUT = r"""(?=\s*(?:\Z|…|\.\.\.|\\u2026))"""
+# The host after the userinfo, whole or cut (inside the host or the port)
+_URL_HOST_AFTER_AT = r"(?=@[A-Za-z0-9.\-\[\]]+(?::\d{0,5})?(?:[/?#\"'` ,;)}\]\s\\…]|\.\.\.|\Z))"
+# The start of a proxy address: a *_proxy variable (shell, .env, JSON, a dict), --proxy, -x
+_PROXY = (r"""(?i:((?:(?<![A-Za-z0-9_.\-])(?:[A-Za-z][A-Za-z0-9_\-]{0,40}_|https?|all|ftp|socks)proxy"""
+          r"""\\*["']?\]?\s*[:=]\s*|(?:--proxy(?:=|\s+)|(?<!\S)-x\s+))\\*(["']?)(?:https?|socks[45]h?)://))""")
+# Full userinfo (user:pass or token) in proxy URLs: neither the proxy login nor the password (even with special
+# characters like @, $, parens) stays in the journal.
+_PROXY_USERINFO = re.compile(rf"""{_PROXY}([^\s/"'<>\\…]+){_URL_HOST_AFTER_AT}""")
+# The same address cut before its "@host" is whole: _cut_proxy tells a login from a host and a port
+_PROXY_CUT = re.compile(rf"""{_PROXY}((?:(?!\.\.\.)[^\s/"'<>\\…])++){_CUT}""")
+_HOST_SEEN = re.compile(r"[A-Za-z0-9\-\[\]]*(?:\.[A-Za-z0-9.\-\[\]]*(?::\d{0,5})?|:\d{0,5})")
+# after "host:" — a port (maybe cut, maybe with the punctuation of the text) or a reference to one, not a password
+_PORT = re.compile(r"(?i:\d{0,5}[^A-Za-z0-9]*|port|\$\w+|\$?\{[^{}]*\}?|%\w?)")
+_RUNS = re.compile(r"[;&|`]|\$\(")          # what the shell runs in a bare word
+_RUNS_QUOTED = re.compile(r"`|\$\(")        # and in quotes
 # the password in the user:password@host of an address; the user and host stay readable. The scheme starts a word (the
 # lookbehind keeps parsing of long dotted words linear)
 _URL_PASSWORD = re.compile(
@@ -373,14 +382,32 @@ def _said(text, said):
     return "".join(out) + text[pos:] if out else text
 
 
+def _cut_proxy(m):
+    """A proxy address cut inside the login, the password or the host: the login with the password becomes MASK. An
+    address that is a host and maybe a port stays, and so does what the shell runs."""
+    value = m.group(3)
+    info, at, host = value.rpartition("@")
+    if at and (info == MASK or _HOST_SEEN.fullmatch(host)):
+        return m.group(0)   # the host is in sight: _PROXY_USERINFO's job
+    runs = (_RUNS_QUOTED if m.group(2) else _RUNS).search(value)
+    end = runs.start() if runs else len(value)
+    host, colon, port = value[:end].partition(":")
+    if "@" not in value[:end] and (not colon or value.startswith("[") or _PORT.fullmatch(port)):
+        return m.group(0)
+    return m.group(1) + MASK + value[end:]
+
+
 def mask(text):
     """The text with known forms of keys replaced by MASK. A second pass changes nothing."""
     if not isinstance(text, str) or not text:
         return text
     text = _TOKEN.sub(MASK, text)
     text = _AUTH.sub(lambda m: m.group(1) + MASK, text)
+    if "://" in text and ("-x" in text or "proxy" in text.lower()):
+        text = _PROXY_CUT.sub(_cut_proxy, text)
+        if "@" in text:
+            text = _PROXY_USERINFO.sub(lambda m: m.group(1) + MASK, text)
     if "://" in text and "@" in text:
-        text = _PROXY_USERINFO.sub(lambda m: m.group(1) + MASK, text)
         text = _URL_PASSWORD.sub(lambda m: m.group(1) + MASK, text)
     from core import langdata
     key = tuple(id(langdata._cache.get(x)) for x in langdata.LANGS)
