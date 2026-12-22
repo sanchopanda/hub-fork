@@ -1,15 +1,15 @@
 {
  "channels": {
   "stable": {
-   "version": "1.14.6",
-   "commit": "1377d059fc6a4a231a03b2f138bb65ce9ff194ff",
+   "version": "1.14.7",
+   "commit": "fccf316cc59c28d2b4acfa7abb401652fe084a9a",
    "runtime_min": 1,
-   "notes": "- The list of Claude models comes from Claude Code itself: the menus and settings show the models with their versions and only the reasoning levels each one has. A model that Claude Code adds appears by itself.\nRestart the Hub after updating.",
-   "published_at": "2026-12-22T10:08:04Z",
+   "notes": "- A session can give a link to a secret's card: it opens Settings → Secrets at that card and marks it, on a phone too. The link does not show or copy the value.\n- \"Copied\" and copy errors are shown on the secret's own card.\nRestart the Hub after updating and reload the page.",
+   "published_at": "2026-12-22T10:29:39Z",
    "layer": {
-    "url": "/v1/layer/code-1.14.6-open.tar.gz",
-    "sha256": "49b820a0ccbdc128570b6c05ed7cd3301fb09eeb6c5425143aa7c31e88f44812",
-    "size": 17233190
+    "url": "/v1/layer/code-1.14.7-open.tar.gz",
+    "sha256": "3db0abe259a99447b6b2ab50b5304a015113a7d01b9537a95ce782feceead4d2",
+    "size": 17235171
    }
   }
  },
