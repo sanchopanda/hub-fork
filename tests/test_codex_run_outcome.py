@@ -4,9 +4,12 @@ outcomes waited for the end of the turn and then took a turn each ("already take
 insertion changes nothing of how the turn routes; everything else keeps the queue, as before. The cases at the end are
 the routes an earlier, wider attempt (the whole Codex queue into the turn) broke."""
 import tests  # noqa: F401 — keep this machine's settings out
+import json
+import os
+import tempfile
 import unittest
 
-from core import reducer
+from core import daemon, reducer
 
 T0 = 1_000_000.0
 OWNER = {"channel": "cli", "owner": True}
@@ -163,6 +166,30 @@ class RunOutcomeIntoTurn(unittest.TestCase):
         got = {mid: self.st["messages"][mid] for mid in (taken["id"], lost["id"])}
         self.assertEqual(got[taken["id"]]["state"], "delivered")
         self.assertEqual((got[lost["id"]]["state"], got[lost["id"]].get("injected")), ("queued", None))
+
+    def test_an_unread_outcome_is_back_in_the_queue_in_the_state_the_core_stops_with(self):
+        # the next core may be an earlier version (a rollback): it knows no run_unread and took "delivered" at its word
+        self.turn()
+        read = self.end(self.start())
+        self.ok("turn.started", "maps", {"marker": read["id"]})   # Codex reported reading this one
+        msg = self.end(self.start())
+        self.assertTrue(self.inserted(msg))
+        with tempfile.TemporaryDirectory() as d:
+            hub = daemon.Hub(d, type("H", (), {"alive": lambda s, n: True})(), registry_dir=d,
+                             clock=lambda: T0 + self.seq + 1, mono=lambda: 0.0)
+            hub.state = json.loads(json.dumps(self.st))
+            hub.spare_of = None
+            hub.outcomes_back()
+            hub.snapshot("stop")
+            with open(os.path.join(d, "journal.jsonl"), encoding="utf-8") as f:
+                last = json.loads(f.read().splitlines()[-1])
+            st = last["data"]["state"]
+            self.assertEqual((st["messages"][msg["id"]]["state"], st["messages"][read["id"]]["state"]),
+                             ("queued", "delivered"))
+            self.assertNotIn("run_unread", st["sessions"]["maps"])
+            size = hub.journal_size()
+            hub.outcomes_back()   # nothing is unread: no fact
+            self.assertEqual(hub.journal_size(), size)
 
     def test_an_outcome_the_ended_turn_did_not_read_comes_back_when_the_process_goes(self):
         # review: the turn ended before Codex took it (inserted_unread is cleared then), the process went after

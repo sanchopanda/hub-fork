@@ -20,7 +20,7 @@ attaches to each session's next message only what it has not seen yet; the page 
   - `hub show` keeps its parsed journal across hub updates and journal rotations.
   - A `hub` command waits for the core's answer from a mark in the journal, not by reading its 4 MB tail again and again: a recorded fact is no longer reported as "not recorded yet" on a loaded machine.
   - The request to add lessons to `CLAUDE.md` and the check of its size wait until the background work of the agent's task ends; the request is not lost.
-  - On Codex the outcome of a `hub run` goes into the turn that started it while that turn still goes, instead of taking a turn of its own after it. An outcome the turn did not read (the process went, the turn was interrupted) comes back to the queue.
+  - On Codex the outcome of a `hub run` goes into the turn that started it while that turn still goes, instead of taking a turn of its own after it. An outcome the turn did not read (the process went, the turn was interrupted, the hub stopped) comes back to the queue, also when you roll back to an earlier version.
   - A stopped executor's waiting `hub run` outcomes reach whoever raised it as one note that starts no turn.
 - 2026-12-22 — An Antigravity session no longer loses its first task when the hub's instructions are long. agy passes at most
   192000 bytes of one message to the model and drops the end without a word, and the task stood at the end. Instructions

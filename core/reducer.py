@@ -2006,6 +2006,11 @@ def _apply(st, ev, actions):
         return
     if kind == "core.slept":
         return _slept(st, data, ev["ts"])   # the machine slept: terms that count a living process's time move by it
+    if kind == "core.stopping":
+        for sess in list(st["sessions"].values()):
+            if sess.get("run_unread"):
+                _run_outcomes_back(st, sess, ev["ts"])   # its process ends with the core (daemon.outcomes_back)
+        return
     if kind == "core.dark":
         return _dark(st, data, ev["ts"])   # the Mac is awake without the person (DarkWake): the queue waits for the full wake
     if kind == "core.imported":

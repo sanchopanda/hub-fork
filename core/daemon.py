@@ -296,6 +296,13 @@ class Hub:
         except OSError:
             return 0
 
+    def outcomes_back(self):
+        """Before the stop snapshot: the run outcomes Codex took into a turn and has not read go back to the queue
+        (reducer._run_outcomes_back) — its process ends with the core. The next core would do it at session.exited; an
+        earlier version, after a rollback, knows no run_unread and counted the outcome as delivered: it was lost."""
+        if any(s.get("run_unread") for s in self.state["sessions"].values()):
+            self.record("core.stopping")
+
     def snapshot_due(self):
         """Whether a snapshot is due: None, "periodic" or "rotate". Past SNAPSHOT_EVERY events — and only when the events
         since the last snapshot weigh at least one (the state file is its size); a snapshot that would push the journal
@@ -3689,6 +3696,10 @@ def main():
             hub.count_checked(force=True)   # the inbox check count (core/admit.py) — before the stop snapshot
         except Exception as e:  # noqa: BLE001 — it does not hold up the stop and the snapshot
             print(f"hubd: mailbox check count at stop — {e!r}", flush=True)
+        try:
+            hub.outcomes_back()
+        except Exception as e:  # noqa: BLE001 — neither does this one
+            print(f"hubd: unread run outcomes at stop — {e!r}", flush=True)
         hub.snapshot("stop")  # a restart (a new code version) will begin from this state
         stop_sessions(hub.host, state_dir)
         sys.exit(0)
