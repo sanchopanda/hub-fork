@@ -27,6 +27,20 @@ class TaskNotificationTest(unittest.TestCase):
         self.assertEqual(tl[2]["text"], "background task finished")
 
 
+class InputCutLine(unittest.TestCase):
+    def test_what_the_engine_did_not_take_is_a_line_of_the_feed(self):
+        r = views.Reader()
+        for ev in events([
+            {"type": "session.requested", "entity": "a", "data": {"session_id": "s", "cwd": "/w"}},
+            {"type": "session.input_cut", "entity": "a", "data": {"what": "message", "bytes": 220_016, "file": "/s/m.md"}},
+            {"type": "session.input_cut", "entity": "a", "data": {"what": "instructions", "bytes": 281_670, "file": "/s/i.md"}},
+        ]):
+            r.feed(ev)
+        self.assertEqual([(i["kind"], i["text"]) for i in r.timelines["a"][1:]],
+                         [("sys", i18n.t("core.views.input_cut_message", kb=220)),
+                          ("sys", i18n.t("core.views.input_cut_instructions", kb=282))])
+
+
 class AutoAllowLine(unittest.TestCase):
     def test_a_request_the_core_allowed_is_a_system_line(self):
         # permissions.auto_allow (2026-10-14): the core allowed it itself — a feed line, not a question card

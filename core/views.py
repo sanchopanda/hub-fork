@@ -1399,6 +1399,9 @@ def _items(st, ev):
         return [(name, {**base, "kind": "sys", "text": i18n.t("core.views.compact.done", before=k(data.get("before")),
                                                                after=k(data.get("after")))
                         if data.get("ok") else i18n.t("core.views.compact.failed")})]
+    if kind == "session.input_cut":   # the host: the engine takes less than was written to it, the rest is in a file (hosts/agy.py)
+        key = "core.views.input_cut_instructions" if data.get("what") == "instructions" else "core.views.input_cut_message"
+        return [(name, {**base, "kind": "sys", "text": i18n.t(key, kb=round((data.get("bytes") or 0) / 1000))})]
     if kind == "session.interrupt_requested":
         return [(name, {**base, "kind": "sys", "text": i18n.t("core.views.interrupted")})]
     if kind == "turn.result":

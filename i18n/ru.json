@@ -3136,6 +3136,8 @@
  "core.views.feed_answer": "ответ: {text}",
  "core.views.feed_pressed": "вы нажали «{text}»",
  "core.views.handoff_asleep": "сдала дела и уснула: разговор сохранён, сообщение её разбудит",
+ "core.views.input_cut_instructions": "Antigravity не принял инструкции хаба ({kb} КБ) при старте: сессии сказано прочитать их из файла",
+ "core.views.input_cut_message": "сообщение на {kb} КБ длиннее, чем Antigravity передаёт модели: начало ушло текстом, целиком оно в файле, сессии сказано дочитать",
  "core.views.interrupted": "ход остановлен",
  "core.views.secret.added": "🔑 положила секрет {item} в хранилище хаба из {source}",
  "core.views.secret.changed": "🔑 поменяла значение секрета {item} из {source} (прежнее сохранено)",

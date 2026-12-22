@@ -3082,6 +3082,8 @@
  "core.views.feed_answer": "answer: {text}",
  "core.views.feed_pressed": "you pressed “{text}”",
  "core.views.handoff_asleep": "handed things over and fell asleep: the conversation is saved, a message will wake it",
+ "core.views.input_cut_instructions": "Antigravity did not take the hub's instructions ({kb} KB) at the start: the session was told to read them from a file",
+ "core.views.input_cut_message": "the message is {kb} KB, longer than Antigravity passes to the model: its beginning went as text, the whole message is in a file the session was told to read",
  "core.views.interrupted": "turn stopped",
  "core.views.secret.added": "🔑 put the secret {item} into the hub's vault from {source}",
  "core.views.secret.changed": "🔑 changed the value of the secret {item} from {source} (the previous one is kept)",

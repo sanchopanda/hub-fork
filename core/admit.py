@@ -31,7 +31,7 @@ CORE_ONLY = frozenset({
     "module.claims", "module.provider", "module.ready", "news.loaded", "owner.invited", "owner.settings", "permission.requested",
     "rules.reviewed", "session.background", "session.compacting", "session.exited", "session.folder", "session.folder_forwarded",
     "session.folder_forwarding", "session.fork_failed", "session.handoff",
-    "session.identified", "session.info", "session.kit", "session.limit_reset", "session.mcp", "session.mcp_login",
+    "session.identified", "session.info", "session.input_cut", "session.kit", "session.limit_reset", "session.mcp", "session.mcp_login",
     "session.mcp_reconnected", "session.mcp_set", "session.model_refused", "session.parked",
     "session.queue_moved", "session.said", "session.start_stuck", "session.worktree_dropped", "session.worktree_removed",
     "session.worktree_restored", "spool.checked",

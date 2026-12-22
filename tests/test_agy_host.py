@@ -103,6 +103,102 @@ class Agy(unittest.TestCase):
         self.assertTrue(reads[0].endswith("[hub:m1] one"))
         self.assertEqual(reads[1], "[hub:m2] two")
 
+    # agy cuts the end of one message past 192000 bytes: with long instructions in front of it the task was lost, and the
+    # turn still ended as a success ("ready, what is the task?")
+    def long_agent(self, h, size=250_000):
+        """The host's instructions with an agent's file of `size` bytes: numbered Cyrillic lines."""
+        line = "правило " * 8
+        text = "".join(f"R{i:05d} {line}\n" for i in range(size // (len(line.encode()) + 8)))
+        patch = mock.patch("hosts.agy.native.instructions", return_value=text + "\nTHE-NOTE")
+        patch.start()
+        self.addCleanup(patch.stop)
+        return text
+
+    def turn(self, h, text, message="m1"):
+        h.type("a", text, message=message)
+        return self.facts(h, lambda f: any(x[0] == "turn.result" for x in f))
+
+    def model_got(self):
+        return [x["model"] for x in self.logged() if "model" in x]
+
+    def test_long_instructions_do_not_push_the_task_out_and_reach_the_model_whole(self):
+        for size in (90_000, 185_000, 250_000, 400_000):
+            with self.subTest(size=size):
+                h = self.host()
+                rules = self.long_agent(h, size)
+                self.spawn(h)
+                got = self.turn(h, "[hub:m1] Task from session boss: THE-TASK")
+                seen = self.model_got()[-1]
+                self.assertTrue("THE-TASK" in seen[0], "the task was cut off")
+                whole = "\n".join(seen)
+                self.assertFalse("<truncated" in whole, "agy cut a part")
+                self.assertTrue(re.findall(r"R\d{5}", whole) == re.findall(r"R\d{5}", rules))   # all, in order
+                self.assertTrue("THE-NOTE" in whole)
+                self.assertEqual(next(x for x in got if x[0] == "turn.started")[2].get("marker"), "m1")
+                self.assertNotIn("session.input_cut", [x[0] for x in got])
+                self.turn(h, "[hub:m2] two", "m2")
+                self.assertEqual(len(self.model_got()[-1]), 1)   # once per conversation
+                h.shutdown(3.0)
+
+    def test_instructions_agy_did_not_take_are_told_and_stay_in_a_file(self):
+        with mock.patch.dict(os.environ, {"FAKE_AGY_MODE": "nohooks"}):
+            h = self.host()
+            self.long_agent(h)
+            self.spawn(h)
+            got = self.turn(h, "[hub:m1] THE-TASK")
+        first = self.model_got()[0][0]
+        self.assertTrue("THE-TASK" in first, "the task was cut off")
+        cuts = [x[2] for x in got if x[0] == "session.input_cut"]
+        self.assertEqual([c["what"] for c in cuts], ["instructions"])
+        self.assertTrue(cuts[0]["file"] in first)   # the model knows where they are
+        with open(cuts[0]["file"], encoding="utf-8") as f:
+            self.assertTrue("THE-NOTE" in f.read())
+
+    def test_a_message_longer_than_agy_takes_is_in_a_file_whole_and_the_model_is_told(self):
+        h = self.host()
+        self.long_agent(h, 60_000)
+        self.spawn(h)
+        for n, size in ((1, 100_000), (2, 150_000)):   # with the instructions in front of it, and a later one
+            text = f"[hub:m{n}] " + "слово " * (size // 6) + "\nTHE-END"
+            got = self.turn(h, text, f"m{n}")
+            seen = self.model_got()[-1][0]
+            self.assertFalse("<truncated" in seen, "agy cut the message")
+            self.assertFalse("THE-END" in seen)
+            cut = next(x[2] for x in got if x[0] == "session.input_cut")
+            self.assertEqual((cut["what"], cut["bytes"]), ("message", len(text.encode())))
+            self.assertTrue(cut["file"] in seen)
+            with open(cut["file"], "rb") as f:
+                body = f.read()
+            self.assertTrue(body.decode() == text)
+            if os.name != "nt":
+                self.assertEqual(os.stat(cut["file"]).st_mode & 0o777, 0o600)
+            at = int(re.search(r"ByteOffset=(\d+)", seen).group(1))
+            self.assertTrue(body[:at].decode() in seen)   # what is above plus the rest from there is the whole message
+        self.turn(h, "[hub:m3] short", "m3")
+        self.assertTrue(self.model_got()[-1][0].startswith("<USER_REQUEST>\n[hub:m3] short\n<"))
+
+    def test_short_instructions_add_no_start_hook(self):
+        h = self.host()
+        self.spawn(h)
+        with open(os.path.join(self.workspace("a"), ".agents", "hooks.json"), encoding="utf-8") as f:
+            self.assertNotIn("SessionStart", f.read())
+
+    def test_a_restart_before_the_first_message_does_not_lose_the_instructions(self):
+        # agy names the conversation at its start, before any message: such a one has no instructions yet
+        h = self.host()
+        self.spawn(h)
+        self.facts(h, lambda f: any(x[0] == "session.info" for x in f))
+        end = time.time() + 10
+        while h.procs["a"].conv is None and time.time() < end:
+            h.poll()
+            time.sleep(0.05)
+        self.assertIsNotNone(h.procs["a"].conv)
+        h.release("a")
+        self.facts(h, lambda f: any(x[0] == "host.done" for x in f))
+        self.spawn(h, resume=True)
+        self.turn(h, "[hub:m1] one")
+        self.assertTrue("<hub-instructions>" in self.model_got()[-1][0])
+
     def test_input_during_a_turn_waits_for_its_result(self):
         with mock.patch.dict(os.environ, {"FAKE_AGY_MODE": "slow", "FAKE_AGY_SLOW": "1"}):
             h = self.host()

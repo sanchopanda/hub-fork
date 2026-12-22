@@ -62143,6 +62143,8 @@
   "core.views.feed_pressed": "aaf94df07092",
   "core.views.handoff_asleep": "2ec217f03df3",
   "core.views.handoff_turns": "f44f83390dad",
+  "core.views.input_cut_instructions": "cba61cb4b9a6",
+  "core.views.input_cut_message": "36af4d4bc542",
   "core.views.interrupted": "63a02784bbed",
   "core.views.job.removed": "958931d9983e",
   "core.views.job.retarget": "9e94ee9e6b5f",

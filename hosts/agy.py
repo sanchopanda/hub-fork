@@ -14,8 +14,9 @@ process gone — is one line in turn.result with is_error, once: the process is 
 
 The conversation continues across processes by `--conversation <id>`: a change of model between turns (the model id with
 its level is the launch's --model) closes the process cleanly and starts the next one on the same conversation. The hub's
-instructions go in front of the first message of a new conversation. The ceiling of live processes is `agy.max_sessions` in
-hub.json (default 5). The bans of a hub session (pkill…) are the PreToolUse hook hooks/agy_hook.py, declared in
+instructions go in front of the first message of a new conversation, long ones by agy's SessionStart hook (start_hook): agy
+cuts the end of a long message off without a word (MESSAGE_MAX), and that is where the task stands. The ceiling of
+live processes is `agy.max_sessions` in hub.json (default 5). The bans of a hub session (pkill…) are the PreToolUse hook hooks/agy_hook.py, declared in
 `.agents/hooks.json` in the session's added directory. MCP: agy's own customizations stay as in a terminal; the hub's
 set (base, the hub's own, grants, a plugin's servers, the project's .mcp.json) goes to agy's documented place —
 `.agents/mcp_config.json` in a folder of the session given by `--add-dir` (mcp_workspace; agy 1.5.30 raises its servers
@@ -31,6 +32,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 
 import platforms
@@ -41,7 +43,16 @@ from hosts.streamjson import OOM_SESSION, RELEASED, StreamHost, StreamProcess, _
 
 READY = "agy.ready"      # the launch's own mark in the queue: the process is up (the host says session.started)
 GONE = "agy.gone"        # the reader's mark after the process's last line: the exit code and the stderr tail
+CUT = "agy.cut"          # the host's own mark: not all of what it had to say went to the model in the text itself
 MAX_SESSIONS = 5
+# What agy (1.6.2, a stand with a fake Gemini API) lets through to the model, in bytes of UTF-8, for every model and message:
+# the text of one user message with agy's own wrapper (about 420 bytes), and one system message a hook injects. The rest is
+# replaced by "<truncated N bytes>" without an event or an error. The whole request has no such limit.
+MESSAGE_MAX, SYSTEM_MAX = 192_000, 49_152
+MESSAGE_ROOM = MESSAGE_MAX - 4_000   # what the hub may write into one message: agy's wrapper grows with its notices
+PART = SYSTEM_MAX - 1_152            # one part of the instructions, below agy's and our own wrapper
+INSTRUCTIONS = "hub-instructions.md"  # the whole text of long instructions, in the session's folder
+INLINE = 100_000                     # instructions up to this go in the first message, the rest of it is the task's
 STDERR_KEEP = 20
 NOTE = ("You work in Antigravity (agy) under the hub. The hub's commands (`hub send`, `hub task note`, `hub waiting`…) are in "
         "the shell; how to use them — the hub-base:hub skill. You do not have Claude Code's tools (AskUserQuestion, "
@@ -137,6 +148,45 @@ def session_hooks(env):
     return want
 
 
+def write_text(path, text):
+    """A file of the session for its owner only (0600), byte for byte as the text (the offsets named to the model are its)."""
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
+        f.write(text.encode("utf-8", "surrogatepass"))
+
+
+def head(text, size):
+    """The beginning of `text` that fits in `size` bytes of UTF-8: whole characters, up to a line end when one is near."""
+    data = text.encode("utf-8", "surrogatepass")
+    if len(data) <= size:
+        return text
+    while size > 0 and data[size] & 0xC0 == 0x80:   # not in the middle of a character
+        size -= 1
+    line = data.rfind(b"\n", 0, size) + 1
+    return data[:line if line > size // 2 else size].decode("utf-8", "surrogatepass")
+
+
+def parts(text, size=PART):
+    out = []
+    while text:
+        out.append(head(text, size))
+        text = text[len(out[-1]):]
+    return out
+
+
+def start_hook(settings, text):
+    """Long instructions of a new conversation: agy's SessionStart hook injects them as system messages right after the first
+    user message, once per conversation (a resumed one keeps them), with no turn of their own. The hook only prints a file
+    agy reads as its answer (up to 1 MiB, or nothing is injected); its working folder is that of hooks.json.
+    -> (its group, the number of parts)."""
+    cut = parts(text)
+    steps = [f'<hub-instructions part="{i} of {len(cut)}">\n{t}\n</hub-instructions>' for i, t in enumerate(cut, 1)]
+    steps[-1] += "\n\nThe hub's instructions end here. Now do what the user's message above them asks."
+    write_text(os.path.join(settings, "hub-start.json"),
+               json.dumps({"injectSteps": [{"systemMessage": {"systemMessage": t}} for t in steps]}, ensure_ascii=False))
+    show = "type" if platforms.current.APP_OS == "windows" else "cat"
+    return {"SessionStart": [{"type": "command", "command": f"{show} hub-start.json", "timeout": 30}]}, len(cut)
+
+
 class AgyProcess(StreamProcess):
     def __init__(self, popen, session_id, model, effort, mode):
         super().__init__(popen)
@@ -144,7 +194,9 @@ class AgyProcess(StreamProcess):
         self.model, self.effort, self.mode = model, effort, mode   # the choice the process runs: model, level
         self.conv = None            # the agy conversation id (init names it)
         self.fresh = True           # no conversation yet: the hub's instructions go with the first message
-        self.instr = ""             # the instructions text for a new conversation
+        self.instr = ""             # goes in front of a new conversation's first message: the instructions or where they are
+        self.workspace = ""         # the session's own folder agy is given (mcp_workspace)
+        self.injected = 0           # parts of the instructions the SessionStart hook still owes (agy says a step for each)
         self.texts = collections.deque()   # what was written to agy, waiting for its user_input step (the turn's start)
         self.backlog = []           # input while a turn runs: agy takes a turn per line, not an insertion
         self.open = False           # a turn is running (written, no result yet)
@@ -192,20 +244,37 @@ class AgyHost(StreamHost):
             cmd += ["--model", model]
         return cmd + MODES.get(proc.mode or "bypassPermissions", MODES["bypassPermissions"])
 
-    def mcp_workspace(self, name, flags, env):
+    def mcp_workspace(self, name, flags, env, start=None):
         """The session's own folder for agy's `--add-dir` with `.agents/mcp_config.json`: the MCP servers of the hub's
         set (the catalog's --mcp-config files, as Codex reads them: codex_set.flag_servers), ${NAME} expanded from the
         session's environment now (agy does not expand them). Written at every launch, an empty map without a grant: a
         conversation of agy remembers the folders of its earlier turns and raises their servers again, so a revoke is
-        this same file rewritten. 0600: the servers' env may hold keys."""
+        this same file rewritten. 0600: the servers' env may hold keys. `start` — the group of start_hook."""
         from core import catalog
         servers = agy_names(codex_set.flag_servers(flags, env))
         ws = os.path.join(self.state_dir, "sessions", name, "agy-ws")
         settings = os.path.join(ws, ".agents")
         os.makedirs(settings, exist_ok=True)
         catalog.write_private(os.path.join(settings, "mcp_config.json"), {"mcpServers": servers})
-        catalog.write_private(os.path.join(settings, "hooks.json"), session_hooks(env))
+        catalog.write_private(os.path.join(settings, "hooks.json"),
+                              {**session_hooks(env), **({"agents-hub-start": start} if start else {})})
         return ws
+
+    def opening(self, name, text):
+        """The instructions of a new conversation -> (what goes in front of its first message, the SessionStart group, its
+        parts). Long ones go by the hook; they are also in a file the message names: agy goes on without a word when a hook
+        fails."""
+        size = len(text.encode("utf-8", "surrogatepass"))
+        if size <= INLINE:
+            return f"<hub-instructions>\n{text}\n</hub-instructions>" if text else "", None, 0
+        ws = os.path.join(self.state_dir, "sessions", name, "agy-ws")
+        os.makedirs(os.path.join(ws, ".agents"), exist_ok=True)
+        path = os.path.join(ws, INSTRUCTIONS)
+        write_text(path, text)
+        group, count = start_hook(os.path.join(ws, ".agents"), text)
+        return (f"<hub-instructions>\nThe hub's instructions for this session ({size} bytes) follow this message as {count} system "
+                f"messages; obey them. If they are not there, read the file {path} to its end before you do anything "
+                "else.\n</hub-instructions>"), group, count
 
     def spawn(self, name, session_id, resume=False, cwd=None, mode=None, tools=(), project="all", kind="work",
               profile=None, about=None, agents=(), effort=None, model=None, executor_of=None, lang=None,
@@ -231,7 +300,8 @@ class AgyHost(StreamHost):
                                    cwd=cwd, lang=lang, minihub=minihub, uncommitted=uncommitted, bus=bus,
                                    liaison=liaison, spec=spec, spec_boss=spec_boss, project_rules=project_rules)
         flags = self.tool_flags(name=name, tools=tools, kind=kind, cwd=cwd, project=project, effort=effort, model=None)
-        workspace = self.mcp_workspace(name, flags, env)
+        opening, start, injected = ("", None, 0) if known else self.opening(name, text)
+        workspace = self.mcp_workspace(name, flags, env, start)
         proc = AgyProcess(None, session_id, (choice.model, level), level, mode)
         cmd = self.argv(proc, known, workspace=workspace)
         popen = subprocess.Popen(platforms.current.below_hub(cmd), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -240,7 +310,8 @@ class AgyHost(StreamHost):
         proc.log = os.path.join(self.logs, f"{name}.stderr.log")
         platforms.current.oom_first(popen.pid, OOM_SESSION)
         proc.popen = popen
-        proc.conv, proc.fresh, proc.instr = known, not known, text
+        proc.conv, proc.fresh, proc.instr = known, not known, opening
+        proc.workspace, proc.injected = workspace, injected
         self.procs[name] = proc
         self.note_prompt(name)
         proc.tree = platforms.current.session_tree(popen)
@@ -302,21 +373,36 @@ class AgyHost(StreamHost):
                                             "version": None, "mcp": [], "plugins": [], "builtins": [], "backbone": []})]
         if msg.get("type") == GONE:
             return self._gone(name, proc, msg) if proc.popen is msg.get("popen") else []
+        if msg.get("type") == CUT:
+            return [("session.input_cut", name, {k: msg[k] for k in ("what", "bytes", "file")})]
         kind = msg.get("event")
         body = msg.get(kind) if isinstance(kind, str) and isinstance(msg.get(kind), dict) else msg
         conv = msg.get("conversation_id") or body.get("conversation_id")
         if conv and conv != proc.conv:
             proc.conv = conv
-            native.Remember(self.state_dir, name, "agy-conversations.json").put(proc.session_id, proc.conv)
+            if not proc.fresh:
+                self._remember(name, proc)
         if kind == "step_update":
             return self._step(name, proc, body)
         if kind == "result":
             return self._result(name, proc, body)
         return []
 
+    def _remember(self, name, proc):
+        """The conversation to go on with after a restart. Only once it has a message: agy names it at its start, and one
+        remembered without a message would go on without the hub's instructions."""
+        if proc.conv:
+            native.Remember(self.state_dir, name, "agy-conversations.json").put(proc.session_id, proc.conv)
+
     def _step(self, name, proc, ev):
         idx, state, stype = ev.get("step_index", 0), ev.get("state"), ev.get("step_type")
         facts = []
+        if stype == "system_message" and state == "DONE":
+            proc.injected = max(0, proc.injected - 1)
+        elif stype in ("agent_response", "tool") and proc.injected:   # the model answers, and not all the parts were there
+            proc.injected = 0
+            path = os.path.join(proc.workspace, INSTRUCTIONS)
+            facts.append(("session.input_cut", name, {"what": "instructions", "bytes": os.path.getsize(path), "file": path}))
         if stype == "user_input" and state == "DONE" and proc.texts:
             from hooks.hub_hook import translate   # not at import: the hosts package imports without hooks/
             kind, data = translate({"hook_event_name": "UserPromptSubmit", "prompt": proc.texts.popleft()})
@@ -365,13 +451,13 @@ class AgyHost(StreamHost):
                                         "cost_usd": None, "tokens_in": used["input_tokens"],
                                         "tokens_out": used["output_tokens"],
                                         **({"context": usage["input_tokens"]} if usage.get("input_tokens") else {})})]
-        self._turn_over(proc)
+        self._turn_over(name, proc)
         return facts
 
-    def _turn_over(self, proc):
+    def _turn_over(self, name, proc):
         proc.open, proc.said, proc.final = False, {}, []
         proc.tools = {}
-        self._flush(proc)
+        self._flush(name, proc)
 
     def _gone(self, name, proc, msg):
         """The process is gone: an open turn ends with one error line (the engine's own words, the exit code); the host
@@ -380,7 +466,7 @@ class AgyHost(StreamHost):
             return []
         why = " ".join(proc.err) or f"the process exited with code {msg.get('code')}"
         text = "Antigravity: interrupted" if proc.interrupted else problem(why, f"exit {msg.get('code')}")
-        self._turn_over(proc)
+        self._turn_over(name, proc)
         return [("turn.stopped", name, {}),
                 ("turn.result", name, {"text": text, "subtype": "error_during_execution", "is_error": True,
                                        "duration_ms": int((self.clock() - proc.started) * 1000), "turns": 1, "cost_usd": None,
@@ -397,18 +483,37 @@ class AgyHost(StreamHost):
         if message:
             proc.sent.add(message)
         proc.backlog.append(text)
-        self._flush(proc)
+        self._flush(name, proc)
         return "sent"
 
-    def _flush(self, proc):
+    def _fit(self, name, proc, text, room):
+        """A message agy passes to the model whole. A longer one goes into a file of the session's folder; the model gets its
+        beginning, the place where it stops and the file (agy's read_file takes a byte offset), the feed a line."""
+        size = len(text.encode("utf-8", "surrogatepass"))
+        if size <= room:
+            return text
+        fd, path = tempfile.mkstemp(dir=proc.workspace, prefix="message-", suffix=".md")
+        os.close(fd)
+        write_text(path, text)
+        above = head(text, room - 2_000)
+        at = len(above.encode("utf-8", "surrogatepass"))
+        self._put(name, {"type": CUT, "what": "message", "bytes": size, "file": path})
+        return (f"{above}\n\n[hub] The message above is not complete: it is {size} bytes long, and Antigravity passes at most "
+                f"{MESSAGE_MAX} bytes of one message to the model. You have its first {at} bytes. The whole message is in the "
+                f"file {path}. Before you act on it, read the rest of it: read_file with this Path and ByteOffset={at}, then "
+                "on to the end of the file.")
+
+    def _flush(self, name, proc):
         """One turn at a time: agy takes a turn per line. What came during a turn waits for its result."""
         while proc.backlog and not proc.open and proc.popen.poll() is None:
             text = proc.backlog.pop(0)
             proc.texts.append(text)
-            sent = text
-            if proc.fresh and proc.instr:   # the first message of a new conversation carries the hub's instructions
-                sent = f"<hub-instructions>\n{proc.instr}\n</hub-instructions>\n\n{text}"
-            proc.fresh = False
+            # the first message of a new conversation carries the hub's instructions (or says where they are)
+            front = proc.instr + "\n\n" if proc.fresh and proc.instr else ""
+            sent = front + self._fit(name, proc, text, MESSAGE_ROOM - len(front.encode("utf-8", "surrogatepass")))
+            if proc.fresh:
+                proc.fresh = False
+                self._remember(name, proc)
             proc.open, proc.started, proc.final = True, self.clock(), []
             proc.write({"event": "user", "message": {"content": sent}})
 
