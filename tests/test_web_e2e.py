@@ -8864,6 +8864,27 @@ class PageInChrome(test_web.WebTest):
     def test_the_message_field_follows_its_text(self):
         self.check_the_message_field_follows_its_text({"go": f"http://127.0.0.1:{self.port}/#/s/a"})
 
+    def test_the_reading_place_is_written_once_in_a_while_and_at_once_when_the_page_is_left(self):
+        # the storage is synchronous (slow in a phone's WebView): not a write per scroll event — but a reload right after the
+        # last scroll still finds the place
+        self.ev("session.requested", "a", session_id="s-a", cwd="/w", channel="cli", owner=True)
+        self.ev("session.started", "a", session_id="s-a")
+        for i in range(14):
+            self.ev("session.said", "a", text=f"Paragraph {i}: " + "a line of text " * 30)
+        gap = "(() => { const f = document.querySelector('main .feed'); return Math.round(f.scrollHeight - f.scrollTop - f.clientHeight); })()"
+        count = "(() => { window.__sets = 0; const o = Storage.prototype.setItem; Storage.prototype.setItem = function (...a) { if (a[0] === 'hub.scroll') window.__sets++; return o.apply(this, a); }; return 1; })()"
+        up = ("(() => { const f = document.querySelector('main .feed'); f.scrollTop -= 700; "
+              "f.dispatchEvent(new Event('scroll')); for (let i = 0; i < 30; i++) { f.scrollTop -= 5; f.dispatchEvent(new Event('scroll')); } return 1; })()")
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a"}, {"wait": "Paragraph 13"}, {"sleep": 400}, {"eval": count},
+                        {"eval": up}, {"eval": "window.__sets"}, {"sleep": 500}, {"eval": "window.__sets"}, {"eval": gap},
+                        {"eval": up}, {"eval": "location.reload(); 1"})
+        self.assertEqual(got[5]["eval"], 0, "the storage was written in the scroll events themselves")
+        self.assertEqual(got[7]["eval"], 1, "one write for the whole burst of scrolling")
+        before = got[8]["eval"]
+        self.assertGreater(before, 500)
+        got = self.page({"wait": "Paragraph 13"}, {"sleep": 1200}, {"eval": gap})
+        self.assertGreater(got[-1]["eval"], before, "the place of the last scroll, made right before the reload, was lost")
+
     def test_a_draft_and_the_reply_quote_survive_another_thread_and_a_reload(self):
         # a half-written message vanished when the page reloaded (the hub updated), and the chosen "Reply" quote
         # vanished after a look at another thread

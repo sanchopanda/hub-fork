@@ -1258,12 +1258,27 @@ function savedScroll() {
 }
 let restore = savedScroll();   // {name, gap, ts}: waits until the feed gains height (the snapshot arrives in parts)
 if (restore) restore.until = Date.now() + 10000;
-function rememberScroll(f, name) {
+// the place goes to the storage (synchronous, slow in a phone's WebView) not on every scroll event: what each feed said last is
+// kept here and written once in a while, and at once when the page is left (the reload that restores it comes after that)
+const scrollNote = new Map();   // name -> {gap, away}: the last reading of that feed, in the order the feeds spoke
+let scrollTimer = 0;
+function flushScroll() {
+  clearTimeout(scrollTimer); scrollTimer = 0;
+  const notes = [...scrollNote];
+  scrollNote.clear();
   try {
-    const gap = f.scrollHeight - f.scrollTop - f.clientHeight;
-    if (away[name] && gap > 4) sessionStorage.setItem(SCROLL_KEY, JSON.stringify({ name, gap: Math.round(gap), ts: Date.now() }));
-    else if (savedScroll()?.name === name) sessionStorage.removeItem(SCROLL_KEY);
+    for (const [name, n] of notes) {
+      if (n.away && n.gap > 4) sessionStorage.setItem(SCROLL_KEY, JSON.stringify({ name, gap: Math.round(n.gap), ts: Date.now() }));
+      else if (savedScroll()?.name === name) sessionStorage.removeItem(SCROLL_KEY);
+    }
   } catch { /* storage is unavailable — no restoring */ }
+}
+addEventListener("pagehide", flushScroll);
+document.addEventListener("visibilitychange", () => { if (document.hidden) flushScroll(); });
+function rememberScroll(f, name, gap = f.scrollHeight - f.scrollTop - f.clientHeight) {
+  scrollNote.delete(name);   // the latest speaks last
+  scrollNote.set(name, { gap, away: !!away[name] });
+  if (!scrollTimer) scrollTimer = setTimeout(flushScroll, 250);
 }
 // whether the feed is pinned to the bottom — kept on the node itself: it lives across redraws, and there is a single scroll listener on it
 function follow(f, pinned, name) {
@@ -1297,7 +1312,7 @@ function follow(f, pinned, name) {
     // before the next frame — the scroll event comes before ResizeObserver and saw the gap (otherwise the owner would
     // have to scroll down to the last message on coming back to a session)
     f.__pinned = !away[name] && !newMark[name]?.hold && (f.__pinned || gap < NEAR);
-    if (!f.dataset.restoring) rememberScroll(f, name);
+    if (!f.dataset.restoring) rememberScroll(f, name, gap);
     syncNew(f, name);
     // the place the reader is at, once a frame; the page's own scroll that puts the row back keeps it, any other page scroll
     // (a jump to a message, a search hit, a redraw to another place) is a new place: the row is taken again
