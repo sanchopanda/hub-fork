@@ -2114,6 +2114,90 @@ class WebTest(unittest.TestCase):
         past = json.loads(self.req("GET", "/api/history?session=a&before=1000000&n=50")[1])["items"]
         self.assertEqual(sorted((it["w"], it["h"]) for it in past if it.get("kind") == "file"), [(864, 204)])
 
+    def test_what_the_snapshot_leaves_out_comes_with_the_feed_and_on_request(self):
+        # the first snapshot carries only the newest delivered messages and finished jobs: an older message's record
+        # comes with its feed rows (/api/timeline, /api/history), the finished jobs with /api/schedule/ended
+        self.enterContext(mock.patch("core.snapcut.MESSAGES_SETTLED_SHOWN", 0))   # the reader builds the snapshot as it
+        self.enterContext(mock.patch("core.snapcut.SCHEDULE_ENDED_SHOWN", 0))     # reads the journal
+        self.seed()
+        mid = "m%d" % self.j.append("message.received", "a", {"to": "a", "text": "old words", "owner": True, "src": "web"})["seq"]
+        self.j.append("turn.started", "a", {"marker": mid})
+        self.j.append("turn.stopped", "a", {})
+        at = round(time.time()) + 3600
+        self.j.append("schedule.set", "rem", {"kind": "at", "at": at, "session": "a", "prompt": "about the report",
+                                              "channel": "cli", "owner": True})
+        self.j.append("schedule.due", "rem", {"slot": at, "channel": "core"}, ts=at)
+        self.settle()
+        snap = self.snap()
+        rows = json.loads(self.req("GET", "/api/timeline?session=a")[1])
+        past = json.loads(self.req("GET", "/api/history?session=a&before=1000000&n=50")[1])
+        status, ended = self.req("GET", "/api/schedule/ended")
+        self.assertEqual(next(it["id"] for it in rows["items"] if it.get("text") == "old words"), mid)
+        self.assertNotIn(mid, snap["messages"])
+        self.assertEqual([j["id"] for j in snap["schedule"]], [])
+        self.assertEqual(snap["schedule_ended"], 1)
+        for page in (rows, past):
+            self.assertEqual(page["messages"][mid]["state"], "delivered")
+            self.assertTrue(page["messages"][mid]["delivered_at"])
+        self.assertEqual(status, 200)
+        self.assertEqual([(j["id"], j["state"], j["prompt"]) for j in json.loads(ended)], [("rem", "done", "about the report")])
+
+    def test_a_page_of_the_feeds_past_holds_the_readers_lock_once(self):
+        # review of the cut snapshot: /api/history held the reader's lock for the feed, then again for its messages'
+        # records — under load the second wait answered 503 for a page already built
+        self.enterContext(mock.patch("core.snapcut.MESSAGES_SETTLED_SHOWN", 0))
+        self.seed()
+        mid = "m%d" % self.j.append("message.received", "a", {"to": "a", "text": "old words", "owner": True, "src": "web"})["seq"]
+        self.j.append("turn.started", "a", {"marker": mid})
+        self.j.append("turn.stopped", "a", {})
+        self.settle()
+        lock = self.web.tail.reading
+
+        class Counted:   # the holds of a request's handler.reading(), not the journal follower's
+            n = 0
+
+            def acquire(self, *a, **k):
+                if sys._getframe(1).f_code.co_name == "reading":
+                    Counted.n += 1
+                return lock.acquire(*a, **k)
+
+            def release(self):
+                lock.release()
+
+            def __enter__(self):
+                lock.acquire()
+
+            def __exit__(self, *exc):
+                lock.release()
+        with mock.patch.object(self.web.tail, "reading", Counted()):
+            past = json.loads(self.req("GET", "/api/history?session=a&before=1000000&n=50")[1])
+        self.assertEqual(past["messages"][mid]["state"], "delivered")
+        self.assertEqual(Counted.n, 1)
+
+    def test_a_page_of_the_feeds_past_from_the_archive_keeps_its_delivery_records(self):
+        # review of the cut snapshot: /api/history built the records only from the live feed, so a delivered
+        # message whose row went to the archive in a rotation came without its record (the core still has it)
+        from core import reducer, views
+        self.enterContext(mock.patch("core.snapcut.MESSAGES_SETTLED_SHOWN", 0))
+        self.seed()
+        mid = "m%d" % self.j.append("message.received", "a", {"to": "a", "text": "old words", "owner": True, "src": "web"})["seq"]
+        self.j.append("turn.started", "a", {"marker": mid})
+        self.j.append("turn.stopped", "a", {})
+        self.settle()
+        journal.rotate(self.state, reducer.replay(journal.read(self.j.path)), keep=3, per_session=3)
+        self.settle()
+        self.j = journal.Journal(os.path.join(self.state, "journal.jsonl"))
+        for n in range(views.TIMELINE_LIMIT + 10):   # the live feed keeps the newest 400 rows
+            self.j.append("session.said", "a", {"text": f"line {n}"})
+        self.settle()
+        self.assertNotIn(mid, [it.get("id") for it in self.web.tail.reader.timelines["a"]])   # only in the archive now
+        self.web.history.build_in_background(appeared=True)   # the archive's parse, as after the page saw the rotation
+        self.web.history.building.join(60)
+        before = int(mid[1:]) + 1   # the page that holds the message's row, as the page scrolls up to it
+        past = json.loads(self.req("GET", f"/api/history?session=a&before={before}&n=50")[1])
+        self.assertIn(mid, [it.get("id") for it in past["items"]], {k: v for k, v in past.items() if k != "items"})
+        self.assertEqual((past["messages"].get(mid) or {}).get("state"), "delivered")
+
     def test_the_feed_answer_reads_the_journal_on_once_for_all_its_pictures(self):
         # the sizes of the pictures are asked of the shown-files index (core/shown.py); each ask of a picture read the journal on
         # (a lock and two stats): a chat of hundreds of photos did that hundreds of times before one answer

@@ -34,7 +34,7 @@ from modules.scheduler.clock import read_status  # noqa: E402
 from core.daemon import default_state_dir  # noqa: E402
 from modules.tailnet import access  # noqa: E402
 from modules.web import attach  # noqa: E402
-from modules.web import pagecache, preload, refusallog, stream_feed  # noqa: E402
+from modules.web import pagecache, plainget, preload, refusallog, stream_feed  # noqa: E402
 from modules.web import stream_delta  # noqa: E402
 from modules.web.settings import reactions_on  # noqa: E402
 
@@ -3417,6 +3417,8 @@ class Web:
                                      cache="no-cache")
                 if self.path == "/api/engines/settings":
                     return self.send(200, json.dumps(web.engine_settings(), ensure_ascii=False), cache="no-cache")
+                if self.path == "/api/schedule/ended":   # every finished job: the snapshot carries only the newest (core/snapcut.py)
+                    return self.send(200, json.dumps(plainget.schedule_ended(web, self), ensure_ascii=False))
                 if self.path in ("/", "/index.html"):
                     if self.headers.get("Accept-Language"):   # a person's browser; a probe of the port (hub instance) sends none
                         web.came(i18n.negotiate(self.headers["Accept-Language"]))
@@ -3592,17 +3594,14 @@ class Web:
                     name = (q.get("session") or [""])[0]
                     before = query_number(q, "before", 10 ** 12)
                     n = min(query_number(q, "n", 100), 500)
-                    from core.history import names
-                    with self.reading():
-                        live = list(web.tail.reader.timelines.get(name) or [])
-                        known = names(web.tail.reader.state, name)
+                    live, known, held = plainget.past_rows(web, self, name)   # one hold of the reader's lock
                     if "after" in q:   # a window around a search hit: rows newer than after
                         page = web.history.newer(name, query_number(q, "after", 0), n, live, keep=views.shown_line,
                                                  names=known)
                     else:
                         page = web.history.older(name, before, n, live, build=False, keep=views.shown_line, names=known)
                     if isinstance(page.get("items"), list):
-                        page = {**page, "items": attach.sized(page["items"], web.shown.servable_many)}   # the pictures' sizes, as in /api/timeline
+                        page = plainget.past_page(web, page, held)   # the pictures' sizes and the messages' records
                     return self.send(200, json.dumps(page, ensure_ascii=False))
                 if self.path.startswith("/api/history/search?"):  # text search in the feed's past (older than what is loaded)
                     q = parse_qs(urlparse(self.path).query)

@@ -1,6 +1,6 @@
 // Connection to the page's server: the live core snapshot (SSE) and actions (POST with the X-Hub header).
 import { $, icon, kit } from "./dom.js";
-import { S, renderLive } from "./state.js";
+import { S, renderLive, keepMsgs } from "./state.js";
 import { staleVersion } from "./updates.js";
 import { adopt, retryFailed, sync } from "./timeline.js";
 import { t, bare } from "./i18n.js";
@@ -125,6 +125,7 @@ addEventListener("pageshow", (e) => { if (e.persisted) { resume(); if (!es) conn
 // (main.js) waits for it, the old one does not know what came in the meantime
 const HIDDEN_MS = 30000;
 let idle = false, hiding = null, behind = false;
+let seenMsgs = null;   // the snapshot's messages last kept in S.msgs (take)
 export const caughtUp = () => !behind;
 function letGo() {
   hiding = null;
@@ -196,6 +197,8 @@ export function connect() {
   const me = es = new EventSource("/api/stream?delta=2");
   const take = () => {
     behind = false;
+    // the snapshot's records outlive it: a delivered message the snapshot no longer carries keeps its last record
+    if (S.snap.messages !== seenMsgs) { seenMsgs = S.snap.messages; keepMsgs(seenMsgs); }
     setConn(true);
     shareTextScale();   // "Files" learns the text size once the snapshot names its port
     applyUnread();

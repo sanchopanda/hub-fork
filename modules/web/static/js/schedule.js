@@ -7,6 +7,7 @@ import { confirmDlg, toList } from "./dialogs.js";
 import { nameOf } from "./who.js";
 import { locale, t } from "./i18n.js";
 import { keepOpen } from "./keepopen.js";
+import { withEnded } from "./schedended.js";
 
 // who set the job: the core gives the owner and the core as codes (core/views.py schedule_view)
 const OWNER = ":owner", CORE = ":core";
@@ -322,7 +323,7 @@ function waitsToggle(shown) {
 }
 
 export function scheduleView() {
-  const raw = S.snap.schedule || [];
+  const raw = withEnded(S.snap.schedule || []);
   const totalWaits = raw.filter(waitKey).length;
   const showWaits = localStorage.getItem(WAITS) === "1";
   const all = foldWaits(raw, showWaits);
