@@ -25718,6 +25718,24 @@ class PageInChrome(test_web.WebTest):
         self.assertLessEqual({"fork", "tag", "dot", "failed", "busy", "asleep"}, kinds, sorted(kinds))
         self.assertTrue(bare_fork)   # the counter of a row of the top group too (its row is lower than the others by 4)
 
+    def test_a_phone_going_from_the_list_to_a_page_does_not_dissolve_the_page_over_a_blank_screen(self):
+        # main is not on the screen while the phone shows the list, so its 140 ms dissolve starts from nothing: the list was gone
+        # and the screen stood blank for a few frames before the page appeared; the page takes the screen at once instead
+        self.vitals_stand()
+        trace = ("window.__names = new Set(); window.__n = 0; const tick = () => { const m = document.querySelector('main'); "
+                 "if (m && document.querySelector('.app').dataset.view === 'session' && document.querySelector('.app').hasAttribute('data-settings')) "
+                 "{ window.__n++; window.__names.add(getComputedStyle(m).viewTransitionName); } if (window.__n < 60) requestAnimationFrame(tick); }; "
+                 "requestAnimationFrame(tick);")
+        for theme in ("core:classic", "core:clean"):
+            got = self.page({"go": "about:blank", "look": None}, {"local": {"hub.theme": json.dumps({"id": theme})}},
+                            {"shot": os.path.join(self.state, "blank.png"), "width": 390, "height": 844},
+                            {"go": f"http://127.0.0.1:{self.port}/#/sessions", "look": None, "init": trace},
+                            {"until": "document.querySelectorAll('#list .srow').length >= 3", "ms": 10000},
+                            {"hash": "#/settings/general"}, {"until": "window.__n >= 30", "ms": 10000},
+                            {"eval": "[...window.__names]"})
+            self.assertTrue(got[4]["until"] and got[6]["until"], theme)
+            self.assertEqual(got[-1]["eval"], ["none"], theme)
+
 class CodexModels(PageInChrome):
     """Codex (experimental): the model under the input field on a hub entirely on Codex — its Codex
     models by name (model/list of the hub's Codex, core/codexcli.models), the efforts of the session's model, /model
