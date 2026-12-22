@@ -15,6 +15,13 @@ attaches to each session's next message only what it has not seen yet; the page 
   leaves it. Executors raised earlier keep their model. An empty row now reads "as whoever raised it"; the pair for limit
   saving stays off. Also: `hub route … --model` from a session is refused without your word, and an executor brought back
   with `hub session revive` keeps its model. Restart the hub after the update.
+- 2026-12-22 — Less work for the core and fewer turns: improvements ported from upstream `icons8/hub` (stage 3). Restart the hub after the update:
+  - The core does less on every journal event: one pass over the sessions, removed ones are looked at once, idle ones with nothing to do are passed at once.
+  - `hub show` keeps its parsed journal across hub updates and journal rotations.
+  - A `hub` command waits for the core's answer from a mark in the journal, not by reading its 4 MB tail again and again: a recorded fact is no longer reported as "not recorded yet" on a loaded machine.
+  - The request to add lessons to `CLAUDE.md` and the check of its size wait until the background work of the agent's task ends; the request is not lost.
+  - On Codex the outcome of a `hub run` goes into the turn that started it while that turn still goes, instead of taking a turn of its own after it. An outcome the turn did not read (the process went, the turn was interrupted) comes back to the queue.
+  - A stopped executor's waiting `hub run` outcomes reach whoever raised it as one note that starts no turn.
 - 2026-12-22 — An Antigravity session no longer loses its first task when the hub's instructions are long. agy passes at most
   192000 bytes of one message to the model and drops the end without a word, and the task stood at the end. Instructions
   longer than 100000 bytes now go in parts by agy's own `SessionStart` hook, whole and with no extra turn; the hook is in the
@@ -132,6 +139,7 @@ attaches to each session's next message only what it has not seen yet; the page 
 - An executor's model comes from the owner's setting for its kind of work (`--work normal|risky`), not from yours. Yours is
   taken when the setting is empty or names another provider. Name the kind honestly and do not pass `--model`/`--effort`
   without the owner's word: the core refuses it, on `hub route` too. `hub task run --help` shows the pairs set here.
+- On Codex a short command (a test, `hub critic`) runs right in the shell; `hub run` is for work over about 5 minutes, or work that must outlive a hub restart. Its outcome may come in the middle of your turn: take it into account then.
 - The owner asks for a password or a key you have in the hub: give the link to its card, `[<name>](#/settings/secrets/<name>)`
   (`hub secret list` prints it ready), and never the value. They copy it there.
 - `hub secret fill <name>` works on any site of the agents' browser: click into the form field and run it. A secret has no
