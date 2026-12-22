@@ -8652,21 +8652,35 @@ class PageInChrome(test_web.WebTest):
         # draws fewer frames in 60 ms). Where the redraw leaves its rows, the layout that the browser
         # does next must not find any of them shorter than it was: what the reader's place can follow only by luck of the timing
         # (Safari showed a jump of 184 px), so the test looks at the rows themselves
-        short = self.reader_stays_put_over_pictures(
-            "const lay = (n) => { if (!n.isConnected) return; const ims = n.tagName === 'IMG' ? [n] : [...n.querySelectorAll('img')], row = n.closest('[data-key]');"
-            "for (const im of ims) { const an = im.animate({ height: ['0px', '0px'], maxHeight: ['0px', '0px'] }, 1e5);"   # no trace in the markup
-            "requestAnimationFrame(() => requestAnimationFrame(() => an.cancel())); }"
-            "if (ims.length && row) queueMicrotask(() => { const was = (window.__orig || {})[row.dataset.key], now = Math.round(row.getBoundingClientRect().height);"
-            "if (was && now < was - 20) window.__short.push([row.dataset.key, was, now]); }); };"
-            "for (const [proto, name] of [[Node.prototype, 'insertBefore'], [Node.prototype, 'appendChild'], [Element.prototype, 'append']]) {"
-            "const put = proto[name]; proto[name] = function (...a) { const out = put.apply(this, a);"
-            "for (const n of name === 'append' ? a : a.slice(0, 1)) if (n instanceof Element) lay(n); return out; }; }")
+        short = self.reader_stays_put_over_pictures(self.LATE_PICTURES)
         self.assertEqual(short, [], "a row with a picture was laid out shorter than it is: its picture was not laid out yet")
 
-    def reader_stays_put_over_pictures(self, model):
+    # a picture put into a node of the page is laid out two frames later; a row seen shorter for it goes to window.__short
+    LATE_PICTURES = (
+        "const lay = (n) => { if (!n.isConnected) return; const ims = n.tagName === 'IMG' ? [n] : [...n.querySelectorAll('img')], row = n.closest('[data-key]');"
+        "for (const im of ims) { const an = im.animate({ height: ['0px', '0px'], maxHeight: ['0px', '0px'] }, 1e5);"   # no trace in the markup
+        "requestAnimationFrame(() => requestAnimationFrame(() => an.cancel())); }"
+        "if (ims.length && row) queueMicrotask(() => { const was = (window.__orig || {})[row.dataset.key], now = Math.round(row.getBoundingClientRect().height);"
+        "if (was && now < was - 20) window.__short.push([row.dataset.key, was, now]); }); };"
+        "for (const [proto, name] of [[Node.prototype, 'insertBefore'], [Node.prototype, 'appendChild'], [Element.prototype, 'append']]) {"
+        "const put = proto[name]; proto[name] = function (...a) { const out = put.apply(this, a);"
+        "for (const n of name === 'append' ? a : a.slice(0, 1)) if (n instanceof Element) lay(n); return out; }; }")
+
+    def test_what_the_owner_reads_stays_put_when_a_redraw_comes_two_frames_after_another(self):
+        # a kept row with a picture is the same node on both redraws: the height the first one held must not be let go while the
+        # second one has just moved the picture again (the feed lost all its pictures' height for a frame, and the view went to
+        # the bottom). One redraw per event hits those two frames only now and then, so here the pairs are made on purpose
+        short = self.reader_stays_put_over_pictures(self.LATE_PICTURES, {"eval": (
+            "(() => { const draw = () => window.dispatchEvent(new Event('hub-theme')), frames = (n, f) => n ? requestAnimationFrame(() => frames(n - 1, f)) : f();"
+            " window.__pairs = 0; const pair = (gap) => { draw(); frames(gap, () => { draw(); window.__pairs++; frames(8, () => gap < 4 && pair(gap + 1)); }); };"
+            " pair(1); return 1; })()")}, {"until": "window.__pairs === 4", "ms": 5000})
+        self.assertEqual(short, [])
+
+    def reader_stays_put_over_pictures(self, model, *then):
         """The feed of a working session with sent pictures, read higher up in a Safari-like page (`SAFARI`, plus `model`: how
         a picture put into the page is laid out; it may fill window.__short with [key, height, shorter height] of a row seen shorter
-        than it was before the events); eight events later the text being read is where it was. Returns window.__short."""
+        than it was before the events); eight events later, and after the steps `then`, the text being read is where it was.
+        Returns window.__short."""
         import struct
         import zlib
         shots = self.files("proj/shots/x")
@@ -8702,6 +8716,8 @@ class PageInChrome(test_web.WebTest):
         for i in range(8):
             self.ev("session.said", "a", text=f"New {i}: " + "a line of text " * 12)
             self.page({"until": f"document.body.innerText.includes('New {i}')", "ms": 5000}, {"sleep": 150})
+        if then:
+            self.assertTrue(self.page(*then)[-1]["until"])
         got = self.page({"sleep": 900}, {"eval": spot}, {"eval": "JSON.stringify(window.__short)"})
         self.assertEqual(got[1]["eval"][0], before[0], (before, got[1]["eval"]))
         self.assertLess(abs(got[1]["eval"][1] - before[1]), 3, (before, got[1]["eval"]))

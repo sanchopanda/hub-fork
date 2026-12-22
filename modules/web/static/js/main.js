@@ -992,12 +992,18 @@ function giveBack(was) {
 // The height is kept for as long as the row's media is not laid out again: two frames at least, and until every picture is
 // loaded and every video has its size (over a network a moved picture is fetched again, it takes hundreds of ms), but not
 // longer than HOLD_MAX since the first hold (a row held at the next redraw is measured with its hold: the time carries over,
-// otherwise a picture that never loads would keep the row tall for as long as the session has events)
+// otherwise a picture that never loads would keep the row tall for as long as the session has events).
+// Only the latest hold of a row lets it go: a kept row is the same node on the next redraw, and a redraw two frames later moves
+// its media again — the earlier hold, ending then, would leave the row short and the view would jump to the bottom
 const HOLD_MAX = 5000;
 const laidOut = (m) => (m.tagName === "VIDEO" ? m.readyState > 0 || !!m.error : m.complete);
 function holdUntilLaidOut(rows, t0) {
   let frames = 0;
+  const hold = {};
+  for (const n of rows) n.__hold = hold;
   const step = () => {
+    rows = rows.filter((n) => n.__hold === hold);
+    if (!rows.length) return;
     if (++frames > 2 && !rows.some((n) => n.isConnected && [...n.querySelectorAll("img, video")].some((m) => !laidOut(m))) || performance.now() - t0 > HOLD_MAX) {
       for (const n of rows) { n.__holdSince = 0; n.style.removeProperty("min-height"); if (!n.getAttribute("style")) n.removeAttribute("style"); }
     } else requestAnimationFrame(step);
