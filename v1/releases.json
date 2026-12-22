@@ -1,15 +1,15 @@
 {
  "channels": {
   "stable": {
-   "version": "1.14.9",
-   "commit": "d3d8471cffc776b2934b4b554931eb1295c5c53f",
+   "version": "1.14.10",
+   "commit": "b193c84e733bab10e489c0026d56a64ff2160126",
    "runtime_min": 1,
-   "notes": "- An Antigravity session no longer loses its first task when the Hub's instructions are long. A message that is too long itself goes as its beginning plus a file with the whole text.\n- The Hub's mask of keys also hides the login and password of a proxy address that is cut short in command output.\nRestart the Hub after updating.",
-   "published_at": "2026-12-22T16:31:28Z",
+   "notes": "- A faster page: the first load is several times smaller, the finished schedule jobs come when they are shown, and pictures, cards and buttons no longer blink or make a chat jump.\n- Typing, scrolling and pressing do less work, which a phone notices most. A background tab lets its live connection go and takes it back when opened.\nRestart the Hub after updating, then reload the open tabs.",
+   "published_at": "2026-12-22T19:35:54Z",
    "layer": {
-    "url": "/v1/layer/code-1.14.9-open.tar.gz",
-    "sha256": "a5cab0ce851e53fc0c74ab540dbaf41356fdd98eee3ade3ab39dd41c9b72e7ef",
-    "size": 17272647
+    "url": "/v1/layer/code-1.14.10-open.tar.gz",
+    "sha256": "c7ff431619fb382a074ff4ea2a1bd3ae011cfc9527e29b720b11f4524775e5a1",
+    "size": 17304213
    }
   }
  },
