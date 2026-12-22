@@ -148,6 +148,7 @@ class Config(unittest.TestCase):
                      "--remote-debugging-address=127.0.0.1", "--headless=new"):
             self.assertIn(flag, cmd)
         self.assertNotIn("--headless=new", browsers.chrome_command({"browser": {"chrome": "c"}}, "/st", "vm", b, headless=False))
+        self.assertIn("--disable-features=MacAppCodeSignClone", cmd)
         own = browsers.configured({"browsers": {"own": {"kind": "local", "chrome": "/opt/chromium", "profile": "/p"}}})["own"]
         cmd = browsers.chrome_command({"browser": {"chrome": "/bin/chrome"}}, "/st", "own", own)
         self.assertEqual(cmd[0], "/opt/chromium")                                 # its own Chromium for one browser
@@ -161,6 +162,17 @@ class Config(unittest.TestCase):
         self.assertNotIn("--autoConnect", mcp)  # the owner's main Chrome — never
         ws = browsers.mcp_command({"browser": {"mcp": ["x"]}}, {"url": "wss://c/x"})
         self.assertEqual(ws[:3], ["x", "--wsEndpoint", "wss://c/x"])
+
+    def test_chrome_never_leaves_a_code_sign_clone_and_keeps_the_owners_disabled_features(self):
+        cfg = {"browser": {"chrome": "/bin/chrome"}}
+        def disabled(args):
+            b = browsers.configured({"browsers": {"vm": {"kind": "local", "port": 9555, "args": args}}})["vm"]
+            return [a for a in browsers.chrome_command(cfg, "/st", "vm", b) if a.startswith("--disable-features=")][-1]
+        self.assertEqual(disabled([]), "--disable-features=MacAppCodeSignClone")
+        self.assertEqual(disabled(["--disable-features=Translate"]), "--disable-features=Translate,MacAppCodeSignClone")
+        self.assertEqual(disabled(["--disable-features=MacAppCodeSignClone"]), "--disable-features=MacAppCodeSignClone")
+        self.assertEqual(disabled(["--disable-features=A", "--disable-features=B"]),
+                         "--disable-features=B,MacAppCodeSignClone")
 
     def test_remote_headers_go_through_a_private_file_not_the_command_line(self):
         # the headers of a remote browser carry its key: on chrome-devtools-mcp's command line (--wsHeaders) every user

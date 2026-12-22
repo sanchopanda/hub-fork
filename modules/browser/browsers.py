@@ -371,14 +371,30 @@ def chrome_command(cfg, state_dir, name, b, headless=None):
     headless = b.get("headless", True) if headless is None else headless
     cmd = [find_chrome(cfg, b), f"--user-data-dir={profile_dir(state_dir, name, b)}",
            f"--remote-debugging-port={int(b['port'])}", "--remote-debugging-address=127.0.0.1",
-           "--no-first-run", "--no-default-browser-check", "--window-size=1440,900"]
+           "--no-first-run", "--no-default-browser-check", "--window-size=1440,900", f"--disable-features={NO_CLONE}"]
     if headless:
         cmd.append("--headless=new")
     profile = profile_dir(state_dir, name, b)
     if seeded(profile):
         cmd.append("--restore-last-session")   # a profile the module made; the setting in Preferences is reset by Chrome
     page = b.get("open") or "about:blank"
-    return cmd + list(b.get("args") or []) + ([] if page == "about:blank" and restoring(profile) else [page])
+    return (cmd + without_code_sign_clone(list(b.get("args") or []))
+            + ([] if page == "about:blank" and restoring(profile) else [page]))
+
+
+# macOS Chrome copies its app to the temp folder per start and removes it only on a clean exit; others ignore the name
+NO_CLONE = "MacAppCodeSignClone"
+
+
+def without_code_sign_clone(args):
+    """The owner's args with the clone feature off: Chrome reads only the last --disable-features, so it joins theirs."""
+    for i in range(len(args) - 1, -1, -1):
+        if args[i].startswith("--disable-features="):
+            features = [f for f in args[i].split("=", 1)[1].split(",") if f]
+            if NO_CLONE not in features:
+                args[i] = "--disable-features=" + ",".join(features + [NO_CLONE])
+            break
+    return args
 
 
 # chrome-devtools-mcp sends usage statistics to Google by default and keeps a separate telemetry watchdog process
