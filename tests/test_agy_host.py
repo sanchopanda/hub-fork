@@ -194,8 +194,8 @@ class Agy(unittest.TestCase):
                     "env": {"MARKER": "synthetic-value"}}})
         argv = [x["argv"] for x in self.logged(want=3) if "argv" in x]
         self.assertEqual(len(argv), 3)
-        for n, a in enumerate(argv):
-            self.assertEqual(a[a.index("--add-dir") + 1], self.workspace(f"s{n}"))
+        # the three processes run side by side and log in any order: each session's own folder, once
+        self.assertCountEqual([a[a.index("--add-dir") + 1] for a in argv], [self.workspace(f"s{n}") for n in range(3)])
         self.assertFalse(any("synthetic-value" in " ".join(a) or "--mcp-config" in a for a in argv))
 
     def test_a_server_name_agy_would_hide_is_renamed_to_letters_digits_dash_underscore(self):
