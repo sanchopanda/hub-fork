@@ -874,6 +874,125 @@ class PageInChrome(test_web.WebTest):
         self.tool("a", "back", "after-back")
         self.page({"wait": "after-back"})
 
+    # Several tabs of one hub: a browser has six connections per host, and every tab held its own /api/stream — with six
+    # tabs open a voice message, the feed and a send waited in the browser's queue forever. The page counts its streams
+    # (EventSource wrapped), "hidden" is set by the test, and the 30 s in the background are 200 ms here
+    TABS = ("window.__es = []; const E = window.EventSource; window.EventSource = class extends E {"
+            " constructor(...a) { super(...a); window.__es.push(this); } };"
+            " Object.defineProperty(document, 'hidden', { configurable: true, get: () => !!window.__hidden });"
+            " Object.defineProperty(document, 'visibilityState', { configurable: true,"
+            " get: () => (window.__hidden ? 'hidden' : 'visible') });"
+            " const st = window.setTimeout; window.setTimeout = (f, ms, ...a) => st(f, ms === 30000 ? 200 : ms, ...a);")
+    OPEN = "window.__es.filter((e) => e.readyState !== 2).length"
+    HIDE = "window.__hidden = true, document.dispatchEvent(new Event('visibilitychange', { bubbles: true })), 1"
+    SHOW = "window.__hidden = false, document.dispatchEvent(new Event('visibilitychange', { bubbles: true })), 1"
+    HEAR = ("window.__heard = [], window.__ch = new BroadcastChannel('hub.tabs'),"
+            " window.__ch.onmessage = (e) => window.__heard.push(e.data), 1")
+
+    def test_a_background_tab_lets_its_stream_go_and_keeps_the_waiting_count(self):
+        # another tab leads the background (its lock is taken before the page scripts): this one, hidden for a while,
+        # closes its stream, asks the streaming tabs for the count and shows the one they tell; in front again — a new
+        # stream with the current count
+        self.ev("session.requested", "a", session_id="s-a", cwd="/w", channel="cli", owner=True)
+        self.ev("session.started", "a", session_id="s-a")
+        self.ev("turn.started", "a", marker=None, prompt_head="x")
+        self.ev("permission.requested", "a", request_id="r1", tool="Bash", input={"command": "ls"})
+        other = "navigator.locks.request('hub.stream', () => new Promise(() => {}));"
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a", "init": other + self.TABS},
+                        {"until": "document.title === '(1) Hub'", "ms": 15000}, {"eval": self.OPEN},
+                        {"eval": self.HEAR}, {"eval": self.HIDE}, {"until": f"{self.OPEN} === 0", "ms": 5000},
+                        {"eval": "window.__heard"})
+        self.assertEqual(got[2]["eval"], 1)
+        self.assertEqual(got[-2]["until"], True, "a hidden tab that does not lead keeps its stream")
+        self.assertIn({"ask": 1}, got[-1]["eval"])   # it asks the streaming tab for the count at once
+        # the leading tab tells a new count: the title follows without a stream
+        got = self.page({"eval": "new BroadcastChannel('hub.tabs').postMessage({ waits: 3 }), 1"},
+                        {"until": "document.title === '(3) Hub'", "ms": 5000}, {"eval": self.OPEN})
+        self.assertTrue(got[1]["until"])
+        self.assertEqual(got[2]["eval"], 0)
+        # in front again: the stream is back with a full snapshot, the count is its own again
+        self.ev("permission.requested", "a", request_id="r2", tool="Bash", input={"command": "pwd"})
+        got = self.page({"eval": self.SHOW}, {"until": f"{self.OPEN} === 1", "ms": 5000},
+                        {"until": "document.title === '(2) Hub'", "ms": 15000})
+        self.assertTrue(got[1]["until"])
+        self.assertTrue(got[2]["until"])
+
+    def test_the_leading_tab_keeps_its_stream_in_the_background_and_tells_the_count(self):
+        # the first tab of the hub takes the lead: hidden, it keeps the stream, so the background tabs still learn new
+        # questions — it tells the count to them when it changes
+        self.ev("session.requested", "a", session_id="s-a", cwd="/w", channel="cli", owner=True)
+        self.ev("session.started", "a", session_id="s-a")
+        self.ev("turn.started", "a", marker=None, prompt_head="x")
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a", "init": self.TABS},
+                        {"until": "document.title === 'Hub'", "ms": 15000}, {"eval": self.HEAR}, {"eval": self.HIDE},
+                        {"sleep": 1000}, {"eval": self.OPEN})
+        self.assertEqual(got[-1]["eval"], 1)
+        self.ev("permission.requested", "a", request_id="r1", tool="Bash", input={"command": "ls"})
+        got = self.page({"until": "document.title === '(1) Hub'", "ms": 15000},
+                        {"until": "window.__heard.some((m) => m.waits === 1)", "ms": 5000})
+        self.assertTrue(got[0]["until"])
+        self.assertTrue(got[1]["until"])
+
+    def test_back_in_a_tab_that_let_its_stream_go_the_new_has_its_border(self):
+        # the session was open and read, the tab let its stream go in the background, a result came: back in front the
+        # "New" border is built from the fresh snapshot (the old one knew no new), and the result is not marked read unseen
+        self.unread_session()
+        last = self.j.append("owner.seen", "a", {"seq": 1, **self.OWNER})["seq"]
+        self.ev("owner.seen", "a", seq=last, **self.OWNER)
+        self.settle()
+        other = "navigator.locks.request('hub.stream', () => new Promise(() => {}));"
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a", "feed": "compact", "init": other + self.TABS},
+                        {"wait": "New result about the beacon", "ms": 15000}, {"sleep": 800}, {"eval": self.DIVIDER},
+                        {"eval": self.HIDE}, {"until": f"{self.OPEN} === 0", "ms": 5000})
+        self.assertIsNone(got[3]["eval"])                      # all read: no border before the tab went to the background
+        self.assertTrue(got[-1]["until"], "a hidden tab that does not lead keeps its stream")
+        self.ev("turn.started", "a", marker="auto-v")
+        self.ev("session.said", "a", text="Answer about the lamp while the tab is in the background")
+        self.ev("turn.result", "a", text="Answer about the lamp while the tab is in the background", is_error=False)
+        self.settle()                                          # the core knows the result when the tab comes back
+        got = self.page({"eval": self.SHOW},
+                        {"wait": "Answer about the lamp while the tab is in the background", "ms": 15000},
+                        {"until": "!!document.querySelector('.feed .row.newdiv')", "ms": 8000}, {"sleep": 400},
+                        {"eval": self.DIVIDER})
+        d = got[-1]["eval"]
+        self.assertIsNotNone(d, "back in a tab that let its stream go — no border")
+        self.assertEqual(d["tag"], "New · 1")
+
+    def test_a_tab_that_let_a_failing_stream_go_does_not_take_one_back_on_online(self):
+        # the stream was refused (the core page restarts), the hidden tab let it go: the network coming back ("online",
+        # the laptop gets Wi-Fi back) does not open a stream in the background — it comes back when the tab is shown
+        import socket as so
+        from unittest import mock
+        cls = self.server.RequestHandlerClass
+        orig, live, refuse = cls.stream, [], [False]
+
+        def stream(h):
+            if refuse[0]:
+                return h.send(502, b'{"error":"down"}')
+            live.append(h)
+            return orig(h)
+        patch = mock.patch.object(cls, "stream", stream)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.ev("session.requested", "a", session_id="s-a", cwd="/w", channel="cli", owner=True)
+        self.ev("session.started", "a", session_id="s-a")
+        self.ev("turn.started", "a", marker=None, prompt_head="x")
+        self.tool("a", "t1", "pytest-alpha")
+        other = "navigator.locks.request('hub.stream', () => new Promise(() => {}));"
+        self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a", "init": other + self.TABS}, {"wait": "pytest-alpha"})
+        refuse[0] = True
+        live[-1].connection.shutdown(so.SHUT_RDWR)
+        got = self.page({"until": "document.querySelector('#conn .dot')?.dataset.s === 'off'", "ms": 15000},
+                        {"eval": self.HIDE}, {"sleep": 1500})
+        self.assertTrue(got[0]["until"])
+        refuse[0] = False
+        got = self.page({"eval": "window.__n = window.__es.length, dispatchEvent(new Event('online')), 1"},
+                        {"sleep": 3000}, {"eval": self.OPEN}, {"eval": "window.__es.length - window.__n"})
+        self.assertEqual(got[2]["eval"], 0, "a hidden tab took a stream back on 'online'")
+        self.assertEqual(got[3]["eval"], 0)
+        got = self.page({"eval": self.SHOW}, {"until": f"{self.OPEN} === 1", "ms": 5000})
+        self.assertTrue(got[1]["until"])   # in front again: the stream is back
+
     def test_normal_first_snapshot_wait_has_no_connection_banner(self):
         # A slow first snapshot is not an outage. No new Connecting banner on ordinary load.
         self.seed()

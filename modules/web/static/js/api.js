@@ -8,6 +8,7 @@ import { recording } from "./voice.js";
 import { failedOnce, showWait } from "./backoff.js";
 import { applyPatch } from "./stream-delta.js";
 import { shareTextScale } from "./textscale.js";
+import { lead, leads, setLive } from "./tabs.js";
 
 let bannerTimer, bannerStays = false;
 // another banner faded or was closed while there is no connection: the connection status comes back at once, not with
@@ -113,16 +114,49 @@ export function account() {
 let es = null;
 const wait = { fails: 0, nextAt: 0, timer: null, since: 0 };
 addEventListener("pagehide", () => { clearTimeout(wait.timer); wait.timer = null; es?.close(); es = null; });
-addEventListener("pageshow", (e) => { if (e.persisted && !es) connect(); });
+// (a first load fires pageshow too, persisted=false: nothing to resume, and the timer of a tab opened in the background stays)
+addEventListener("pageshow", (e) => { if (e.persisted) { resume(); if (!es) connect(); } });
+
+// A tab in the background lets its stream go after HIDDEN_MS (tabs.js: a browser has six connections per host, six tabs
+// each with a stream left none for the page's requests): unless it leads the background tabs, records a voice message
+// or waits for a send's receipt. A quick look at another tab keeps it; back in front — a new stream, the server starts
+// it with a full snapshot. The connection status is not touched: letting go is not an outage. `behind`: the snapshot on
+// the page is from before the tab let go, until the new stream brings one — what reads "new" on returning to the tab
+// (main.js) waits for it, the old one does not know what came in the meantime
+const HIDDEN_MS = 30000;
+let idle = false, hiding = null, behind = false;
+export const caughtUp = () => !behind;
+function letGo() {
+  hiding = null;
+  if (!document.hidden || leads() || idle) return;
+  if (recording() || awaiting) return hide();   // later, when it is done
+  clearTimeout(wait.timer);
+  wait.timer = null;
+  es?.close();
+  es = null;
+  idle = true;
+  behind = true;
+  setLive(false);
+}
+function resume() {
+  clearTimeout(hiding);
+  hiding = null;
+  if (idle && !document.hidden) connect();
+}
+const hide = () => { clearTimeout(hiding); hiding = setTimeout(letGo, HIDDEN_MS); };
+addEventListener("visibilitychange", () => (document.hidden ? hide() : resume()));
+if (document.hidden) hide();   // opened in the background (a middle click): no visibilitychange until it is shown
+lead(() => { if (idle) connect(); });   // the leading tab closed: this one keeps the stream for the background now
 // the network is back (`fresh`: the pauses start over, an attempt that may hang on the dead route is replaced) or the
 // tab is in front again — try right now; the feed on screen that did not load too. focus and visibilitychange come
-// together: an attempt that started within 2 s is not started a second time
+// together: an attempt that started within 2 s is not started a second time. A background tab that let its stream go
+// stays without one (it comes back when the tab is shown): the network back is no reason to take a connection
 const kick = (fresh) => {
-  if (S.connOk === false && (fresh || wait.timer || Date.now() - wait.since > 2000)) { if (fresh) wait.fails = 0; connect(); }
+  if (S.connOk === false && !idle && (fresh || wait.timer || Date.now() - wait.since > 2000)) { if (fresh) wait.fails = 0; connect(); }
   retryFailed(fresh);
 };
 addEventListener("online", () => kick(true));
-addEventListener("focus", () => kick(false));
+addEventListener("focus", () => { resume(); kick(false); });
 addEventListener("visibilitychange", () => { if (!document.hidden) kick(false); });
 
 // plugins' "new" (hub.addUnread): on every snapshot, when a plugin connects, and on hub.redraw. Each pass starts from
@@ -153,12 +187,15 @@ export function connect() {
   wait.timer = null;
   wait.nextAt = 0;   // an attempt is under way: the status says so until it fails
   wait.since = Date.now();
+  // back in front, the lead, or a press on "Retry"; a tab still in the background that is not the lead lets it go again
+  if (idle) { idle = false; setLive(true); if (document.hidden && !leads()) hide(); }
   if (S.connOk === false) setConn(false);
   es?.close();
   // delta=2: a patch carries the changed items of a big section, not the section (stream-delta.js); a server without
   // it ignores the parameter and sends whole sections
   const me = es = new EventSource("/api/stream?delta=2");
   const take = () => {
+    behind = false;
     setConn(true);
     shareTextScale();   // "Files" learns the text size once the snapshot names its port
     applyUnread();

@@ -2,7 +2,7 @@
 import { $, el, icon, kit, elapsed, SPIN, ago, avatarNode, dayTime, lookSig, placeNodes, stepText, unticked, OWN } from "./dom.js";
 import { S, isRunner, resting, onRender, render, renderLive, setCompact, setScroll, ownerScrolled, crewOf, crewNote, notDelivered, sessionLabel, sessionName } from "./state.js";
 import { isFolded, unfold } from "./askfold.js";
-import { banner, connect, post } from "./api.js";
+import { banner, caughtUp, connect, post } from "./api.js";
 import { adopt, foldTall, item as feedItem, items as feedItems, jump, keyOf, textBlock, textsIn } from "./feed.js";
 import { quoteSource } from "./quotefind.js";
 import { isOpen as searching, open as openSearch, painted, setup as setupSearch, toggle as toggleSearch, trimmed as searchTrimmed } from "./feedsearch.js";
@@ -1021,12 +1021,16 @@ function markSeen(s) {
   seenSent[s.name] = s.last_out;
   post("/api/seen", { session: s.name, seq: s.last_out });
 }
+// came back to a tab where the session has been open all along, and while the tab was in the background new came (not marked in the background):
+// the border is built as on opening — otherwise there is none, since there was no opening. A tab that let its stream go
+// (api.js) has the snapshot from before: the check waits for the new stream's first one (renderFeed, `backTo`)
+let backTo = null;
+const cameBack = (s) => !newMark[s.name] && shownFeed === s.name && isUnread(s) && s.seen > 0 && (openUnread(s), true);
 document.addEventListener("visibilitychange", () => {
   const s = S.cur;
   if (!s) return;
-  // came back to a tab where the session has been open all along, and while the tab was in the background new came (not marked in the background):
-  // the border is built as on opening — otherwise there is none, since there was no opening
-  if (document.visibilityState === "visible" && !newMark[s.name] && shownFeed === s.name && isUnread(s) && s.seen > 0) { openUnread(s); render(); }
+  if (document.visibilityState === "visible" && !caughtUp()) { backTo = s.name; return; }
+  if (document.visibilityState === "visible" && cameBack(s)) render();
   // opened at the end (Appearance) in a background tab: the first unread is above the window and the observer never reports it — the end on screen does, now that the tab is visible
   if (S.feedAtEnd && document.visibilityState === "visible" && shownFeed === s.name) syncNew(document.querySelector("main .feed:not(.boards-body)"), s.name);
   markSeen(s);
@@ -1379,6 +1383,12 @@ function renderMain0() {
   }
   // the feed was removed and returned (the session vanished from the snapshot for a moment), and the owner was reading above the bottom — the same place, not the bottom
   const resume = main.dataset.for !== s.name && shownFeed === s.name && away[s.name] && gapOf[s.name] > NEAR ? gapOf[s.name] : null;
+  // the first snapshot after returning to a tab that let its stream go (the visibilitychange above): the result is in
+  // it before its row is in the feed (the feed loads after it) — the mark waits for the row, as midNews does
+  if (backTo && caughtUp()) {
+    if (backTo === s.name && document.visibilityState === "visible" && cameBack(s)) newMark[s.name].mid = Date.now();
+    backTo = null;
+  }
   if (main.dataset.for !== s.name && resume == null) openUnread(s);   // not on returning to the former place: the line does not carry off one who read higher up
   else if (main.dataset.for === s.name) midNews(s);
   if (resume == null && (!old || main.dataset.for !== s.name)) away[s.name] = false;   // a session was opened — from the bottom
