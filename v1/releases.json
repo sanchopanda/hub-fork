@@ -1,15 +1,15 @@
 {
  "channels": {
   "stable": {
-   "version": "1.14.8",
-   "commit": "2b9c7dba52d1d2906ab57c7923813ebf5aa30ef5",
+   "version": "1.14.9",
+   "commit": "d3d8471cffc776b2934b4b554931eb1295c5c53f",
    "runtime_min": 1,
-   "notes": "- When the disk is full, the Hub says so clearly, with the free space, and warns you before it runs out. It checks that a new executor's copy fits before creating it.\n- Less load: large state files are written less often, a long Codex conversation resumes without loading its whole history, and mini-hubs keep the prompt cache while files change.\n- The Hub's Chrome no longer leaves copies of itself in the temporary folder on a Mac.\nRestart the Hub after updating.",
-   "published_at": "2026-12-22T14:17:53Z",
+   "notes": "- An Antigravity session no longer loses its first task when the Hub's instructions are long. A message that is too long itself goes as its beginning plus a file with the whole text.\n- The Hub's mask of keys also hides the login and password of a proxy address that is cut short in command output.\nRestart the Hub after updating.",
+   "published_at": "2026-12-22T16:31:28Z",
    "layer": {
-    "url": "/v1/layer/code-1.14.8-open.tar.gz",
-    "sha256": "2b0599503c186a4f5e363409ee14cca61b02c8645f1a31b76fc1885716493476",
-    "size": 17263516
+    "url": "/v1/layer/code-1.14.9-open.tar.gz",
+    "sha256": "a5cab0ce851e53fc0c74ab540dbaf41356fdd98eee3ade3ab39dd41c9b72e7ef",
+    "size": 17272647
    }
   }
  },
