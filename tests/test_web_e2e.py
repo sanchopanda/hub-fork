@@ -25718,6 +25718,19 @@ class PageInChrome(test_web.WebTest):
         self.assertLessEqual({"fork", "tag", "dot", "failed", "busy", "asleep"}, kinds, sorted(kinds))
         self.assertTrue(bare_fork)   # the counter of a row of the top group too (its row is lower than the others by 4)
 
+    def test_a_menu_outside_the_chat_redraws_the_whole_page_and_one_of_the_chat_only_the_chat(self):
+        # a redraw of the chat alone would leave a menu of a list row as it was: it would never open; neither would the
+        # row's menu close when a menu of the chat is pressed
+        self.ev("session.requested", "a", session_id="s-a", cwd="/w")
+        press = ("(async () => { const m = await import('/static/js/menu.js'), st = await import('/static/js/state.js'); let n = [0, 0];"
+                 " st.onRender(() => { n[0]++; }, () => { n[1]++; });"
+                 " const go = (key) => { n = [0, 0]; m.moreMenu(key, [{label: 'x', onClick() {}}]).querySelector('.menu-btn').click(); return n; };"
+                 " window.__n = [go('model:a'), go('model:a'), go('effort:a'), go('row:a'), go('head:a'), go('head:a')]; })(), 1")
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a"}, {"until": "!!document.querySelector('form.composer')", "ms": 8000},
+                        {"eval": press}, {"until": "!!window.__n", "ms": 5000}, {"eval": "window.__n"})
+        # [full, chat only]: open and close in the chat; another menu of the chat; a row's; the chat's over the row's; its close
+        self.assertEqual(got[-1]["eval"], [[0, 1], [0, 1], [0, 1], [1, 0], [1, 0], [0, 1]])
+
     def test_a_phone_going_from_the_list_to_a_page_does_not_dissolve_the_page_over_a_blank_screen(self):
         # main is not on the screen while the phone shows the list, so its 140 ms dissolve starts from nothing: the list was gone
         # and the screen stood blank for a few frames before the page appeared; the page takes the screen at once instead

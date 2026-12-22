@@ -2,8 +2,16 @@
 // aria-haspopup, role=menu / menuitem, arrow keys, Home/End, Esc returns focus to the button, a click outside closes it.
 // The page redraws the header on every snapshot, so the open menu is remembered here, not in the node.
 import { el } from "./dom.js";
-import { renderPane } from "./state.js";
+import { render, renderPane } from "./state.js";
 import { t } from "./i18n.js";
+
+// the menus of the chat pane (the header's, the model and the parallel ones under the input field) redraw only the chat;
+// any other menu — a row of the list on the left, the Settings — sits outside it and needs the full redraw; keys — the
+// menu pressed and the one open before it (a press on another menu's button is inside a .menu-wrap: no close() ran)
+const redraw = (...keys) => {
+  const ks = keys.filter(Boolean);
+  return ks.length && ks.every((k) => /^(head|model|effort|par):/.test(k)) ? renderPane() : render();
+};
 
 let openKey = null;       // which menu is open
 let focusIdx = -1;        // the focused item: after a redraw focus returns to it
@@ -23,7 +31,7 @@ function close(refocus) {
   query = "";
   typing = false;
   fresh = false;
-  renderPane();
+  redraw(key);
   if (refocus) document.querySelector(`.menu-btn[data-key="${CSS.escape(key)}"]`)?.focus();
 }
 
@@ -56,6 +64,7 @@ export function moreMenu(key, items, label = t("web.menu.more"), { up = false, f
   btn.setAttribute("aria-haspopup", "menu");
   btn.setAttribute("aria-expanded", String(open));
   btn.addEventListener("click", () => {
+    const before = openKey;
     openKey = open ? null : key;
     justOpened = !open;
     query = "";
@@ -63,7 +72,7 @@ export function moreMenu(key, items, label = t("web.menu.more"), { up = false, f
     typing = !open && !!search;
     focusIdx = open || search ? -1 : !focusChecked ? 0   // focusChecked — a pick from a list: focus goes to the chosen one
       : Math.max(0, items.filter((it) => !it.text && !it.sep).findIndex((it) => it.checked));
-    renderPane();
+    redraw(key, before);
   });
   wrap.append(btn);
   if (!open) return wrap;
@@ -80,7 +89,7 @@ export function moreMenu(key, items, label = t("web.menu.more"), { up = false, f
     box.value = query;
     box.setAttribute("aria-label", search);
     box.autocomplete = "off";
-    box.addEventListener("input", () => { query = box.value; typing = true; renderPane(); });
+    box.addEventListener("input", () => { query = box.value; typing = true; redraw(key); });
     box.addEventListener("focus", () => { typing = true; focusIdx = -1; });
     box.addEventListener("blur", () => queueMicrotask(() => { if (box.isConnected) typing = false; }));   // a redraw removes the node: that is not leaving the field
     menu.append(box);
