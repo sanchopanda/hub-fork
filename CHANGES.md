@@ -13,6 +13,16 @@ attaches to each session's next message only what it has not seen yet; the page 
   file with the whole text, and the session is told where to read on; a line in the feed says so. A restart before the first
   message no longer leaves the conversation without the instructions. Restart the hub after the update.
 - 2026-12-22 — The mask of keys hides the login and password of a proxy address that is cut (`*_proxy` variables, `--proxy`, `-x`): at the end of the text or before an ellipsis, inside the password, the host or the port; in an ordinary address `user:password@host` the password is hidden when the host or the port is cut. An address in escaped JSON (`\"`) is masked too. Restart the hub after the update; `hub journal scrub` cleans the records written earlier.
+- 2026-12-22 — A faster page: improvements ported from upstream `icons8/hub` (stage 2). Restart the hub after the update, then reload the open tabs:
+  - The first load no longer carries every finished schedule job and the delivery record of every message. It carries the newest 30 finished jobs and 400 delivered messages; the schedule asks for the rest of the finished list when it is shown (`GET /api/schedule/ended`), and a feed brings the records of its own messages. Nothing is gone from view. A plugin reads a record with `hub.messageOf(id)`.
+  - The page keeps the feeds of the last ten chats in memory; a chat opened earlier is loaded again.
+  - Messages with pictures and video, the cards of a direction's board, the session header's buttons and the notice in Settings → Plugins are not built anew on every update, so they do not blink under the mouse. A long board keeps its scroll.
+  - Opening a menu, a fold or a reply redraws the chat, not the session list.
+  - Typing and scrolling write and measure less, which a phone notices most. An empty message field has nothing to scroll at a fractional text size.
+  - A tab in the background lets its live connection go after 30 s and takes it back when you open it; one background tab keeps the count of questions for all. A page opened over plain http from another machine keeps a connection in every tab, as before.
+  - Pictures and videos have their size before they load, so a chat does not jump; a photo's size is read from the head of the file.
+  - The session list and the side panel have their saved width from the first frame; on a phone a page replaces the list at once. Clean loads its fonts early and keeps its characters' pictures for a day; Flow's styles come with the page.
+  - A list row, a menu item, the ☰ plate and a message head show the press at once.
 - 2026-12-22 — Performance and disk-safety improvements ported from upstream `icons8/hub` (stage 1):
   - Mini-hub uncommitted-changes note no longer lists changed files in the system prompt, preserving the prompt cache across writes in the working tree; the note names the exact `git status` command to inspect changes instead.
   - The watchdog steps question now uses the same exponential backoff as the line model when the model fails or limits are exhausted, instead of retrying every window.
