@@ -1,15 +1,15 @@
 {
  "channels": {
   "stable": {
-   "version": "1.14.11",
-   "commit": "58b257ccc0caeda6f01bedf2bc88c129e881c50d",
+   "version": "1.14.12",
+   "commit": "eb5cef960a2159d0dc368981917da49b49625825",
    "runtime_min": 1,
-   "notes": "- An executor runs on the model you set in Settings - Executors for its kind of work, not on the model of whoever raised it. An empty setting, or one for another provider, keeps the model of whoever raised it.\n- An executor brought back with `hub session revive` keeps its model.\nRestart the Hub after updating.",
-   "published_at": "2026-12-22T20:38:43Z",
+   "notes": "- The core does less on every event: faster commands and `hub show`, fewer extra turns after `hub run`, most of all on Codex.\n- A Mac on power with the lid closed no longer keeps the Hub waiting after a restart: two minutes awake are enough.\nRestart the Hub after updating.",
+   "published_at": "2026-12-23T06:07:54Z",
    "layer": {
-    "url": "/v1/layer/code-1.14.11-open.tar.gz",
-    "sha256": "a89ab9940fb6f6e864dd1dea9dad5964375c91aec47489c4a3ed17fd1767b30c",
-    "size": 17312055
+    "url": "/v1/layer/code-1.14.12-open.tar.gz",
+    "sha256": "2cf473dcd6d3ad8530854b5b3a0e25b6f3fac4927401a6715523fdb5f5b56058",
+    "size": 17337974
    }
   }
  },
