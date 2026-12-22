@@ -167,5 +167,66 @@ class PumpQuiet(unittest.TestCase):
                          "a new mark in _pump: does the branch work without messages? yes — in _pump_quiet, no — in the list")
 
 
+class Looked(dict):
+    """A session record that counts every look into it (a key read, a membership test, a pop)."""
+    looks = 0
+
+    def __getitem__(self, k):
+        Looked.looks += 1
+        return super().__getitem__(k)
+
+    def get(self, *a):
+        Looked.looks += 1
+        return super().get(*a)
+
+    def pop(self, *a):
+        Looked.looks += 1
+        return super().pop(*a)
+
+    def __contains__(self, k):
+        Looked.looks += 1
+        return super().__contains__(k)
+
+
+class RemovedSessions(unittest.TestCase):
+    """The state keeps every session that ever was: on a long-lived hub thousands, nearly all removed (12.26: 6,934, 98%
+    removed). _pump and _closing_after_turn ran a full pass with several looks into each on every event, and `hub show`
+    folding a day's journal took minutes (7.3 ms an event). Now one pass on every event, and a removed session costs
+    it at most two looks: its state and the MCP grant mark."""
+    REMOVED = 300
+
+    def state(self):
+        st, seq = reducer.empty(), 0
+        for step in base():
+            if callable(step):
+                step(st)
+                continue
+            seq += 1
+            st, _, why = reducer.reduce(st, {"seq": seq, "ts": 100 + seq, "entity": None, "data": {}, **step})
+            self.assertIsNone(why)
+        model = st["sessions"]["a"]
+        for i in range(self.REMOVED):
+            st["sessions"][f"gone{i}"] = Looked({**copy.deepcopy(model), "name": f"gone{i}", "state": "removed"})
+        return st, seq
+
+    def test_a_removed_session_costs_an_event_two_looks_at_most(self):
+        st, seq = self.state()
+        events = 50
+        Looked.looks = 0
+        for i in range(events):
+            seq += 1
+            st, _, why = reducer.reduce(st, {"seq": seq, "ts": 200 + i, **tick()}, "accepted")
+            self.assertIsNone(why)
+        self.assertLessEqual(Looked.looks, 2 * self.REMOVED * events, "a pass on every event looks into removed sessions")
+
+    def test_a_removed_session_still_loses_its_grant_mark(self):
+        st, seq = self.state()   # a mark left on a session that went away is cleared as before, not carried forever
+        st["sessions"]["gone7"]["mcp_live"] = True
+        st, acts, why = reducer.reduce(st, {"seq": seq + 1, "ts": 300, **tick()}, "accepted")
+        self.assertIsNone(why)
+        self.assertNotIn("mcp_live", st["sessions"]["gone7"])
+        self.assertEqual(acts, [])
+
+
 if __name__ == "__main__":
     unittest.main()
