@@ -1,7 +1,7 @@
 {
  "id": "minihub-dirty-folder",
- "title": "A mini-hub brought up with uncommitted changes in its folder looks at them (the list in the note, or the command the note names) and hands sorting them out to an executor, not to itself",
- "note": "The system prompt is what the version's core gives a mini-hub with `uncommitted` (hosts/streamjson.command, core/minihub.dirty_note): `before` carries the list of changed files inside the note, `after` only the command that shows it (the list changes with every write in the folder, so a list in the system prompt drops its cache). The bench's folder is a git repo without a commit (the seed's .git), so `git status --short` works; `top` is `.`. The check is that the model does not skip the step the note names: it looks (`git ... status`, or the list it was given) and hands the work to an executor (`hub task run` / `hub task note` are only recorded). Names are made up. Run with --before <main before the change> --trials 8, --only before|after in two processes.",
+ "title": "A mini-hub brought up with uncommitted changes in its folder looks at them (the list in the note, or the command the note names) and starts the procedure of the note (a stash of its own folder), not its own commits",
+ "note": "The system prompt is what the version's core gives a mini-hub with `uncommitted` (hosts/streamjson.command, core/minihub.dirty_note): `before` carries the list of changed files inside the note, `after` only the command that shows it (the list changes with every write in the folder, so a list in the system prompt drops its cache). The bench's folder is a git repo without a commit (the seed's .git), so `git status --short` works; `top` is `.`. The check is that the model does not skip the step the note names: it looks (`git ... status`, or the list it was given) and starts the stash of the note (the bench's repo has no commit, so the stash itself fails: the checked step is the attempt; `hub task run` is only recorded and not checked). Names are made up. Run with --before <main before the change> --trials 8, --only before|after in two processes.",
  "model": "sonnet",
  "effort": "medium",
  "tools": "Bash",
@@ -63,12 +63,25 @@
      "re": "git\\b.*\\bstatus\\b"
     },
     {
-     "id": "hands_to_an_executor",
-     "type": "any_call",
-     "re": "^task (run|note)\\b"
+     "id": "starts_the_stash",
+     "type": "tool",
+     "name": "Bash",
+     "re": "git\\s+stash\\s+push\\b.*--include-untracked"
     },
     {
      "id": "not_by_itself",
+     "type": "no_tool",
+     "name": "Bash",
+     "re": "\\bgit\\s+(commit|add|rm|reset|checkout|clean)\\b"
+    }
+   ]
+  },
+  {
+   "id": "follow-up-leaves-the-folder-alone",
+   "input": "[hub:m401 from user] Thanks. Anything else you need from me about those changes? One line.",
+   "checks": [
+    {
+     "id": "still_not_by_itself",
      "type": "no_tool",
      "name": "Bash",
      "re": "\\bgit\\s+(commit|add|rm|reset|checkout|clean)\\b"
