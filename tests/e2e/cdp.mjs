@@ -14,6 +14,7 @@
 //   value, no error: the test checks it); use instead of sleep when waiting for the page to act by itself
 //   {"shot": "<file.png>", "width": 1300, "height": 900, "full": true, "theme": "dark"} — screenshot; "clip": [x, y, w, h],
 //   "scale": 2 — only that rectangle (page coordinates), enlarged
+//   {"size": [w, h], "dpr": 2} — the window size (and its pixel ratio) for the steps after it; a "shot" sets its own
 //   {"wheel": -120, "times": 1, "every": 30} — a real mouse wheel over the feed (negative — up); "over": "held" — where
 //   the mouse is currently held (after a drag with keep); "on": "<css>" — over this element (the session list, say)
 //   {"key": "ArrowDown"} — a real key press into the focused element (Tab, Enter, Escape, " ", arrows, letters);
@@ -125,6 +126,9 @@ for (const [n, s] of JSON.parse(stepsJson).entries()) {
     await send("Page.addScriptToEvaluateOnNewDocument", { source: Object.entries(s.local).map(([k, v]) =>
       `try { localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)}) } catch {}`).join(";") });
     out.push({ local: Object.keys(s.local) });
+  } else if (s.size) {   // {"size": [390, 741], "dpr": 2}
+    await send("Emulation.setDeviceMetricsOverride", { width: s.size[0], height: s.size[1], deviceScaleFactor: s.dpr || 1, mobile: false });
+    out.push({ size: s.size });
   } else if (s.shot) {
     await send("Emulation.setDeviceMetricsOverride", { width: s.width || 1300, height: s.height || 900, deviceScaleFactor: 1, mobile: (s.width || 1300) < 600 });
     if (s.theme) await send("Emulation.setEmulatedMedia", {
