@@ -1190,6 +1190,8 @@ def _apply(st, ev, actions):
                     hook_sess["turn_also"] = left
                 else:
                     hook_sess.pop("turn_also")
+        if data.get("unread") and (st["sessions"].get(ev.get("entity")) or {}).get("run_unread"):
+            _run_outcomes_back(st, st["sessions"][ev["entity"]], ev["ts"], only=data["unread"])
         replied = {d["id"] for d in st["delegations"].values() if d["state"] == "replied"}
         cut_task = (st["sessions"].get(ev.get("entity")) or {}).get("delegation")
         # who else tells the owner this result: before the reply, it moves the task and the askers
@@ -8873,12 +8875,19 @@ def _runs_into_turn(st, sess, ts, actions):
             _run_into_turn(st, m, run, ts, actions)
 
 
-def _run_outcomes_back(st, sess, ts):
+def _run_outcomes_back(st, sess, ts, only=None):
     """The process of a Codex session went (it crashed, it was relaunched — at the end of the turn too) or /clear began
     a new thread before Codex read the run outcomes the core put into its turn (run_unread): they go back to the queue,
     as they would have waited without the insertion. An executor's stop withdraws them before this
-    (session.stop_requested): nobody will read them."""
-    for mid in sess.pop("run_unread", None) or ():
+    (session.stop_requested): nobody will read them. only — the ones an interrupted turn dropped, as the host names them
+    in its result (hosts/codex.py _unread): the rest still wait to be read."""
+    held = sess.pop("run_unread", None) or ()
+    left = [mid for mid in held if only is not None and mid not in only]
+    if left:
+        sess["run_unread"] = left
+    for mid in held:
+        if mid in left:
+            continue
         m = st["messages"].get(mid)
         if m and m["session"] == sess["name"] and m["state"] == "delivered":
             _msg_move(m, "_unread_back", ts)

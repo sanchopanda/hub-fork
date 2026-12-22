@@ -45,6 +45,25 @@ class HostSeams(unittest.TestCase):
         self.assertEqual(seen, [("maps", "item/started", "c1"), ("maps", "item/completed", "r1")])
         self.assertEqual([f[0] for f in facts], ["turn.tool", "x.fact"])
 
+    def test_an_interrupted_turn_names_the_insertions_it_dropped(self):
+        for status, read, lost in (("interrupted", (), ["m7", "m8"]), ("interrupted", ("m7",), ["m8"]), ("completed", (), [])):
+            with self.subTest(status=status, read=read):
+                host, proc, popen = bare_host()
+                host.alive, host.mod_input, proc.turn = lambda name: True, lambda name, text, message: text, "T1"
+                for mid in ("m7", "m8"):
+                    host.type("maps", f"[hub:{mid}] text", message=mid)
+                for call in sent(popen, "turn/steer"):
+                    host._line("maps", {"id": call["id"], "result": {"turnId": "T1"}})
+                for mid in read:
+                    host._line("maps", {"method": "item/started", "params": {"threadId": "P", "item": {
+                        "type": "userMessage", "id": "u", "content": [{"type": "text", "text": f"[hub:{mid}] text"}]}}})
+                facts = host._line("maps", {"method": "turn/completed", "params": {
+                    "threadId": "P", "turn": {"id": "T1", "status": status}}})
+                result = next(f[2] for f in facts if f[0] == "turn.result")
+                self.assertEqual(result.get("unread", []), lost)
+                self.assertEqual([host.type("maps", "again", message=m) for m in ("m7", "m8")],
+                                 ["sent" if m in lost else "already sent" for m in ("m7", "m8")])
+
     def test_interrupt_seam_runs_without_a_turn(self):
         host, proc, popen = bare_host()
         host.alive = lambda name: True

@@ -201,6 +201,8 @@ class CodexProcess(StreamProcess):
         self.start_params = None
         self.refused = {}              # id of an input list -> how many times Codex refused turn/start|steer with it
         self.message_of = {}           # id of an input list -> the core's message id it carries (type)
+        self.steered = set()           # messages Codex took as turn/steer and has not reported reading (userMessage)
+        self.heard = set()             # messages the running turn reported reading
         self.had_input = False         # the running turn took input (userMessage): not a compaction turn
         self.turn_extra = {"additionalContext": {}}   # the slices' parameters of the next turn/start (module docstring)
         self.items = {}                # fileChange steps of the running turn by id: their approval names no files (codex_rules)
@@ -569,6 +571,9 @@ class CodexHost(StreamHost):
                 prompt = "\n".join(c.get("text", "") for c in item.get("content") or [] if c.get("type") == "text")
                 from hooks.hub_hook import translate   # not at import: the hosts package imports without hooks/ (smoke step)
                 facts.append(translate({"hook_event_name": "UserPromptSubmit", "prompt": prompt}))
+                read = {facts[-1][-1].get("marker"), *(facts[-1][-1].get("also") or [])}
+                proc.heard |= read
+                proc.steered -= read
             elif kind == "agentMessage" and method == "item/completed" and _questions(item):
                 # a question — as a card; its text goes neither into the feed as a remark nor into the turn's result (as
                 # AskUserQuestion with Claude): the feed would show it twice, the watcher would mark "awaits you" a second time
@@ -615,7 +620,7 @@ class CodexHost(StreamHost):
                 "is_error": status != "completed", "duration_ms": turn.get("durationMs"), "turns": 1,
                 "cost_usd": None, "tokens_in": proc.spent[0], "tokens_out": proc.spent[1],
                 **({"context": last["inputTokens"]} if last.get("inputTokens") else {}),   # the length — the last call
-                **codex_limits.result(proc, turn)}))
+                **codex_limits.result(proc, turn), **self._unread(proc, status)}))
             proc.spent = [0, 0]
             facts += [f for done in seams("turn_done") for f in done(proc, name, turn)]
             self._flush(proc)
@@ -704,8 +709,23 @@ class CodexHost(StreamHost):
             self._flush(proc)
         elif method == "turn/steer":
             proc.refused.pop(id(params["input"]), None)
-            proc.message_of.pop(id(params["input"]), None)
+            message = proc.message_of.pop(id(params["input"]), None)
+            if message and message not in proc.heard:
+                proc.steered.add(message)
         return []
+
+    @staticmethod
+    def _unread(proc, status):
+        """The turn ended. An interrupted one drops the insertions it took and did not read (0.179: no userMessage, and the
+        next turn's request does not carry them); any other reads them first. They are named in the result ("unread"), and
+        their ids are forgotten, so that the core may type them again. One whose turn/steer is not answered yet is not
+        among them: its refusal starts a turn with it (_again)."""
+        lost = sorted(proc.steered) if status == "interrupted" else []
+        proc.steered, proc.heard = set(), set()
+        if not lost:
+            return {}
+        proc.sent.difference_update(lost)
+        return {"unread": lost}
 
     def _again(self, name, proc, method, inp, msg):
         """A refused input goes back to the front of the queue — a race with a turn's start or end; at most RETRIES
