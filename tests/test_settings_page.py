@@ -288,7 +288,7 @@ class Endpoint(unittest.TestCase):
                     raise RuntimeError("dictionary changed size during iteration")
                 return super().items()
         state = {"sessions": Busy(maps={"role": "agent", "state": "idle"}, w={"role": "worker"})}
-        web = SimpleNamespace(tail=SimpleNamespace(reader=SimpleNamespace(state=state)))
+        web = SimpleNamespace(state_dir=None, tail=SimpleNamespace(reader=SimpleNamespace(state=state)))
         rows = server.Web.settings_view(web, {}, "en")
         self.assertEqual([r["agent"] for r in rows if r["key"].endswith(".model") and "agent" in r], ["maps"])
         state["sessions"].left = 99                                                    # busy for good: the last list, not none
@@ -300,7 +300,7 @@ class Endpoint(unittest.TestCase):
         from unittest import mock
         from core import packaged
         from modules.web import server
-        web = SimpleNamespace(tail=SimpleNamespace(reader=SimpleNamespace(state={"sessions": {}})),
+        web = SimpleNamespace(state_dir=None, tail=SimpleNamespace(reader=SimpleNamespace(state={"sessions": {}})),
                               t=lambda key, **kw: key)
         keys = lambda: [r["key"] for r in server.Web.settings_view(web, {}, "en")]   # noqa: E731
         self.assertNotIn("update.manual", keys())                                       # from git: it does nothing

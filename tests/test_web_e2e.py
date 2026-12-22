@@ -11897,7 +11897,7 @@ class PageInChrome(test_web.WebTest):
         got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/central"},
                         {"until": f"{btn}?.innerText === 'Opus'"}, {"sleep": 300}, toggle, {"sleep": 300},
                         {"eval": rows}, {"eval": "document.querySelector('.stat-eff .menu-btn').innerText"}, shot)
-        self.assertEqual(json.loads(got[5]["eval"]), [["Sonnet", "false"], ["Opus", "true"]])
+        self.assertEqual(json.loads(got[5]["eval"]), [["Sonnet 5.5", "false"], ["Opus", "true"]])
         self.assertEqual(got[6]["eval"], "medium")   # not the old Codex's level
         got = self.page({"eval": "(document.querySelector('.stat-mod .menu [role=menuitem]').click(), 1)"},
                         {"until": "document.querySelectorAll('.eng-dlg .eng-prov').length === 4"},

@@ -107,7 +107,8 @@ function current(s) {
     const first = listFor(s)?.[0];
     if (first) return { label: first.label, short: providerOf(s) !== "claude" ? first.label : shortTitle(first.id), marked: first.id, now: first.id };
   }
-  return { label: modelTitle(now), short: shortTitle(now), marked: own, now };
+  const named = listFor(s)?.find((m) => m.id === now)?.label || modelTitle(now);   // the engine's own name for the choice (its version)
+  return { label: named, short: named.replace(/ \(1M\)$/, ""), marked: own, now };
 }
 export const modelLabel = (s) => current(s).label;
 
