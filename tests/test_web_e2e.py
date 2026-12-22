@@ -934,6 +934,21 @@ class PageInChrome(test_web.WebTest):
         self.assertTrue(got[0]["until"])
         self.assertTrue(got[1]["until"])
 
+    def test_a_page_over_plain_http_from_another_address_keeps_its_stream_in_the_background(self):
+        # opened by the machine's address in the home network the page is not a secure context: no Web Locks, so tabs cannot
+        # agree who leads. Such a tab keeps its stream as before, and its title still counts the questions
+        self.ev("session.requested", "a", session_id="s-a", cwd="/w", channel="cli", owner=True)
+        self.ev("session.started", "a", session_id="s-a")
+        self.ev("turn.started", "a", marker=None, prompt_head="x")
+        plain = "Object.defineProperty(Navigator.prototype, 'locks', { configurable: true, get: () => undefined });"
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a", "init": plain + self.TABS},
+                        {"until": "document.title === 'Hub'", "ms": 15000}, {"eval": "navigator.locks === undefined"},
+                        {"eval": self.HIDE}, {"sleep": 1000}, {"eval": self.OPEN})
+        self.assertEqual([got[2]["eval"], got[-1]["eval"]], [True, 1])
+        self.ev("permission.requested", "a", request_id="r1", tool="Bash", input={"command": "ls"})
+        got = self.page({"until": "document.title === '(1) Hub'", "ms": 15000}, {"eval": self.SHOW}, {"sleep": 500}, {"eval": self.OPEN})
+        self.assertEqual([got[0]["until"], got[-1]["eval"]], [True, 1])
+
     def test_back_in_a_tab_that_let_its_stream_go_the_new_has_its_border(self):
         # the session was open and read, the tab let its stream go in the background, a result came: back in front the
         # "New" border is built from the fresh snapshot (the old one knew no new), and the result is not marked read unseen
@@ -25997,6 +26012,82 @@ class PageInChrome(test_web.WebTest):
                         {"eval": press}, {"until": "!!window.__n", "ms": 5000}, {"eval": "window.__n"})
         # [full, chat only]: open and close in the chat; another menu of the chat; a row's; the chat's over the row's; its close
         self.assertEqual(got[-1]["eval"], [[0, 1], [0, 1], [0, 1], [1, 0], [1, 0], [0, 1]])
+
+    def test_a_header_button_kept_while_the_model_and_the_engine_change_acts_on_the_session_as_it_is_now(self):
+        # the header keeps a node whose markup did not change: the session gets another model, then another engine, the header
+        # looks the same — "Stop" and "More" built before that still act, and the menus say what the session has now
+        self.seed_engine_catalogs()
+        own = {"channel": "cli", "owner": True}
+        self.ev("session.requested", "a", session_id="s-a", cwd="/w", **own)
+        self.ev("session.model_set", "a", model="opus", **own)
+        self.ev("session.started", "a", session_id="s-a")
+        self.ev("session.info", "a", model="claude-opus-5-5")
+        self.ev("turn.started", "a", marker=None, prompt_head="x")
+        shown = "document.querySelector('.stat-mod .menu-btn .mod-long')?.textContent"
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a"}, {"until": f"{shown} === 'Opus 5.5' && !!document.querySelector('.head .menu-btn')", "ms": 10000},
+                        {"sleep": 500}, {"eval": "[window.__more, window.__stop] = [document.querySelector('.head .menu-btn'), "
+                                                 "[...document.querySelectorAll('.head > .btn')].find((b) => b.textContent === 'Stop')], !!window.__stop"})
+        self.assertTrue(got[1]["until"] and got[3]["eval"], got)
+        kept = "[window.__more.isConnected, window.__stop.isConnected]"
+        self.ev("session.model_set", "a", model="sonnet", **own)
+        got = self.page({"until": f"{shown} === 'Sonnet 5.5'", "ms": 10000}, {"eval": kept})
+        self.assertEqual([got[0]["until"], got[1]["eval"]], [True, [True, True]])
+        self.ev("session.model_set", "a", model="agy/gemini-4-neon", **own)
+        rows = "[...document.querySelectorAll('.stat-mod .menu [role=menuitemcheckbox]:not(.mod-eff)')].map((b) => [b.textContent, b.getAttribute('aria-checked')])"
+        on = "[...document.querySelectorAll('.eng-dlg .eng-opt.on')].map((b) => b.textContent)"
+        got = self.page({"until": f"{shown} === 'Gemini 4 Neon'", "ms": 10000}, {"eval": kept},
+                        {"eval": "(window.__stop.click(), 1)"}, {"sleep": 500},
+                        {"eval": "(window.__more.click(), 1)"}, {"until": "!!document.querySelector('.head .menu')", "ms": 5000},
+                        {"eval": "(document.querySelector('.stat-mod .menu-btn').click(), 1)"}, {"until": "!!document.querySelector('.stat-mod .menu')", "ms": 5000},
+                        {"eval": "!document.querySelector('.head .menu')"}, {"eval": rows},
+                        {"eval": "(document.querySelector('.stat-mod .menu [role=menuitem]').click(), 1)"},
+                        {"until": "document.querySelectorAll('.eng-dlg .eng-opt').length > 4", "ms": 8000}, {"eval": on})
+        self.assertEqual([got[0]["until"], got[1]["eval"]], [True, [True, True]])
+        self.assertEqual([e["entity"] for e in self.spooled() if "interrupt" in e["type"]], ["a"])
+        self.assertTrue(got[5]["until"] and got[7]["until"] and got[8]["eval"], got)
+        self.assertEqual(got[9]["eval"], [["Gemini 4 Neon", "true"], ["Orchestrator", "false"]])
+        self.assertEqual(got[12]["eval"][:2], ["Antigravity", "Gemini 4 Neon"])
+
+    def test_an_engine_and_a_pin_chosen_under_the_field_reach_the_list_on_the_left_with_the_next_snapshot(self):
+        # a press under the message field redraws only the chat; the row of the session and the engines' limits on the left
+        # follow with the snapshot that carries the choice, without a reload
+        self.seed_engine_catalogs()
+        cfg = os.path.join(self.state, "hub.json")
+        with open(cfg, "w") as f:
+            f.write("{}")
+        self.enterContext(mock.patch.dict(os.environ, {"HUB_CONFIG": cfg}))
+        own = {"channel": "cli", "owner": True}
+        for p, used in (("claude", .62), ("agy", .84)):
+            self.ev("limits.read", None, provider=p, windows=[{"key": "five_hour", "used": used, "resets": time.time() + 8000}],
+                    error=None, channel="core", owner=False)
+        self.ev("session.requested", "a", session_id="s-a", cwd="/w", **own)
+        self.ev("session.started", "a", session_id="s-a")
+        self.ev("session.info", "a", model="claude-opus-5-5")
+        counts = "Object.fromEntries([...document.querySelectorAll('#limbar .limplate')].map((e) => [e.dataset.provider, e.querySelector('.limcount').textContent]))"
+        menu = {"eval": "(document.querySelector('.stat-mod .menu-btn').click(), 1)"}
+        press = lambda text: {"eval": f"([...document.querySelectorAll('.eng-dlg .eng-opt')].find((x) => x.textContent === {json.dumps(text)}).click(), 1)"}
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a"}, {"until": "!!document.querySelector('.stat-mod .menu-btn') && !!document.querySelector('#limbar .limplate')", "ms": 10000},
+                        {"eval": "window.__same = 1"}, {"eval": counts}, menu, {"until": "document.querySelectorAll('.stat-mod .menu-pin').length === 2", "ms": 5000},
+                        {"eval": "([...document.querySelectorAll('.stat-mod .menu-pin')].find((b) => b.dataset.model === 'sonnet').click(), 1)"},
+                        {"until": "document.querySelector('.stat-mod .menu-pin')?.dataset.model === 'sonnet'", "ms": 8000},   # the pinned one goes first
+                        {"eval": "(document.querySelector('.stat-mod .menu [role=menuitem]').click(), 1)"},
+                        {"until": "document.querySelectorAll('.eng-dlg .eng-opt').length > 4", "ms": 8000}, press("Antigravity"), {"sleep": 200},
+                        {"eval": "(document.querySelector('.eng-foot .btn:not(.ghost)').click(), 1)"}, {"sleep": 800})
+        self.assertEqual((got[3]["eval"]["claude"], got[3]["eval"]["agy"]), ("1", "0"))
+        self.assertTrue(got[5]["until"] and got[7]["until"] and got[9]["until"], got)
+        with open(cfg) as f:
+            self.assertEqual(json.load(f).get("model_pins"), {"claude": ["sonnet"]})
+        self.assertEqual([e["data"]["model"] for e in self.spooled() if e["type"] == "session.switch_requested"], ["agy/gemini-4-neon"])
+        self.ev("session.model_set", "a", model="agy/gemini-4-neon", **own)   # as the core does with the request
+        self.ev("session.started", "a", session_id="s-a")
+        self.ev("session.info", "a", host="agy", model="gemini-4-neon")
+        self.ev("turn.started", "a", marker=None, prompt_head="x")
+        got = self.page({"until": f"(({counts}).agy === '1') && (({counts}).claude === '0')", "ms": 10000},
+                        {"until": "!!document.querySelector('#list li[data-s=\"a\"] .spin')", "ms": 5000},
+                        {"eval": "[window.__same, document.querySelector('.stat-mod .menu-btn .mod-long').textContent]"})
+        self.assertTrue(got[0]["until"] and got[1]["until"], got)
+        self.assertEqual(got[2]["eval"][0], 1)   # the same page, not reloaded
+        self.assertTrue(got[2]["eval"][1].startswith("Gemini 4 Neon"), got)
 
     def test_a_phone_going_from_the_list_to_a_page_does_not_dissolve_the_page_over_a_blank_screen(self):
         # main is not on the screen while the phone shows the list, so its 140 ms dissolve starts from nothing: the list was gone
