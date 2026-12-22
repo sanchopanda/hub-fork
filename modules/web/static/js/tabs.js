@@ -26,6 +26,7 @@ export function lead(onLead) {
 export function setLive(on) {
   live = on;
   heard = null;
+  told = null;   // the count other tabs hold may be older than the one this tab told: the next one is shared in any case
   if (!on) channel?.postMessage({ ask: 1 });
 }
 
