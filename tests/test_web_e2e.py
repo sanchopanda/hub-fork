@@ -11977,6 +11977,27 @@ class PageInChrome(test_web.WebTest):
         self.assertEqual(len(json.loads(got[17]["eval"])), 20)
         self.assertIn("Pinned", got[18]["eval"])
 
+    def test_the_model_window_names_an_executor_on_the_setting_only_for_another_provider(self):
+        # its model came from the owner's setting for executors: a change inside the provider leaves it (core/switch.followers)
+        self.seed_engine_catalogs()
+        self.ev("owner.settings", timezone="UTC", channel="core", pairs={"normal": {"model": "sonnet", "effort": "high"}})
+        self.ev("session.requested", "lead", session_id="s-l", cwd="/w", channel="cli", owner=True, role="agent", about="Lead")
+        self.ev("session.started", "lead", session_id="s-l")
+        self.ev("session.info", "lead", model="claude-opus-5-5")
+        self.ev("session.requested", "e1", session_id="s-e1", cwd="/w/e1", executor=True, raised_by="lead")
+        self.ev("session.started", "e1", session_id="s-e1")
+        text = "document.querySelector('.eng-dlg .eng-follow').innerText"
+        press = lambda text_: ("(() => { const b = [...document.querySelectorAll('.eng-dlg .eng-opt')].find((x) => "   # noqa: E731
+                               f"x.textContent === {json.dumps(text_)}); b.click(); return 1; }})()")
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/lead"}, {"until": "document.querySelector('.stat-mod .menu-btn')"},
+                        {"eval": "(document.querySelector('.stat-mod .menu-btn').click(), 1)"}, {"sleep": 300},
+                        {"eval": "(document.querySelector('.stat-mod .menu [role=menuitem]').click(), 1)"},
+                        {"until": "document.querySelector('.eng-dlg .eng-follow-line')", "ms": 8000},
+                        {"eval": text}, {"eval": press("Antigravity")}, {"eval": text}, {"eval": press("Claude")}, {"eval": text})
+        self.assertNotIn("e1", got[6]["eval"])
+        self.assertIn("Will follow: 1 active — e1", got[8]["eval"])
+        self.assertNotIn("e1", got[10]["eval"])
+
     def test_the_model_window_says_who_follows_and_asks_about_the_pinned_ones(self):
         # the choice goes down to the executors a session raised: the line under the rows names the ones that follow, a
         # session the owner chose a model for himself is asked (marked beforehand), "Move all" and Apply send the answers
