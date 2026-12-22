@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 import platforms
 
@@ -167,6 +168,64 @@ class CodexHostTest(unittest.TestCase):
         self.until(lambda: self.delivered(mid) and any("after the crash" in t for t in self.said("a")))
         self.assertTrue(any("after the crash" in t and "remembers" in t for t in self.said("a")), self.said("a"))
         self.assertEqual(self.sess("a").get("session_id"), "sid-a")   # the core keeps its own session id, the Codex thread is the host's
+
+    def resumes(self):
+        with open(self.calls, encoding="utf-8") as f:
+            return [c["params"] for c in map(json.loads, f) if c["method"] == "thread/resume"]
+
+    def restart_with_calls(self, **env):
+        self.calls = os.path.join(self.state, "calls.jsonl")
+        self.hub.host.kill_server()
+        self.hub = self.new_hub({"FAKE_CODEX_CALLS": self.calls, **env})
+        self.hub.start()
+
+    def test_resume_does_not_ask_for_the_history(self):
+        # thread/resume answers the whole conversation as thread.turns unless excludeTurns: true: a session's 5.6 GB
+        # rollout became one line of that size in hubd (OOM), while the host reads only the thread id, model and cwd
+        self.restart_with_calls(FAKE_RESUME_PAD="200000")
+        self.codex_session("a")
+        for text in ("first", "second"):
+            mid = self.send("a", text)
+            self.until(lambda: self.delivered(mid) and self.sess("a")["state"] == "idle")
+        self.send("a", "/crash")
+        self.until(lambda: self.events("session.exited", "a"))
+        self.until(lambda: self.sess("a").get("state") == "idle" and self.events("session.started", "a", source="resume"))
+        (params,) = self.resumes()
+        self.assertIs(params.get("excludeTurns"), True)
+        mid = self.send("a", "after the crash")   # the conversation is restored from the thread, not from the answer
+        self.until(lambda: self.delivered(mid) and any("after the crash" in t for t in self.said("a")))
+        self.assertTrue(any("after the crash" in t and "remembers" in t for t in self.said("a")), self.said("a"))
+
+    def test_the_second_resume_after_an_active_writer_refusal_keeps_the_flag(self):
+        # the account pool: the previous process still writes the thread — the same thread is asked again in a moment
+        self.restart_with_calls(FAKE_RESUME_WRITER_ONCE="1")
+        with mock.patch("hosts.codex.WRITER_WAIT", 0.1):
+            self.codex_session("a")
+            mid = self.send("a", "first")
+            self.until(lambda: self.delivered(mid) and self.sess("a")["state"] == "idle")
+            self.send("a", "/crash")
+            self.until(lambda: self.events("session.exited", "a"))
+            self.until(lambda: self.sess("a").get("state") == "idle" and self.events("session.started", "a", source="resume"))
+        first, again = self.resumes()
+        self.assertEqual((first.get("excludeTurns"), again.get("excludeTurns")), (True, True))
+        self.assertEqual(first["threadId"], again["threadId"])
+
+    def test_the_fake_codex_answers_the_history_unless_excluded(self):
+        # the fake is the proof of the two tests above: without excludeTurns the answer carries every turn
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, "fake-threads"))
+            with open(os.path.join(tmp, "fake-threads", "t1.json"), "w") as f:
+                json.dump(["one", "two", "three"], f)
+            ask = "".join(json.dumps(m) + "\n" for m in (
+                {"id": 0, "method": "initialize", "params": {}},
+                {"id": 1, "method": "thread/resume", "params": {"threadId": "t1"}},
+                {"id": 2, "method": "thread/resume", "params": {"threadId": "t1", "excludeTurns": True}}))
+            out = subprocess.run([sys.executable, FAKE_CODEX], input=ask, capture_output=True, text=True, timeout=30,
+                                 env={**os.environ, "CODEX_HOME": tmp, "FAKE_RESUME_PAD": "1000"}).stdout
+        by = {m["id"]: m for m in map(json.loads, out.splitlines()) if "id" in m}
+        self.assertEqual(len(by[1]["result"]["thread"]["turns"]), 3)
+        self.assertGreater(len(json.dumps(by[1])), 3000)
+        self.assertNotIn("turns", by[2]["result"]["thread"])
 
     def test_resume_failure_does_not_start_a_new_conversation(self):
         # a thread/resume failure other than "no such conversation" (network, sign-in) — no new thread with an empty history

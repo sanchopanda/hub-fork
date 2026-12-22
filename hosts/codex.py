@@ -484,7 +484,11 @@ class CodexHost(StreamHost):
         # MCP: the thread's map (the hub's grants) merges with Codex's native config (the hub's CODEX_HOME, the
         # project's .codex/config.toml), as in a terminal — a native server does not stop the launch
         if thread:
-            proc.call("thread/resume", {**params, "threadId": thread})
+            # excludeTurns: without it the answer is the whole conversation as thread.turns — one line of the rollout's
+            # size (a 5.6 GB thread: hubd read it whole and ran out of memory), and only thread.id, model and cwd are
+            # read from it (_response); the field is in 0.162.1, the oldest this host works with. RESUME_AGAIN sends
+            # the same params
+            proc.call("thread/resume", {**params, "threadId": thread, "excludeTurns": True})
         else:
             proc.call("thread/start", params)
         return "spawned"

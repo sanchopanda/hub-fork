@@ -260,7 +260,23 @@ class Fake:
             else:   # a thread file of the real Codex (a copy in $CODEX_HOME/sessions): the user messages are the history
                 self.history = rollout_history(rollout)
             self.thread = params["threadId"]
-            self.out({"id": rid, "result": {"thread": self.thread_obj(params), "model": params.get("model") or "gpt-x",
+            if os.environ.get("FAKE_RESUME_WRITER_ONCE"):   # the account pool: the previous process still writes the thread
+                seen = os.path.join(THREADS, "writer-refused")
+                os.makedirs(THREADS, exist_ok=True)
+                if not os.path.exists(seen):
+                    open(seen, "w").close()
+                    self.out({"id": rid, "error": {"code": -32600, "message": "thread has an active writer"}})
+                    return
+            thread = self.thread_obj(params)
+            if not params.get("excludeTurns"):
+                # like the real codex (0.162.1, 0.167.0): thread/resume answers the whole history as thread.turns — a
+                # multi-gigabyte line for a long conversation; excludeTurns: true leaves it empty. FAKE_RESUME_PAD —
+                # the extra bytes of each turn (a long conversation in small).
+                pad = "x" * int(os.environ.get("FAKE_RESUME_PAD") or 0)
+                thread["turns"] = [{"id": f"turn-{i}", "status": "completed", "items": [
+                    {"type": "userMessage", "id": f"item-{i}", "content": [{"type": "text", "text": text + pad}]}]}
+                    for i, text in enumerate(self.history)]
+            self.out({"id": rid, "result": {"thread": thread, "model": params.get("model") or "gpt-x",
                                             "cwd": params.get("cwd"), "approvalPolicy": params.get("approvalPolicy"),
                                             "sandbox": {"type": "dangerFullAccess"}, "modelProvider": "openai",
                                             "approvalsReviewer": "user"}})

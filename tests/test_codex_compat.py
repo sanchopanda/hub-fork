@@ -211,6 +211,7 @@ class HostCalls(unittest.TestCase):
         self.assertIn("workspace-write", params["thread/start"]["sandbox"])
         self.assertEqual(params["account/login/start"]["type"], {"chatgptDeviceCode"})
         self.assertIn("threadId", params["thread/resume"])   # {**params, "threadId": …}
+        self.assertIn("excludeTurns", params["thread/resume"])   # the answer without the whole history (a field of 0.162.1)
         self.assertTrue({"initialize", "error"} <= methods)   # no "/" in the name, checked all the same
 
     def test_a_new_call_in_a_host_file_is_checked(self):
