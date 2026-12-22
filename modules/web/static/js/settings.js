@@ -5,7 +5,7 @@
 // tabs (hub.addSettings). Tabs with their own state (a search field, plugin tabs)
 // are built once and not reset by new core snapshots.
 import { aboutSection, localEditsBand } from "./updates.js";
-import { el, icon } from "./dom.js";
+import { el, icon, placeNodes } from "./dom.js";
 import { S, render, BRIEF, setBrief, setShortPaths, setFeedAtEnd, foldOn } from "./state.js";
 for (const e of ["hub-modules", "hub-plugins", "hub-about"]) window.addEventListener(e, () => { if (S.selected === ":settings") render(); });
 import { toList } from "./dialogs.js";
@@ -24,6 +24,7 @@ import { t } from "./i18n.js";
 import { keepOpen } from "./keepopen.js";
 
 const TAB = "hub.settingsTab";
+const shells = {};   // id -> the .feed and .feed-inner of a kept tab
 const keep = {};   // id -> tab node that is not rebuilt with a snapshot
 let pendingTabFocus = null;   // the focused tab — across several re-renders until the next frame
 let pendingEngine = null;   // old links lead to the corresponding card, including on a narrow screen
@@ -42,7 +43,7 @@ const builtinTabs = () => [
     : [{ id: "secrets", title: t("web.settings.tab.secrets"), make: secretsSection, keep: true, refresh: refreshSecrets }]),
   // the hub bus (spec hubbus/ux §3.2): always here — without it the feature cannot be found
   { id: "hubs", title: t("web.settings.tab.hubs"), make: hubsSection, keep: true, refresh: refreshHubs },
-  { id: "plugins", title: t("web.settings.tab.plugins") + ((S.snap.plugins || []).some((p) => p.warning && !p.disabled) ? " ·" : ""), make: pluginsSection },
+  { id: "plugins", title: t("web.settings.tab.plugins") + ((S.snap.plugins || []).some((p) => p.warning && !p.disabled) ? " ·" : ""), make: pluginsSection, keep: true, refresh: pluginsSection },
   { id: "theme", title: t("web.settings.tab.look"), make: lookSection, keep: true, refresh: refreshLook },   // theme, size, feed — all "in this browser"
 ];
 const tabs = () => [...builtinTabs(), ...settingsTabs()];
@@ -253,13 +254,16 @@ export function settingsView() {
     bar.append(b);
   }
   h.append(back, el("h2", null, t("web.settings.tab.general")), bar);
-  const f = el("div", "feed"), inner = el("div", "feed-inner");
+  // a kept tab sits in the same .feed/.feed-inner on every snapshot: a node carried into a new parent is drawn from scratch,
+  // and a button under a still mouse starts its :hover transition over (the "Hide" of the Plugins notice blinked)
+  const shell = cur.keep ? (shells[cur.id] ||= { f: el("div", "feed"), inner: el("div", "feed-inner") }) : null;
+  const f = shell?.f || el("div", "feed"), inner = shell?.inner || el("div", "feed-inner");
   const node = cur.node || (cur.keep ? (keep[cur.id] ||= cur.make()) : cur.make());
   if (cur.keep && cur.refresh) cur.refresh(node);   // the tab keeps its fields (focus, typed text), values come from the snapshot
   // above every tab: the red band about own edits of the core
-  inner.append(...[localEditsBand(), node].filter(Boolean));
-  f.append(inner);
-  wrap.append(h, f);
+  placeNodes(inner, [localEditsBand(), node].filter(Boolean));
+  placeNodes(f, [inner]);
+  if (!shell) wrap.append(h, f);   // appending would take a kept .feed out of the page and put it back
   if (cur.id === "engines" && pendingEngine) {
     const target = pendingEngine;
     pendingEngine = null;
@@ -272,7 +276,7 @@ export function settingsView() {
     if (bar.isConnected && document.activeElement === document.body)
       [...bar.children].find((b) => b.dataset.settingsTab === focusedTab)?.focus({ preventScroll: true });
   });
-  return wrap;
+  return shell ? { childNodes: [h, f] } : wrap;
 }
 
 // A link at the bottom of the side list; if the browser does not respond, it is visible from here too

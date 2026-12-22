@@ -27978,6 +27978,55 @@ class BoardKeepsCards(PageInChrome):
         self.assertIn("Details about Slice 1: schema", got["detail"]["eval"])
 
 
+class PluginsButtonsKeepUnderMouse(PageInChrome):
+    """Settings > Plugins while the hub works (a snapshot about once a second): the "Hide" button of the notice after an update
+    stays the same node. The tab was put into a new container on every snapshot, so a button under a still mouse started its
+    hover transition over and blinked. (The fork's tab has no "Update all" band.)"""
+
+    # a mouse whatever the machine reports: headless Chrome on Linux has no hover and no fine pointer, and the hover colour is
+    # under (hover: hover) and (pointer: fine); the browser is told its devices (hover 2 = can hover, pointer 4 = fine)
+    CHROME_FLAGS = ("--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4",)
+
+    def test_the_plugins_buttons_under_the_mouse_stay_the_same_nodes_across_snapshots(self):
+        from unittest import mock
+        path = os.path.join(self.state, "plug-blink")
+        os.makedirs(path)
+        cfg = os.path.join(self.state, "hub.json")
+        with open(cfg, "w") as f:
+            json.dump({"extensions": {"cok": {"path": path, "source": "acme/cok", "hub": "^1.3"}}}, f)
+        env = mock.patch.dict(os.environ, {"HUB_CONFIG": cfg})
+        env.start()
+        self.addCleanup(env.stop)
+        self.ev("session.requested", "a", session_id="s-a", cwd=self.state, channel="cli", owner=True)
+        self.ev("session.started", "a", session_id="s-a")
+        init = ("sessionStorage.setItem('hub.pluginNotice', JSON.stringify({ text: 'acme:cok updated', ts: Date.now() }));"
+                " const f0 = window.fetch;"
+                " const ok = (o) => Promise.resolve(new Response(JSON.stringify(o), { headers: { 'Content-Type': 'application/json' } }));"
+                " window.fetch = (u, o) => String(u).startsWith('/api/plugins/updates')"
+                "  ? ok({ updates: { cok: { version: '2.0', unchecked: false, review: { state: 'ok', commit: 'abc1234' } } } }) : f0(u, o);")
+        buttons = {"hide": ".plugin-notice button"}
+        for theme in ("core:clean", "core:classic"):
+            for name, css in buttons.items():
+                with self.subTest(theme=theme, button=name):
+                    self.ev("session.said", "a", text=f"warm {theme} {name}")
+                    for k in range(1, 5):   # a snapshot every 1.4 s: the tab redraws no oftener than once a second
+                        threading.Timer(1.4 * k, self.ev, ["session.said", "a"], {"text": f"tick {theme} {name} {k}"}).start()
+                    got = self.page({"local": {"hub.theme": json.dumps({"id": theme})}}, {"go": "about:blank"},
+                                    {"go": f"http://127.0.0.1:{self.port}/#/settings/plugins", "init": init},
+                                    {"until": f"!!document.querySelector({css!r})", "ms": 10000},
+                                    {"eval": f"window.__btn = document.querySelector({css!r}); window.__redraws = 0;"
+                                             " new MutationObserver(() => { window.__redraws++; }).observe(document.querySelector('#app'),"
+                                             " { childList: true, subtree: true }); 1"},
+                                    {"hover": css},
+                                    # the hover itself starts one transition; one more is the button drawn anew under the mouse
+                                    {"sleep": 400},
+                                    {"eval": "window.__runs = 0; document.addEventListener('transitionrun', (e) => { if (e.target === window.__btn) window.__runs++; }, true); 1"},
+                                    {"sleep": 6500},
+                                    {"eval": f"[window.__btn === document.querySelector({css!r}), window.__btn.isConnected,"
+                                             " window.__btn.matches(':hover'), window.__redraws > 0, window.__runs]"})
+                    self.assertEqual(got[-1]["eval"], [True, True, True, True, 0], got)
+
+
 class InheritedWebTests(unittest.TestCase):
     """A class named whole (`tests.test_web_e2e.PageInChrome`, `...CleanTheme`) loads the tests it inherits from test_web
     too: five of WebTest read snap() of the core's state and were red (KeyError: 'features'), and the tests of PageInChrome
@@ -28015,6 +28064,7 @@ def load_tests(loader, standard, pattern):
     suite.addTests(HubBus(n) for n in HubBus.__dict__ if n.startswith("test"))
     suite.addTests(CleanTheme(n) for n in CleanTheme.__dict__ if n.startswith("test"))
     suite.addTests(BoardKeepsCards(n) for n in BoardKeepsCards.__dict__ if n.startswith("test"))
+    suite.addTests(PluginsButtonsKeepUnderMouse(n) for n in PluginsButtonsKeepUnderMouse.__dict__ if n.startswith("test"))
     suite.addTests(InheritedWebTests(n) for n in InheritedWebTests.__dict__ if n.startswith("test"))
     return suite
 
