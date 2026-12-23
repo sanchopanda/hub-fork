@@ -193,12 +193,15 @@ class Pass(unittest.TestCase):
         self.assertFalse(any(archivefile.compressed(p) for p in self.paths))
         self.assertIs(archivepass.settings(self.dir).get("compress"), False)
 
-    def test_only_the_owner_or_the_hub_compresses_or_decompresses(self):
-        for what in (["compress", "--apply"], ["decompress", "--apply"], ["compact"]):
-            with redirect_stdout(io.StringIO()), mock.patch("sys.stderr", io.StringIO()):
-                self.assertEqual(journalcli.main(what, self.dir, owner_or_hub=False), 1, what)
+    def test_any_session_compresses_and_decompresses_compact_stays_the_owners(self):
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(journalcli.main(["compress", "--apply"], self.dir, owner_or_hub=False), 0)
+        self.assertTrue(all(archivefile.compressed(p) for p in self.paths[:3]))
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(journalcli.main(["decompress", "--apply"], self.dir, owner_or_hub=False), 0)
         self.assertFalse(any(archivefile.compressed(p) for p in self.paths))
-        self.assertFalse(os.path.exists(os.environ["HUB_CONFIG"]))   # the settings untouched
+        with redirect_stdout(io.StringIO()), mock.patch("sys.stderr", io.StringIO()):
+            self.assertEqual(journalcli.main(["compact"], self.dir, owner_or_hub=False), 1)
 
 
 class HubRotation(Pass):

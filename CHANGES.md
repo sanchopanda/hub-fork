@@ -11,7 +11,7 @@ attaches to each session's next message only what it has not seen yet; the page 
   - What it gives: an archive takes about 5 times less space. "Show earlier", `hub show`, `hub show --grep`, spending,
     "Flow", `hub journal compact` and `hub journal scrub` read and rewrite a compressed archive as a plain one.
   - How to turn it on: **Settings → General → Advanced → Keep old journal archives compressed** (`journal.compress` in
-    hub.json), or `hub journal compress` (only counts) and `hub journal compress --apply` (the owner or the hub).
+    hub.json), or `hub journal compress` (only counts) and `hub journal compress --apply`.
     Archives older than `journal.compress_after_days` (7) are compressed, never the newest four; then after every new
     journal a background process takes what has grown old.
   - What stops seeing them: your own scripts and `grep` over `journal-archive/*.jsonl`. A compressed archive is

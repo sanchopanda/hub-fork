@@ -1153,9 +1153,9 @@ hub journal compact [--apply] [--backup]
 hub journal compress [--apply]
 hub journal decompress [--apply]
 : clean old journals (keys, repeats) or gzip archives over a week old; without --apply — only a count
---apply  do it
+--apply  do it; compress also turns journal.compress on, decompress turns it off
 --backup  the old files — to backup/
-@ owner, hub — with --apply
+@ owner, hub, session — scrub --apply, compact: owner, hub
 
 hub market <review|verdict|install|update|remove|search|list> …
 : a plugin by link — through a code review; the rest — synonyms of hub marketplace

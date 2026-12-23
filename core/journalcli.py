@@ -1,5 +1,6 @@
 """`hub journal compact | compress | decompress` — the archives of the journal (core/journal.compact_archives,
-core/archivepass.py). Without --apply each only counts; with it — the owner or the hub only.
+core/archivepass.py). Without --apply each only counts. compact stays the owner's and the hub's; compress and
+decompress are any session's (they change how an archive is kept, not what it holds).
 
 - compact [--apply] [--backup]: every archive but the newest without what rotation repeated.
 - compress [--apply]: the plain archives older than journal.compress_after_days kept as gzip; --apply also turns
@@ -17,16 +18,16 @@ FLAGS = {"compact": {"--apply", "--backup"}, "compress": {"--apply"}, "decompres
 
 
 def main(rest, state_dir, owner_or_hub):
-    """-> the exit code; owner_or_hub: the caller is the owner (a terminal) or the hub's session."""
+    """-> the exit code; owner_or_hub: the caller is the owner (a terminal) or the hub's session (compact asks)."""
     what, flags = rest[0], set(rest[1:])
     if not flags <= FLAGS[what]:
         print(f"hub journal {what} [{'] ['.join(sorted(FLAGS[what]))}]", file=sys.stderr)
         return 2
-    apply = "--apply" in flags
-    if (apply or what == "compact") and not owner_or_hub:
-        print(i18n.t("cli.compact.only_owner" if what == "compact" else "cli.compress.only_owner"), file=sys.stderr)
+    if what == "compact" and not owner_or_hub:
+        print(i18n.t("cli.compact.only_owner"), file=sys.stderr)
         return 1
-    return {"compact": compact, "compress": compress, "decompress": decompress}[what](state_dir, apply, flags)
+    run = {"compact": compact, "compress": compress, "decompress": decompress}[what]
+    return run(state_dir, "--apply" in flags, flags)
 
 
 def compact(state_dir, apply, flags):

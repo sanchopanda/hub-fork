@@ -718,7 +718,6 @@
  "cli.compress.none": "простых архивов старше {days} дн. нет — сжимать нечего",
  "cli.compress.off": "сжатие выключено: архивы остаются простыми",
  "cli.compress.on": "сжатие включено: архивы старше {days} дн. сжимаются после каждой ротации",
- "cli.compress.only_owner": "сжимать и распаковывать архивы журнала может только владелец или хаб",
  "cli.compress.stopped": "остановлено раньше конца — повторите команду позже",
  "cli.contacts.bus_liaison": "шина: {name} (через связного: hub send liaison --to {name} \"…\")",
  "cli.contacts.bus_owner": "шина: {name} ({status})",

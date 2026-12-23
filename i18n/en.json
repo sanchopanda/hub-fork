@@ -698,7 +698,6 @@
  "cli.compress.none": "no plain archive older than {days} days — nothing to compress",
  "cli.compress.off": "compression is off: the archives stay plain",
  "cli.compress.on": "compression is on: archives older than {days} days are compressed after each rotation",
- "cli.compress.only_owner": "only the owner or the hub compresses or decompresses the journal archives",
  "cli.compress.stopped": "stopped early — run the command again later",
  "cli.contacts.bus_liaison": "bus: {name} (through the liaison: hub send liaison --to {name} \"…\")",
  "cli.contacts.bus_owner": "bus: {name} ({status})",
