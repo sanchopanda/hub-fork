@@ -113,7 +113,7 @@ class Crash(unittest.TestCase):
         self.assertEqual(len(here), 1)
         self.assertEqual([n for n in os.listdir(self.folder) if ".conflict-" in n], [])
         st = os.stat(here[0])
-        self.assertLess(abs(st.st_mtime - WHEN), 1)
+        self.assertLess(abs(st.st_mtime - WHEN), 1)   # portable: the time is set with os.utime, kept within a second
         if os.name == "posix":
             self.assertEqual(st.st_mode & 0o777, 0o600)
 

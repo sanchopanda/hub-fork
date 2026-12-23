@@ -216,7 +216,7 @@ class HubRotation(Pass):
         return popen
 
     def files(self):
-        return {p: (os.stat(p).st_ino, os.stat(p).st_size, os.stat(p).st_mtime_ns) for p in self.paths}
+        return {p: (os.stat(p).st_ino, os.stat(p).st_size, os.stat(p).st_mtime_ns) for p in self.paths}   # portable: the same files before and after, ino and size catch a rewrite too
 
     def test_by_default_a_rotation_changes_no_archive_and_starts_no_process(self):
         before = self.files()
