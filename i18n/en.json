@@ -677,6 +677,29 @@
  "cli.compact.none": "the archives repeat nothing — nothing to compact",
  "cli.compact.only_owner": "only the owner or the hub compacts the journal archives",
  "cli.compact.shorter": "the archive got shorter while it was being read",
+ "cli.compress.busy": "a compression pass is already running — run the command again when it ends",
+ "cli.compress.decompress_found": {
+  "one": "{count} archive is compressed; plain, it takes {mb} MB more; to decompress: hub journal decompress --apply",
+  "other": "{count} archives are compressed; plain, they take {mb} MB more; to decompress: hub journal decompress --apply"
+ },
+ "cli.compress.decompress_none": "no archive is compressed — nothing to decompress",
+ "cli.compress.decompressed": {
+  "one": "Decompressed {count} archive: {mb} MB more on disk.",
+  "other": "Decompressed {count} archives: {mb} MB more on disk."
+ },
+ "cli.compress.done": {
+  "one": "Compressed {count} archive: {mb} MB freed.",
+  "other": "Compressed {count} archives: {mb} MB freed."
+ },
+ "cli.compress.found": {
+  "one": "{count} archive older than {days} days can be kept compressed, {mb} MB now; to compress: hub journal compress --apply",
+  "other": "{count} archives older than {days} days can be kept compressed, {mb} MB now; to compress: hub journal compress --apply"
+ },
+ "cli.compress.none": "no plain archive older than {days} days — nothing to compress",
+ "cli.compress.off": "compression is off: the archives stay plain",
+ "cli.compress.on": "compression is on: archives older than {days} days are compressed after each rotation",
+ "cli.compress.only_owner": "only the owner or the hub compresses or decompresses the journal archives",
+ "cli.compress.stopped": "stopped early — run the command again later",
  "cli.contacts.bus_liaison": "bus: {name} (through the liaison: hub send liaison --to {name} \"…\")",
  "cli.contacts.bus_owner": "bus: {name} ({status})",
  "cli.contacts.hub_liaison": " — through the liaison: hub send liaison --to {name} \"…\"",
@@ -6468,6 +6491,10 @@
  "web.settings.group_telegram": "Telegram",
  "web.settings.group_update": "Updates",
  "web.settings.group_voice_reply": "Voice reply in Telegram",
+ "web.settings.journal_compress": "Keep old journal archives compressed",
+ "web.settings.journal_compress_days": "Compress archives older than, days",
+ "web.settings.journal_compress_days_hint": "the last days stay as they are: sessions search them with grep",
+ "web.settings.journal_compress_hint": "gzip of the same bytes, about 5 times smaller; starts after the next new journal",
  "web.settings.language": "Language",
  "web.settings.language_auto": "Automatic",
  "web.settings.language_hint": "Of the page, the Files and new agents' CLAUDE.md. Automatic: the language of your messages; a hub that ran before languages stays Russian; otherwise the browser's.",

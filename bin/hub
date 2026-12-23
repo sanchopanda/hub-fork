@@ -2772,36 +2772,10 @@ def main(argv):
                   + (" " + i18n.t("cli.scrub.backup", path=os.path.join(STATE, "backup")) if backup else ""))
         if short:
             sys.exit(1)
-    elif cmd == "journal" and rest[:1] == ["compact"] and set(rest[1:]) <= {"--apply", "--backup"}:
-        # archives an earlier hub wrote whole (journal.compact_archives): only by this command, owner or hub
-        from core import i18n
-        if (ME or OUTSIDER) and (current()["sessions"].get(ME or "") or {}).get("kind") != "hub":
-            sys.exit(i18n.t("cli.compact.only_owner"))
-        apply, backup = "--apply" in rest, "--backup" in rest
-        short = []
-
-        def no_space(path, need):   # the archive was skipped: the next run will take it again
-            short.append(path)
-            print(i18n.t("cli.scrub.no_space", name=os.path.basename(path), mb=need >> 20))
-        def failed(path, error):
-            short.append(path)
-            print(i18n.t("cli.compact.failed", name=os.path.basename(path), error=error))
-        backup_dir = os.path.join(STATE, "backup", time.strftime("compact-%Y%m%d-%H%M%S")) if backup and apply else None
-        if apply and not backup:   # the archives are rewritten in place: there is no way back
-            print(i18n.t("cli.compact.no_backup"), file=sys.stderr)
-        found = journal.compact_archives(STATE, apply=apply, backup_dir=backup_dir, no_space=no_space, failed=failed)
-        for path, before, after in found:
-            print(i18n.t("cli.compact.archive", name=os.path.basename(path), before=before >> 20, after=after >> 20))
-        before, after = sum(f[1] for f in found), sum(f[2] for f in found)
-        if not found and not short:
-            print(i18n.t("cli.compact.none"))
-        elif not apply:
-            print(i18n.t("cli.compact.found", before=before >> 20, after=after >> 20, free=(before - after) >> 20))
-        elif found:
-            print(i18n.t("cli.compact.done", count=len(found), free=(before - after) >> 20)
-                  + (" " + i18n.t("cli.compact.backup", path=backup_dir) if backup_dir else ""))
-        if short:
-            sys.exit(1)
+    elif cmd == "journal" and rest[:1] in (["compact"], ["compress"], ["decompress"]):   # the archives: core/journalcli.py
+        from core import journalcli
+        sys.exit(journalcli.main(rest, STATE, owner_or_hub=not (ME or OUTSIDER)
+                                 or (current()["sessions"].get(ME or "") or {}).get("kind") == "hub"))
     elif cmd == "modules" and rest[:1] == ["reset"] and len(rest) == 2:   # core modules (core/modules.py)
         put("module.reset", rest[1], {"module": rest[1]})
     elif cmd == "modules" and rest[:1] == ["forget"] and len(rest) == 2:   # core.write: clear the page warning

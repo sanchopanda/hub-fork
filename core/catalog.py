@@ -44,8 +44,9 @@ DEFAULTS = {
     # how many days it stays a link after the card was answered or closed (an open card's number is a link however old)
     "question_links_days": 0,
     # journal.rotate_mb — the rotation threshold; journal.compact_on_rotate — rotation rewrites the archive before the
-    # newest without what it repeats (its intermediate state snapshots go too); off: archives stay whole, as they were
-    "journal": {"compact_on_rotate": False},
+    # newest without what it repeats (its intermediate state snapshots go too); off: archives stay whole, as they were;
+    # journal.compress — archives older than compress_after_days kept as gzip, the same bytes (core/archivepass.py)
+    "journal": {"compact_on_rotate": False, "compress": False, "compress_after_days": 7},
     "browsers": {},                       # name -> a local or remote browser (modules/browser)
     # which Claude Code settings a hub session loads: without user, neither the global CLAUDE.md nor the owner's
     # skills, hooks and plugins (checked 2026-09-30: 154 skills -> 13 built-in); the project one, yes

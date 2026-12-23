@@ -318,3 +318,91 @@ def settle(path):
             return False
     _sync_dir(os.path.dirname(path))
     return True
+
+
+def _chunks(f):
+    while chunk := f.read(BUFFER):
+        yield chunk
+
+
+def compress(path):
+    """The plain archive path kept compressed: path.gz written next to it, decompressed and checked byte for byte against
+    the archive (sha256 and size), given its access and time, put in place under the lock while the archive is still the
+    file that was read; then the plain one goes (Windows refusing — the pair waits: settle). -> bytes freed; None — the
+    .gz came out no smaller than the archive (nothing is replaced, the archive stays plain). Changed: the archive was
+    rewritten meanwhile (scrub, compact) — left as it is; OSError: an archive of 2**32 bytes or more, a .gz already
+    there (settle first), the disk."""
+    gz = _gz(path)
+    st = os.stat(path)
+    if st.st_size >= LIMIT:
+        raise OSError(f"{os.path.basename(path)}: {st.st_size} bytes — too big for gzip's size field")
+    tmp = _temp(gz, "compress")
+    try:
+        with open(path, "rb") as f:
+            want = _write_gz(tmp, _chunks(f))
+        size = os.path.getsize(tmp)
+        if size >= st.st_size:
+            return None
+        if want[1] != st.st_size or _content(tmp, True) != want:
+            raise Damaged(f"{os.path.basename(path)}: the .gz does not read back as the archive")
+        os.chmod(tmp, st.st_mode & 0o7777)
+        os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))   # readers take an archive's time as the time of its events
+        with replacing(path):
+            now = os.stat(path)
+            if (now.st_ino, now.st_size, now.st_mtime_ns) != (st.st_ino, st.st_size, st.st_mtime_ns):
+                raise Changed(f"{os.path.basename(path)}: changed while it was compressed")
+            if os.path.exists(gz):
+                raise OSError(f"{os.path.basename(gz)} is already there")
+            _replace(tmp, gz)
+            tmp = None
+            _sync_dir(os.path.dirname(gz))   # the .gz is on disk before the plain one goes
+            try:
+                os.unlink(path)   # the same file that was read and checked (the lock, ino, size, time)
+            except PermissionError:   # Windows: a reader holds it — the pair waits for the next settle
+                pass
+    finally:
+        if tmp:
+            _drop(tmp)
+    _sync_dir(os.path.dirname(gz))
+    return st.st_size - size
+
+
+def decompress(path):
+    """The archive kept compressed made plain again (the way back to a core that does not read .gz): path written next
+    to it, checked against the .gz (sha256 and size of the content), given its access and time and put in place under
+    the lock while the .gz is still the file that was read; then the .gz goes. -> bytes the plain file takes more; None
+    — the archive is not compressed (nothing to do). Changed: the .gz was replaced meanwhile."""
+    gz = _gz(path)
+    if not settle(path):
+        raise OSError(f"{os.path.basename(path)}: a plain file and a .gz, the plain one held")
+    if not os.path.exists(gz):
+        return None
+    st = os.stat(gz)
+    tmp = _temp(path, "decompress")
+    try:
+        import hashlib
+        digest, n = hashlib.sha256(), 0
+        with open_archive(path) as f, open(tmp, "wb") as out:
+            for chunk in _chunks(f):
+                digest.update(chunk)
+                n += len(chunk)
+                out.write(chunk)
+            out.flush()
+            _sync(out.fileno())
+        if _content(tmp, False) != (digest.hexdigest(), n):
+            raise Damaged(f"{os.path.basename(path)}: the plain file does not read back as the .gz")
+        os.chmod(tmp, st.st_mode & 0o7777)
+        os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))
+        with replacing(path):
+            now = os.stat(gz)
+            if (now.st_ino, now.st_size, now.st_mtime_ns) != (st.st_ino, st.st_size, st.st_mtime_ns):
+                raise Changed(f"{os.path.basename(path)}: changed while it was decompressed")
+            _replace(tmp, path)
+            tmp = None
+            _sync_dir(os.path.dirname(path))
+            os.unlink(gz)
+    finally:
+        if tmp:
+            _drop(tmp)
+    _sync_dir(os.path.dirname(path))
+    return n - st.st_size

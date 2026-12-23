@@ -28,6 +28,10 @@ S = [
     # interface language (core/i18n.py human): empty — automatic (the language of your messages, of the browser); the choices are the ready languages
     ("language", "hub", "enum", "", HUB, False, "language", True, [""] + [x for x in i18n.LANGS if x in i18n.ready()]),
     ("journal.rotate_mb", "hub", "num", 50, HUB, True, "rotate_mb", True, (10, 100)),
+    # old journal archives kept as gzip, the same bytes (core/archivepass.py); off by default — it changes the files
+    # everyone's archive folder holds; the pass runs after the next rotation (or `hub journal compress --apply`)
+    ("journal.compress", "hub", "bool", False, HUB, True, "journal_compress", True, None),
+    ("journal.compress_after_days", "hub", "num", 7, HUB, True, "journal_compress_days", True, (0, 3650)),
     ("web.upload_max_mb", "hub", "num", 200, HUB, True, "upload_max_mb", True, (1, 2048)),
     ("restart_wait_minutes", "hub", "num", 20, HUB, True, "restart_wait", True, (0, 1440)),
     # a card's number in a text as its title with a link, and for how many days after the card closed; 0 is off
@@ -170,6 +174,8 @@ def texts(lang):
         "timezone": (t("web.settings.timezone"), t("web.settings.timezone_hint")),
         "language": (t("web.settings.language"), t("web.settings.language_hint")),
         "rotate_mb": (t("web.settings.rotate_mb"), t("web.settings.rotate_mb_hint")),
+        "journal_compress": (t("web.settings.journal_compress"), t("web.settings.journal_compress_hint")),
+        "journal_compress_days": (t("web.settings.journal_compress_days"), t("web.settings.journal_compress_days_hint")),
         "upload_max_mb": (t("web.settings.upload_max_mb"), t("web.settings.upload_max_mb_hint")),
         "restart_wait": (t("web.settings.restart_wait"), t("web.settings.restart_wait_hint")),
         "question_links_days": (t("web.settings.question_links_days"), t("web.settings.question_links_days_hint")),

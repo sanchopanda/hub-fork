@@ -47,7 +47,8 @@ ZONES = (
                 "core/testlock.py", "core/testsel.py", "core/testtmp.py", "core/ownsrc.py", "modules/testchrome/")),
     # ^ what checks the edits, and the working copy of the core they are made in (a hub from the one-line install)
     ("journal", ("core/journal.py", "core/reducer.py", "core/machines.py", "core/daemon.py", "core/corewrite.py",
-                 "core/scrub.py", "core/pathmap.py", "core/archivefile.py")),   # the record of facts and the state folded from it
+                 "core/scrub.py", "core/pathmap.py", "core/archivefile.py", "core/archivepass.py",
+                 "core/journalcli.py")),   # the record of facts and the state folded from it
     ("prompts", ("plugins/", "hosts/streamjson.py", "core/minihub.py", "core/modprompt.py", "core/execprofile.py",
                  "core/profcap.py", "hub-home/")),   # what every session (or every executor) reads
     ("tests", ("tests/",)),   # a test of the release edited or deleted, or what the tests read (fakes, replays, helpers)

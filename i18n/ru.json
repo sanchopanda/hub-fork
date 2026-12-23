@@ -689,6 +689,37 @@
  "cli.compact.none": "повторов в архивах нет — сжимать нечего",
  "cli.compact.only_owner": "сжимают архивы журнала владелец или хаб",
  "cli.compact.shorter": "архив стал короче, пока читался",
+ "cli.compress.busy": "проход сжатия уже идёт — повторите команду, когда он закончится",
+ "cli.compress.decompress_found": {
+  "one": "Сжат {count} архив; распакованный займёт на {mb} МБ больше; распаковать: hub journal decompress --apply",
+  "few": "Сжато {count} архива; распакованные займут на {mb} МБ больше; распаковать: hub journal decompress --apply",
+  "many": "Сжато {count} архивов; распакованные займут на {mb} МБ больше; распаковать: hub journal decompress --apply",
+  "other": "Сжато {count} архива; распакованные займут на {mb} МБ больше; распаковать: hub journal decompress --apply"
+ },
+ "cli.compress.decompress_none": "сжатых архивов нет — распаковывать нечего",
+ "cli.compress.decompressed": {
+  "one": "Распакован {count} архив: на диске на {mb} МБ больше.",
+  "few": "Распаковано {count} архива: на диске на {mb} МБ больше.",
+  "many": "Распаковано {count} архивов: на диске на {mb} МБ больше.",
+  "other": "Распаковано {count} архива: на диске на {mb} МБ больше."
+ },
+ "cli.compress.done": {
+  "one": "Сжат {count} архив: освобождено {mb} МБ.",
+  "few": "Сжато {count} архива: освобождено {mb} МБ.",
+  "many": "Сжато {count} архивов: освобождено {mb} МБ.",
+  "other": "Сжато {count} архива: освобождено {mb} МБ."
+ },
+ "cli.compress.found": {
+  "one": "{count} архив старше {days} дн. можно хранить сжатым, сейчас {mb} МБ; сжать: hub journal compress --apply",
+  "few": "{count} архива старше {days} дн. можно хранить сжатыми, сейчас {mb} МБ; сжать: hub journal compress --apply",
+  "many": "{count} архивов старше {days} дн. можно хранить сжатыми, сейчас {mb} МБ; сжать: hub journal compress --apply",
+  "other": "{count} архива старше {days} дн. можно хранить сжатыми, сейчас {mb} МБ; сжать: hub journal compress --apply"
+ },
+ "cli.compress.none": "простых архивов старше {days} дн. нет — сжимать нечего",
+ "cli.compress.off": "сжатие выключено: архивы остаются простыми",
+ "cli.compress.on": "сжатие включено: архивы старше {days} дн. сжимаются после каждой ротации",
+ "cli.compress.only_owner": "сжимать и распаковывать архивы журнала может только владелец или хаб",
+ "cli.compress.stopped": "остановлено раньше конца — повторите команду позже",
  "cli.contacts.bus_liaison": "шина: {name} (через связного: hub send liaison --to {name} \"…\")",
  "cli.contacts.bus_owner": "шина: {name} ({status})",
  "cli.contacts.hub_liaison": " — через связного: hub send liaison --to {name} \"…\"",
@@ -6658,6 +6689,10 @@
  "web.settings.group_telegram": "Telegram",
  "web.settings.group_update": "Обновления",
  "web.settings.group_voice_reply": "Голосовой ответ в Telegram",
+ "web.settings.journal_compress": "Хранить старые архивы журнала сжатыми",
+ "web.settings.journal_compress_days": "Сжимать архивы старше, дней",
+ "web.settings.journal_compress_days_hint": "последние дни остаются как есть: сессии ищут в них grep'ом",
+ "web.settings.journal_compress_hint": "gzip тех же байтов, примерно в 5 раз меньше; начнётся с новым журналом",
  "web.settings.language": "Язык",
  "web.settings.language_auto": "Сам",
  "web.settings.language_hint": "Страницы, «Файлов» и заготовки CLAUDE.md новых агентов. «Сам»: язык ваших сообщений; хаб, работавший до языков, — русский; иначе — язык браузера.",

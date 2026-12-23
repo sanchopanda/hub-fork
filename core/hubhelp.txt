@@ -1150,10 +1150,12 @@ hub perms restore
 
 hub journal scrub [--apply] [--backup]
 hub journal compact [--apply] [--backup]
-: clean old journals (keys, repeats); without --apply — only a count
+hub journal compress [--apply]
+hub journal decompress [--apply]
+: clean old journals (keys, repeats) or gzip archives over a week old; without --apply — only a count
 --apply  do it
 --backup  the old files — to backup/
-@ owner, hub
+@ owner, hub — with --apply
 
 hub market <review|verdict|install|update|remove|search|list> …
 : a plugin by link — through a code review; the rest — synonyms of hub marketplace
