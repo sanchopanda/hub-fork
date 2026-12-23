@@ -13,8 +13,11 @@ from unittest import mock
 
 import platforms
 from core import archivefile, archivepass, catalog, journal, journalcli
+from core.daemon import Hub
+from tests.test_snapshot import NullHost
 
 OLD = time.time() - 30 * 86400
+OWNER = {"channel": "cli", "owner": True}
 
 
 def ev(seq, kind="note"):
@@ -196,6 +199,40 @@ class Pass(unittest.TestCase):
                 self.assertEqual(journalcli.main(what, self.dir, owner_or_hub=False), 1, what)
         self.assertFalse(any(archivefile.compressed(p) for p in self.paths))
         self.assertFalse(os.path.exists(os.environ["HUB_CONFIG"]))   # the settings untouched
+
+
+class HubRotation(Pass):
+    """hubd's own rotation: with the default settings not one archive file changes and no process starts."""
+
+    def rotate(self, journal_settings=None):
+        hub = Hub(self.dir, NullHost(), registry_dir=self.dir)
+        if journal_settings is not None:
+            hub.config = {**hub.config, "journal": journal_settings}
+        hub.record("message.received", None, {"to": "a", "text": "grown", **OWNER})
+        hub.rotate_bytes, hub.carried = 1, 0
+        with mock.patch.object(archivepass.subprocess, "Popen") as popen, redirect_stdout(io.StringIO()):
+            hub.rotate_if_big()
+        self.assertEqual(len(journal.archives(self.dir)), len(self.paths) + 1)   # it did rotate
+        return popen
+
+    def files(self):
+        return {p: (os.stat(p).st_ino, os.stat(p).st_size, os.stat(p).st_mtime_ns) for p in self.paths}
+
+    def test_by_default_a_rotation_changes_no_archive_and_starts_no_process(self):
+        before = self.files()
+        popen = self.rotate()
+        popen.assert_not_called()
+        self.assertEqual(self.files(), before)
+        self.assertEqual([n for n in os.listdir(self.folder) if n.endswith((".gz", ".tmp"))], [])
+
+    def test_with_the_setting_on_a_rotation_starts_the_pass(self):
+        popen = self.rotate({"compress": True})
+        popen.assert_called_once()
+        self.assertIn("archivepass", popen.call_args.args[0][-1])
+
+
+for _name in [n for n in dir(Pass) if n.startswith("test_")]:   # HubRotation takes the helpers, not the cases
+    setattr(HubRotation, _name, None)
 
 
 if __name__ == "__main__":
