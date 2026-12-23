@@ -428,6 +428,33 @@ class Compact(unittest.TestCase):
         self.assertNotIn(key, json.dumps(got))
         self.assertEqual([e["seq"] for e in got], sorted({e["seq"] for e in got}))
 
+    @unittest.skipUnless(can.replace_open(), "a file held open cannot be removed here (Windows)")
+    def test_scrub_passes_an_archive_removed_while_it_read_it_and_goes_on(self):
+        # gone altogether (neither plain nor .gz): "not this time" — the pass does not stop on the mark of a missing file
+        from core import scrub
+        self.whole()
+        paths = journal.archives(self.old)
+        key = "ghp_" + "Q" * 36
+        for path in paths[1:3]:
+            with open(path, "rb") as f:
+                raw = f.read()
+            at = raw.rindex(b'"command":"make ') + len(b'"command":"')
+            with open(path, "wb") as f:
+                f.write(raw[:at] + key.encode() + b" " + raw[at:])
+        real = scrub._lines
+
+        def lines(p):
+            for i, got in enumerate(real(p)):
+                yield got
+                if i == 0 and p == paths[1] and os.path.exists(p):
+                    os.remove(p)
+        with mock.patch.object(scrub, "_lines", lines):
+            self.assertIsNone(scrub.rewrite(paths[1]))
+            found = scrub.run(self.old, apply=True)
+        self.assertIn(paths[2], [p for p, _ in found])
+        with open(paths[2], "rb") as f:
+            self.assertNotIn(key.encode(), f.read())
+
     def test_a_compressed_archive_scrub_replaced_after_compact_planned_is_left_as_scrub_made_it(self):
         # compact plans byte ranges from one .gz; scrub replaces it before compact copies: the ranges of the old content
         # must not be cut from the new one

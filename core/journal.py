@@ -728,7 +728,7 @@ def compact(path, backup_dir=None, apply=True):
     replacement; backup_dir — the old file is hard-linked there first. -> (bytes before, bytes after); nothing to drop —
     None, the file is not touched. apply=False — only counts. The file changed meanwhile (`hub journal scrub` rewrote
     it) — OSError, it is left as the other writer made it. An archive kept compressed is rewritten compressed
-    (_compact_gz); a plain one and a .gz next to it are settled first (core/archivefile.settle)."""
+    (_compact_gz); a plain one and a .gz next to it are settled first when writing (core/archivefile.settle)."""
     _settle(path, apply)
     if archivefile.compressed(path):
         return _compact_gz(path, backup_dir, apply)
@@ -788,7 +788,7 @@ def _compact_gz(path, backup_dir, apply):
     """compact of an archive kept compressed: the plan from its stream, the kept ranges into a new .gz, checked before it
     replaces the old one (archivefile.rewrite) — sizes are those of the content. The .gz's identity is taken before the
     plan is read: replaced after that (scrub), the replacement is refused (Changed), not cut by a plan of other content."""
-    planned = os.stat(archivefile.disk(path))
+    planned = os.stat(path + archivefile.GZ)
     with archivefile.open_archive(path) as f:
         before = archivefile.stat_of(f).st_size
         plan = _plan(path, f)

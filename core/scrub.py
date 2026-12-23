@@ -164,18 +164,23 @@ def rewrite(path, backup_dir=None):
                 os.unlink(tmp)
             except OSError:
                 pass
-        if isinstance(e, (_Replaced, FileNotFoundError)):
+        if _lost(e, path):
             return _again(path, backup_dir)
         raise
     platforms.current.sync_dir(os.path.dirname(path))
     return changed_n
 
 
+def _lost(e, path):
+    """Did rewrite lose its plain file (replaced, or gone — compressed): a missing file of another kind is a real error."""
+    return isinstance(e, _Replaced) or isinstance(e, FileNotFoundError) and not os.path.exists(path)
+
+
 def _again(path, backup_dir):
     """A rewrite that lost its file (replaced, or compressed into a .gz meanwhile): again by how the archive lies now;
-    gone altogether - nothing to clean (0)."""
+    gone altogether - None, as for "not this time" (there is nothing to mark done)."""
     if not archivefile.exists(path):
-        return 0
+        return None
     return _rewrite_any(path, backup_dir)
 
 
@@ -205,7 +210,11 @@ def rewrite_gz(path, backup_dir=None):
                 yield (line if raw.endswith(b"\n") else line.rstrip("\n")).encode("utf-8")
     try:
         archivefile.rewrite(path, cleaned(), backup_dir)
-    except (archivefile.Changed, FileNotFoundError):
+    except archivefile.Changed:
+        return _again(path, backup_dir)
+    except FileNotFoundError:
+        if archivefile.compressed(path):   # the .gz is there: the error is not about the archive
+            raise
         return _again(path, backup_dir)
     return changed_n
 
