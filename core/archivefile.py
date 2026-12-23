@@ -257,13 +257,14 @@ def _drop(path):
         pass
 
 
-def rewrite(path, chunks, backup_dir=None):
+def rewrite(path, chunks, backup_dir=None, expect=None):
     """The archive kept compressed (path.gz) replaced by a new .gz of chunks (bytes made while reading the old one): written
     next to it, decompressed and checked against what was written (sha256, size), given the old one's access and time,
-    and put in place under the lock — while the old .gz is still the file it was. backup_dir — the old .gz is hard-linked
-    there first. Changed: the old one was replaced meanwhile, left as the other writer made it."""
+    and put in place under the lock — while the old .gz is still the file it was (expect — its os.stat taken before the
+    caller read it, else now). backup_dir — the old .gz is hard-linked there first. Changed: the old one was replaced
+    meanwhile, left as the other writer made it."""
     gz = _gz(path)
-    st = os.stat(gz)
+    st = expect or os.stat(gz)
     tmp = _temp(gz, "rewrite")
     try:
         want = _write_gz(tmp, chunks)

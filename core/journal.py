@@ -729,8 +729,7 @@ def compact(path, backup_dir=None, apply=True):
     None, the file is not touched. apply=False — only counts. The file changed meanwhile (`hub journal scrub` rewrote
     it) — OSError, it is left as the other writer made it. An archive kept compressed is rewritten compressed
     (_compact_gz); a plain one and a .gz next to it are settled first (core/archivefile.settle)."""
-    if not archivefile.settle(path):
-        raise OSError(f"{os.path.basename(path)}: a plain file and a .gz, the plain one held")
+    _settle(path, apply)
     if archivefile.compressed(path):
         return _compact_gz(path, backup_dir, apply)
     tmp = None
@@ -778,9 +777,18 @@ def compact(path, backup_dir=None, apply=True):
     return st.st_size, after
 
 
+def _settle(path, apply):
+    """Before compact writes: a plain file and a .gz under the name are settled (core/archivefile.settle), the plain one
+    held — OSError. The count alone (apply=False) writes nothing: it reads what open_archive picks."""
+    if apply and not archivefile.settle(path):
+        raise OSError(f"{os.path.basename(path)}: a plain file and a .gz, the plain one held")
+
+
 def _compact_gz(path, backup_dir, apply):
     """compact of an archive kept compressed: the plan from its stream, the kept ranges into a new .gz, checked before it
-    replaces the old one (archivefile.rewrite) — sizes are those of the content."""
+    replaces the old one (archivefile.rewrite) — sizes are those of the content. The .gz's identity is taken before the
+    plan is read: replaced after that (scrub), the replacement is refused (Changed), not cut by a plan of other content."""
+    planned = os.stat(archivefile.disk(path))
     with archivefile.open_archive(path) as f:
         before = archivefile.stat_of(f).st_size
         plan = _plan(path, f)
@@ -788,7 +796,7 @@ def _compact_gz(path, backup_dir, apply):
     if after == before:
         return None
     if apply:
-        archivefile.rewrite(path, _kept(path, plan), backup_dir)
+        archivefile.rewrite(path, _kept(path, plan), backup_dir, expect=planned)
     return before, after
 
 

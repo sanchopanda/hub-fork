@@ -119,10 +119,11 @@ def rewrite(path, backup_dir=None):
     """One pass: a cleaned file next to the old one (0600) - line for line of the old one, the same event with the same
     seq - and a replacement; the new file starts at the first changed line (the part before it is copied as is), with no
     changes nothing is written. backup_dir - the old file is hard-linked there (the space is not doubled until it is
-    replaced). -> how many events changed. The file replaced meanwhile (compact) - read again."""
-    st = os.stat(path)   # the file both reads below come from - compared under the lock before the replacement
+    replaced). -> how many events changed. The file replaced meanwhile (compact) or compressed (the compression pass
+    published the .gz and removed it) - again by how the archive lies now (_again)."""
     out, tmp, pos, changed_n = None, None, 0, 0
     try:
+        st = os.stat(path)   # the file both reads below come from - compared under the lock before the replacement
         for raw, changed in _lines(path):
             if changed is not None and out is None:
                 fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix="." + os.path.basename(path) + ".")
@@ -163,11 +164,19 @@ def rewrite(path, backup_dir=None):
                 os.unlink(tmp)
             except OSError:
                 pass
-        if isinstance(e, _Replaced):
-            return rewrite(path, backup_dir)
+        if isinstance(e, (_Replaced, FileNotFoundError)):
+            return _again(path, backup_dir)
         raise
     platforms.current.sync_dir(os.path.dirname(path))
     return changed_n
+
+
+def _again(path, backup_dir):
+    """A rewrite that lost its file (replaced, or compressed into a .gz meanwhile): again by how the archive lies now;
+    gone altogether - nothing to clean (0)."""
+    if not archivefile.exists(path):
+        return 0
+    return _rewrite_any(path, backup_dir)
 
 
 def _rewrite_any(path, backup_dir):
@@ -196,8 +205,8 @@ def rewrite_gz(path, backup_dir=None):
                 yield (line if raw.endswith(b"\n") else line.rstrip("\n")).encode("utf-8")
     try:
         archivefile.rewrite(path, cleaned(), backup_dir)
-    except archivefile.Changed:
-        return rewrite_gz(path, backup_dir)
+    except (archivefile.Changed, FileNotFoundError):
+        return _again(path, backup_dir)
     return changed_n
 
 
