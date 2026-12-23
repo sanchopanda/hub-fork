@@ -214,6 +214,17 @@ class Writers(unittest.TestCase):
         self.assertTrue(os.path.exists(self.path) and os.path.exists(self.path + ".gz"))
         self.assertTrue(archivefile.settle(self.path))
 
+    def test_a_reader_holding_the_plain_file_while_it_is_compressed_loses_nothing(self):
+        # a real open handle, not a patched unlink: Windows refuses to remove the file (the pair waits), POSIX removes
+        # it under the reader; either way the archive reads whole, and the next settle leaves only the .gz
+        with open(self.path, "rb") as held:
+            self.assertIsNotNone(archivefile.compress(self.path))
+            self.assertEqual(held.read(), self.data)
+            self.assertEqual([e["seq"] for e in journal.read(self.path)], [1, 2, 3])
+        self.assertTrue(archivefile.settle(self.path))
+        self.assertEqual(sorted(os.listdir(os.path.dirname(self.path))), ["journal-1-3.jsonl.gz"])
+        self.assertEqual([e["seq"] for e in journal.read(self.path)], [1, 2, 3])
+
     def test_rewrite_replaces_the_gz_with_what_was_written_keeping_its_time(self):
         os.utime(self.path, (1_700_000_000, 1_700_000_000))
         gzip_file(self.path)
