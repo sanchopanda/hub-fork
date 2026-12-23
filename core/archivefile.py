@@ -180,3 +180,140 @@ def disk_size(path):
 def mtime(path):
     """The archive's time (the time of its events: a .gz keeps the archive's)."""
     return stat(path).st_mtime
+
+
+# --- writing: every replacement of an archive file is checked before it is made, under one lock ---
+
+LEVEL = 6
+CONFLICT = ".conflict-"   # a .gz that is not the plain file next to it: set aside under this name, never removed
+
+
+class Changed(OSError):
+    """The archive file changed while it was being rewritten (another writer replaced it): left as that one made it."""
+
+
+def replacing(path):
+    """The lock under which every writer replaces an archive file (compact, `hub journal scrub`, compression): one check
+    that the file is still the one read and its replacement are one step."""
+    import platforms
+    return platforms.current.exclusive(os.path.join(os.path.dirname(os.path.dirname(path)), "archive.lock"))
+
+
+def _temp(target, writer):
+    """A temporary file of this writer next to target: .<name>.<writer>.<pid>.<random>.tmp, closed, its path."""
+    import tempfile
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(target), prefix=f".{os.path.basename(target)}.{writer}.{os.getpid()}.",
+                               suffix=".tmp")
+    os.close(fd)
+    return tmp
+
+
+def _write_gz(tmp, chunks):
+    """chunks (bytes) into tmp as one gzip stream (no time, no name in the header) -> (sha256 of the content, its size)."""
+    import hashlib
+    digest, n = hashlib.sha256(), 0
+    with open(tmp, "wb") as raw:
+        with gzip.GzipFile(filename="", fileobj=raw, mode="wb", compresslevel=LEVEL, mtime=0) as out:
+            for chunk in chunks:
+                digest.update(chunk)
+                n += len(chunk)
+                out.write(chunk)
+        raw.flush()
+        _sync(raw.fileno())
+    return digest.hexdigest(), n
+
+
+def _content(path_on_disk, gz):
+    """sha256 and size of what a file holds: a .gz decompressed (gz), else as is."""
+    import hashlib
+    digest, n = hashlib.sha256(), 0
+    with open(path_on_disk, "rb") as raw:
+        f = _Reader(_Raw(path_on_disk, raw), BUFFER) if gz else raw
+        while chunk := f.read(BUFFER):
+            digest.update(chunk)
+            n += len(chunk)
+    return digest.hexdigest(), n
+
+
+def _sync(fd):
+    import platforms
+    platforms.current.sync(fd)
+
+
+def _sync_dir(folder):
+    import platforms
+    platforms.current.sync_dir(folder)
+
+
+def _replace(src, dst):
+    import platforms
+    platforms.current.replace(src, dst)
+
+
+def _drop(path):
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+
+
+def rewrite(path, chunks, backup_dir=None):
+    """The archive kept compressed (path.gz) replaced by a new .gz of chunks (bytes made while reading the old one): written
+    next to it, decompressed and checked against what was written (sha256, size), given the old one's access and time,
+    and put in place under the lock — while the old .gz is still the file it was. backup_dir — the old .gz is hard-linked
+    there first. Changed: the old one was replaced meanwhile, left as the other writer made it."""
+    gz = _gz(path)
+    st = os.stat(gz)
+    tmp = _temp(gz, "rewrite")
+    try:
+        want = _write_gz(tmp, chunks)
+        if want[1] >= LIMIT:
+            raise OSError(f"{os.path.basename(path)}: {want[1]} bytes — too big for gzip's size field")
+        if _content(tmp, True) != want:
+            raise Damaged(f"{os.path.basename(path)}: the new file does not read back as written")
+        os.chmod(tmp, st.st_mode & 0o7777)
+        os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))   # readers take an archive's time as the time of its events
+        with replacing(path):
+            now = os.stat(gz)
+            if (now.st_ino, now.st_size, now.st_mtime_ns) != (st.st_ino, st.st_size, st.st_mtime_ns):
+                raise Changed(f"{os.path.basename(path)}: changed while it was rewritten")
+            if backup_dir:
+                os.makedirs(backup_dir, mode=0o700, exist_ok=True)
+                os.link(gz, os.path.join(backup_dir, os.path.basename(gz)))
+            _replace(tmp, gz)
+            tmp = None
+    finally:
+        if tmp:
+            _drop(tmp)
+    _sync_dir(os.path.dirname(gz))
+
+
+def settle(path):
+    """Both the plain file and the .gz lie under the archive name (a writer died between publishing the .gz and removing
+    the plain one, or Windows refused the removal): under the lock, the .gz holding exactly the plain bytes — the plain one
+    goes; another .gz is set aside as <name>.gz.conflict-<time> (not an archive, not removed) and the plain one stays.
+    -> True: one file lies under the name now (or none); False: the plain one could not be removed (held), the pair stays
+    — a writer leaves this archive alone until a next try."""
+    gz = _gz(path)
+    if not (os.path.exists(path) and os.path.exists(gz)):
+        return True
+    with replacing(path):
+        if not (os.path.exists(path) and os.path.exists(gz)):
+            return True
+        try:
+            same = _content(gz, True) == _content(path, False)
+        except Damaged:
+            same = False
+        if not same:
+            import time
+            aside = f"{gz}{CONFLICT}{time.strftime('%Y%m%d-%H%M%S')}"
+            _replace(gz, aside)
+            print(f"journal: {os.path.basename(gz)} is not the plain archive next to it — set aside as "
+                  f"{os.path.basename(aside)}", flush=True)
+            return True
+        try:
+            os.unlink(path)
+        except PermissionError:   # Windows: a reader holds it — the pair waits for the next try
+            return False
+    _sync_dir(os.path.dirname(path))
+    return True

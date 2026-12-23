@@ -718,15 +718,21 @@ def _plan(path, f):
 
 def replacing(path):
     """The lock under which compact and `hub journal scrub` replace an archive: compact's check that the file is still
-    the one it read and its replacement are one step — scrub cannot put its cleaned file in between and lose it."""
-    return platforms.current.exclusive(os.path.join(os.path.dirname(os.path.dirname(path)), "archive.lock"))
+    the one it read and its replacement are one step — scrub cannot put its cleaned file in between and lose it. The same
+    lock as the compression's (core/archivefile.py)."""
+    return archivefile.replacing(path)
 
 
 def compact(path, backup_dir=None, apply=True):
     """The archive path without what it repeats (_plan): a new file next to it with the same access and time, and a
     replacement; backup_dir — the old file is hard-linked there first. -> (bytes before, bytes after); nothing to drop —
     None, the file is not touched. apply=False — only counts. The file changed meanwhile (`hub journal scrub` rewrote
-    it) — OSError, it is left as the other writer made it."""
+    it) — OSError, it is left as the other writer made it. An archive kept compressed is rewritten compressed
+    (_compact_gz); a plain one and a .gz next to it are settled first (core/archivefile.settle)."""
+    if not archivefile.settle(path):
+        raise OSError(f"{os.path.basename(path)}: a plain file and a .gz, the plain one held")
+    if archivefile.compressed(path):
+        return _compact_gz(path, backup_dir, apply)
     tmp = None
     try:
         with open(path, "rb") as f:
@@ -770,6 +776,34 @@ def compact(path, backup_dir=None, apply=True):
         raise
     platforms.current.sync_dir(os.path.dirname(path))
     return st.st_size, after
+
+
+def _compact_gz(path, backup_dir, apply):
+    """compact of an archive kept compressed: the plan from its stream, the kept ranges into a new .gz, checked before it
+    replaces the old one (archivefile.rewrite) — sizes are those of the content."""
+    with archivefile.open_archive(path) as f:
+        before = archivefile.stat_of(f).st_size
+        plan = _plan(path, f)
+    after = sum(b - a for a, b in plan)
+    if after == before:
+        return None
+    if apply:
+        archivefile.rewrite(path, _kept(path, plan), backup_dir)
+    return before, after
+
+
+def _kept(path, plan):
+    """The bytes of archive path in the ranges of plan [(start, end)], in order, read forward once."""
+    with archivefile.open_archive(path) as f:
+        for a, b in plan:
+            f.seek(a)
+            left = b - a
+            while left:
+                chunk = f.read(min(left, 1 << 20))
+                if not chunk:
+                    raise OSError(i18n.t("cli.compact.shorter"))
+                yield chunk
+                left -= len(chunk)
 
 
 def compact_archives(state_dir, apply=False, backup_dir=None, no_space=lambda path, need: None,

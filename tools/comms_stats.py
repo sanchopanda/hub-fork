@@ -36,6 +36,7 @@ import bisect
 import collections
 import datetime
 import glob
+import gzip
 import itertools
 import json
 import math
@@ -84,11 +85,16 @@ HUB_WORDS = ("hub", *recognised(LANGUAGES, "words", "hub"))   # how a message's 
 REPLY_CAP = 24 * 3600   # a reply later than a day is no longer a reply to this message
 
 
+def _open(path):
+    """A journal file for reading as bytes: an archive kept compressed is its .gz."""
+    return gzip.open(path, "rb") if path.endswith(".gz") else open(path, "rb")
+
+
 def read(paths):
     """Events of the needed types from the journals, by seq, without repeats; reads line by line."""
     seen, out = set(), []
     for path in paths:
-        with open(path, "rb") as f:
+        with _open(path) as f:
             for line in f:
                 if not any(n in line for n in NEEDLES):
                     continue

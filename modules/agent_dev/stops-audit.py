@@ -69,6 +69,14 @@ def core_on_path():
         sys.path.insert(0, root)
 
 
+def core_archivefile():
+    """core/archivefile (the stdlib only, no seconds-long import of the core): an archive kept compressed (<name>.gz)
+    is read under its name."""
+    core_on_path()
+    from core import archivefile
+    return archivefile
+
+
 @functools.lru_cache(maxsize=None)
 def hub_dir():
     """As core/daemon.default_state_dir (not imported: the daemon module pulls the whole core into a seconds-long check)."""
@@ -116,6 +124,10 @@ def card_lines(path):
     The pattern has the type key, so the huge core.snapshot lines never match. Not on Windows: the grep of Git for
     Windows gets the pattern's quotes spoiled (\\type":...) and finds nothing — no cards, silently."""
     needle = '"type":"permission.'
+    archivefile = core_archivefile()
+    if archivefile.compressed(path):   # kept compressed: read through the core, grep sees no text there
+        with archivefile.open_archive(path) as f:
+            return [line.decode("utf-8", "replace") for line in f if needle.encode() in line]
     if os.name != "nt":
         try:
             p = subprocess.run(["grep", "-h", "-F", needle, path], capture_output=True, stdin=subprocess.DEVNULL)
@@ -139,6 +151,15 @@ def slim(e):
     return None
 
 
+def archives_since(hub, lo):
+    """The hub's journal archives with a time from lo on, by name: one kept compressed (<name>.gz) under its name."""
+    archivefile = core_archivefile()
+    folder = os.path.join(hub, "journal-archive")
+    found = glob.glob(os.path.join(folder, "journal-*.jsonl")) + glob.glob(os.path.join(folder, "journal-*.jsonl.gz"))
+    names = {f[:-len(archivefile.GZ)] if f.endswith(archivefile.GZ) else f for f in found}
+    return [f for f in sorted(names) if archivefile.mtime(f) >= lo]
+
+
 def load_cards(days, budget, now):
     """Owner cards (AskUserQuestion) of the last `days` days with their answers. Archives already read are remembered by
     size (an archive does not change), the live journal is read every time; duplicates are dropped by seq."""
@@ -155,16 +176,16 @@ def load_cards(days, budget, now):
                     continue
                 evs[e["seq"]] = e
     hub = hub_dir()
-    archives = [f for f in glob.glob(os.path.join(hub, "journal-archive", "journal-*.jsonl")) if os.path.getmtime(f) >= lo]
-    todo = sorted((f for f in archives if seen.get(os.path.basename(f)) != os.path.getsize(f)),
-                  key=os.path.getmtime, reverse=True)   # the newest first: a cut budget loses the oldest
+    archivefile, archives = core_archivefile(), archives_since(hub, lo)
+    todo = sorted((f for f in archives if seen.get(os.path.basename(f)) != archivefile.size(f)),
+                  key=archivefile.mtime, reverse=True)   # the newest first: a cut budget loses the oldest
     live = os.path.join(hub, "journal.jsonl")
     t0, left = time.time(), 0
     for i, f in enumerate(todo + ([live] if os.path.exists(live) else [])):
         if f != live and time.time() - t0 > budget:
             left = left or len(todo) - i   # the rest of the archives: the next --bundle goes on from them
             continue
-        size = os.path.getsize(f)
+        size = archivefile.size(f)
         for line in card_lines(f):
             try:
                 s = slim(json.loads(line))

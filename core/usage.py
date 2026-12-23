@@ -27,7 +27,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 import platforms
-from core import journal
+from core import archivefile, journal
 from core.executors import reset_passed   # one "reset has passed" boundary shared with the executor queue
 from core.zones import zone
 
@@ -185,7 +185,7 @@ def _take(state_dir, paths):
     current = os.path.join(state_dir, "journal.jsonl")
     for p in paths:
         try:
-            st = os.stat(p)
+            st = archivefile.stat(p)   # kept compressed: another file, read whole
             with _lock:   # the archive is the former current journal (rotation): take what was read from it, read the rest
                 c = _files.get(current)
                 same = c and c["ino"] and c["ino"] == st.st_ino   # without a file number (0) it cannot be matched - read whole
@@ -207,7 +207,7 @@ def _archive(path, known=None):
     and the file next to it is written for later. known - (facts, up to which byte) already read from this same file while
     it was the current journal: only the rest is read. No archive - None."""
     try:
-        size = os.path.getsize(path)
+        size = archivefile.size(path)   # of the content: the file next to it stays valid when the archive is compressed
     except FileNotFoundError:
         return None
     try:
@@ -223,7 +223,7 @@ def _archive(path, known=None):
         pass
     got, pos = known or ([], 0)
     try:
-        with open(path, "rb") as f:
+        with archivefile.open_archive(path) as f:
             f.seek(pos)
             _scan(f, got.append)
     except FileNotFoundError:

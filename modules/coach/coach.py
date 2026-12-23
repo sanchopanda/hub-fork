@@ -15,7 +15,7 @@ Counters over the hub journal (archive and current), no model. It only suggests 
 import json
 import os
 
-from core import i18n, journal
+from core import archivefile, i18n, journal
 
 WEEK = 7 * 86400
 GROWN_SPAN = 24 * 3600      # an executor stays on a task longer: a direction candidate
@@ -35,7 +35,7 @@ def _events(state_dir):
     seen = 0
     for p in paths:
         try:
-            f = open(p, "rb")
+            f = archivefile.open_archive(p)   # an archive plain or compressed, the live journal
         except FileNotFoundError:
             continue
         with f:

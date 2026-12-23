@@ -19,7 +19,7 @@ import time
 from urllib.parse import unquote
 
 import platforms
-from core import journal
+from core import archivefile, journal
 
 LIMIT = 20000   # paths per journal or archive; beyond that the oldest are forgotten
 RETRY = 600     # an archive failed to parse — do not try again for this many seconds
@@ -211,7 +211,7 @@ def _read(f, shown, chunk=1 << 20, whole=False):
 def of_file(path, chunk=1 << 20):
     """What is shown in a journal file, whole, in portions: an archive can be hundreds of MB, the page lives long."""
     shown = {}
-    with open(path, "rb") as f:
+    with archivefile.open_archive(path) as f:   # an archive kept compressed too; the live journal is plain
         _read(f, shown, chunk, whole=True)
     return shown
 

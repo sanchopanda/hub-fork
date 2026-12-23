@@ -4,6 +4,7 @@ lines byte for byte; without --apply it only counts, with --backup the old files
 cleaned by a rotation with scrubbing (hubd on a tick, or the command itself when hubd is not running). Only by the
 command. All values are made up."""
 import tests  # noqa: F401 — keep the machine's settings out (tests/__init__.py)
+import gzip
 import json
 import os
 import shutil
@@ -80,6 +81,31 @@ class Archives(unittest.TestCase):
         if os.name == "posix":
             self.assertEqual(os.stat(self.old).st_mode & 0o077, 0)
         self.assertFalse(os.path.exists(os.path.join(self.state, "backup")))   # without --backup there is no copy
+
+    def test_a_compressed_archive_is_cleaned_and_stays_compressed(self):
+        from tests.test_archive_readers import gzip_archive
+        gzip_archive(self.old)
+        self.assertEqual(scrub.run(self.state), [(self.old, 3)])
+        scrub.run(self.state, apply=True)
+        self.assertFalse(os.path.exists(self.old))
+        with gzip.open(self.old + ".gz", "rb") as f:
+            self.assertEqual(secrets(f.read().decode()), [])
+        self.assertEqual([(e["seq"], e["type"]) for e in journal.read(self.old)], [(e["seq"], e["type"]) for e in events()])
+        self.assertEqual(scrub.run(self.state, apply=True), [])   # remembered as cleaned
+
+    def test_a_plain_file_next_to_a_stale_gz_is_not_cleaned_while_the_gz_keeps_the_keys(self):
+        """A writer died between publishing the .gz and removing the plain one: the pair is settled before the cleaning,
+        so the cleaned plain file cannot sit next to a .gz that still holds the keys."""
+        from tests.test_archive_readers import gzip_archive
+        keep = self.raw
+        gzip_archive(self.old)
+        with open(self.old, "wb") as f:
+            f.write(keep)
+        scrub.run(self.state, apply=True)
+        names = sorted(os.listdir(self.archive))
+        self.assertEqual([n for n in names if n.startswith("journal-1-4")], ["journal-1-4.jsonl.gz"])
+        with gzip.open(self.old + ".gz", "rb") as f:
+            self.assertEqual(secrets(f.read().decode()), [])
 
     def test_backup_keeps_the_original_aside(self):
         scrub.run(self.state, apply=True, backup=True)

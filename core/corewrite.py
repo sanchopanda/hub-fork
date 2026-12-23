@@ -21,7 +21,7 @@ import time
 from collections import deque
 
 import platforms
-from core import forms, i18n, modrun, modules, version
+from core import archivefile, forms, i18n, modrun, modules, version
 from core.coretext import T
 from core.modrun import BadResult
 from core.tools import Rejected
@@ -713,9 +713,9 @@ def touched(state_dir, name, st, days=7, now=None):
     seen, count = {}, 0
     for path in _journal_files(state_dir):
         try:
-            if os.path.getmtime(path) < since:
+            if archivefile.mtime(path) < since:   # an archive kept compressed keeps its time
                 continue
-            fh = open(path, "rb")
+            fh = archivefile.open_archive(path)
         except OSError:
             continue
         with fh:

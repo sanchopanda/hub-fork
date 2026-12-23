@@ -220,6 +220,28 @@ class Compact(unittest.TestCase):
             self.assertEqual(rows(self.dir, name), rows(self.old, name))
         self.assertEqual(usage.facts(self.dir), usage.facts(self.old))
 
+    def test_the_command_rewrites_compressed_archives_compressed(self):
+        """An archive kept compressed is compacted into a new .gz: the same content as the plain one compacted gives."""
+        from tests.test_archive_readers import gzip_archive
+        self.whole()
+        shutil.copytree(self.old, self.dir, dirs_exist_ok=True)
+        paths = journal.archives(self.dir)
+        for p in paths[:-1]:
+            gzip_archive(p)
+        found = journal.compact_archives(self.dir)                     # counting only: sizes of the content
+        plain = journal.compact_archives(self.old)
+        self.assertEqual([(os.path.basename(p), b, a) for p, b, a in found],
+                         [(os.path.basename(p), b, a) for p, b, a in plain])
+        journal.compact_archives(self.dir, apply=True)
+        journal.compact_archives(self.old, apply=True)
+        for p in paths[:-1]:
+            self.assertFalse(os.path.exists(p))
+            self.assertTrue(os.path.exists(p + ".gz"))
+            self.assertEqual(journal.read(p), journal.read(os.path.join(self.old, journal.ARCHIVE, os.path.basename(p))))
+        self.assertEqual(journal.compact_archives(self.dir, apply=True), [])   # a repeat finds nothing
+        for name in ("a", "b"):
+            self.assertEqual(rows(self.dir, name), rows(self.old, name))
+
     def test_events_are_kept_when_the_archive_they_were_carried_from_is_gone(self):
         self.whole()
         paths = journal.archives(self.old)

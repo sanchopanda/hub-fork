@@ -4,6 +4,7 @@ fold from, and a turn or a call may last several archives. So: a message the cor
 sending and the state at the archive's end), a call that ends archives later gets its result, a turn chain started
 archives earlier goes to whoever started it."""
 import tests  # noqa: F401 — do not see the machine's settings
+import gzip
 import json
 import os
 import shutil
@@ -340,6 +341,90 @@ class Archives(unittest.TestCase):
         got = [(s["seq"], s["from"], s["to"]) for s in flow.history(self.dir, 0) if s["kind"] == "result"]
         self.assertIn((23, "w", "boss"), got)
         self.assertIn((6, "w", "boss"), got)
+
+
+def gzip_archive(path):
+    """The archive as compression leaves it (core/archivefile.py): path.gz of the same bytes, time and access; no plain."""
+    st = os.stat(path)
+    with open(path, "rb") as f, open(path + ".gz", "wb") as out:
+        with gzip.GzipFile(filename="", fileobj=out, mode="wb", mtime=0) as g:
+            g.write(f.read())
+    os.chmod(path + ".gz", st.st_mode & 0o7777)
+    os.utime(path + ".gz", ns=(st.st_atime_ns, st.st_mtime_ns))   # portable: the archive's own time, copied
+    os.remove(path)
+
+
+class CompressedArchives(Archives):
+    """Every case above again with every archive compressed — the newest too: which ones get compressed is the pass's
+    rule, a reader must read any of them."""
+
+    def archive(self, events, state=None):
+        super().archive(events, state)
+        gzip_archive(os.path.join(self.dir, journal.ARCHIVE, self.names[-1]))
+
+
+class EveryReader(Archives):
+    """Every reader of the archives answers the same once they are compressed — with the files next to them made from
+    the plain ones (warm: nothing is made again), and without them (cold)."""
+
+    def setUp(self):
+        super().setUp()
+        self.archive(self.start("w", "boss") + [
+            ev(5, "turn.started", "w", {"marker": "m4", "prompt_head": f"{lang.head('m4', 'boss')} collect it"}, "hook"),
+            ev(6, "turn.result", "w", {"text": "launched", "usage": {"input_tokens": 10, "output_tokens": 3}},
+               "hook"),
+            ev(7, "session.said", "w", {"text": "a photo /nowhere/photo.png", "files": [PHOTO]}, "host"),
+            ev(8, "owner.file", "w", {"path": "/nowhere/report.pdf"}),
+            ev(9, "turn.tool", "w", {"id": "t1", "name": "Bash", "input": {"command": "export GH=ghp_" + "Q" * 36}}),
+            {**ev(10, "message.created", "w", {"text": "nudge"}, "core"), "by": "watcher"}])
+        self.archive([ev(12, "turn.result", "w", {"text": "done", "usage": {"input_tokens": 7, "output_tokens": 2}},
+                         "hook")] + self.filler(13, 16))
+        self.current(self.events[-2:], {"sessions": {}})
+
+    def answers(self):
+        from core import corewrite, scrub, shown, usage, uses
+        from modules.coach import coach
+        flow._archive.clear()
+        flow._current.clear()
+        usage._archives.clear()
+        usage._files.clear()
+        paths = journal.archives(self.dir)
+        floors = uses.floors(paths)
+        return {"feed": self.feed("w"), "flow": flow.history(self.dir, 0), "usage": usage.facts(self.dir),
+                "uses": [{k: v for k, v in uses.build(p, floors.get(p, 0)).items()} for p in paths],
+                "shown": [shown.of_file(p) for p in paths], "scrub": [scrub.count(p) for p in paths],
+                "coach": list(coach._events(self.dir)),
+                "touched": corewrite.touched(self.dir, "watcher", {"sessions": {}, "messages": {}}, days=10 ** 5),
+                "events_at": journal.events_at(self.dir, [6, 7, 12])}
+
+    def parses(self):
+        folder = os.path.join(self.dir, journal.ARCHIVE)
+        stat = lambda n: os.stat(os.path.join(folder, n))  # noqa: E731
+        return {n: (stat(n).st_ino, stat(n).st_size) for n in os.listdir(folder)   # a parse made again is a new file
+                if n.endswith((history.CACHE, history.INDEX))}
+
+    def test_warm_the_files_next_to_the_archives_stay_and_the_answers_are_the_same(self):
+        plain = self.answers()
+        made = self.parses()
+        self.assertTrue(made)
+        for p in journal.archives(self.dir):
+            gzip_archive(p)
+        self.assertEqual(self.answers(), plain)
+        self.assertEqual(self.parses(), made)   # the feed parses were not made again
+
+    def test_cold_the_answers_made_from_the_compressed_archives_are_the_same(self):
+        plain = self.answers()
+        folder = os.path.join(self.dir, journal.ARCHIVE)
+        for p in journal.archives(self.dir):
+            gzip_archive(p)
+        for n in os.listdir(folder):
+            if not n.endswith(".gz"):
+                os.remove(os.path.join(folder, n))
+        self.assertEqual(self.answers(), plain)
+
+
+for _name in [n for n in dir(Archives) if n.startswith("test_")]:   # EveryReader takes the helpers, not the cases
+    setattr(EveryReader, _name, None)
 
 
 if __name__ == "__main__":

@@ -15,7 +15,7 @@ import threading
 import time
 
 import platforms
-from core import corewrite, forms, journal, langdata, tools
+from core import archivefile, corewrite, forms, journal, langdata, tools
 # the label at line start (forms.LINE_HEAD). getattr: a process of v1.4.0 ("Files" during the update's self-check)
 # imports this file with its own core.forms in memory, without LINE_HEAD: the same pattern from HEAD
 # (tests/test_old_page_server)
@@ -272,7 +272,7 @@ def prepare(state_dir, now=None):
     for p, _ in listed[max(0, first - LEAD):]:
         with _archive_lock:   # a request reading the same archive meanwhile waits for one archive, not for all
             try:
-                if not _starts(p + SIDE, _side_key(os.stat(p))):   # a written file is not parsed to be checked
+                if not _starts(p + SIDE, _side_key(archivefile.stat(p))):   # a written file is not parsed to be checked
                     _events_of(p)
             except FileNotFoundError:
                 continue
@@ -288,7 +288,7 @@ def _listed(state_dir, keep):
     listed = []
     for p in journal.archives(state_dir):
         try:
-            listed.append((p, os.path.getmtime(p)))
+            listed.append((p, archivefile.mtime(p)))
         except OSError:   # removed while we were looking
             continue
     return listed, next((i for i, (_, mtime) in enumerate(listed) if mtime >= keep), len(listed))
@@ -336,11 +336,11 @@ def _events_of(path):
     archive (size and time: compaction keeps the time, scrub removes the file), otherwise by reading the archive - and
     the file is written for later. The journal that rotation has just made this archive was read as the current one:
     only the rest is read."""
-    st = os.stat(path)   # the archive is gone - FileNotFoundError, as when reading it
+    st = archivefile.stat(path)   # the archive is gone - FileNotFoundError, as when reading it; the size of its content
     if saved := _load(path + SIDE, _side_key(st)):
         return saved["events"]
-    with open(path, "rb") as f:
-        st = os.fstat(f.fileno())   # what is read is this file: replaced meanwhile (compaction) - the next request reads anew
+    with archivefile.open_archive(path) as f:
+        st = archivefile.stat_of(f)   # what is read is this file: replaced meanwhile (compaction) - the next request reads anew
         got = _read_before(os.path.join(os.path.dirname(os.path.dirname(path)), "journal.jsonl"), f, st)
         got = got + list(events(f))
     _write(path + SIDE, {**_side_key(st), "events": got})

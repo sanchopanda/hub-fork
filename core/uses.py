@@ -27,7 +27,7 @@ import threading
 import time
 
 import platforms
-from core import backbone, journal, kit, mcpwatch, usage
+from core import archivefile, backbone, journal, kit, mcpwatch, usage
 
 FORMAT = 2   # 2: who held a name (removal, rename), early unmatched results, keys without tabs
 SIDE = ".uses.json"
@@ -224,15 +224,15 @@ def _write(path, got):
 def build(path, floor):
     """Digest an archive into the file next to it (by the page's background process, main)."""
     records = []
-    size = os.path.getsize(path)
-    with open(path, "rb") as f:
+    size = archivefile.size(path)   # of the content: the digest stays valid when the archive is compressed
+    with archivefile.open_archive(path) as f:
         _scan(f, records.append)
     return _write(path, {**digest(records, floor), "size": size, "floor": floor})
 
 
 def _load(path, floor):
     try:
-        size = os.path.getsize(path)
+        size = archivefile.size(path)
         with open(path + SIDE, encoding="utf-8") as f:
             got = json.load(f)
     except (OSError, ValueError):
@@ -265,7 +265,7 @@ def main(state_dir):
         except Exception as e:   # noqa: BLE001 — what the archive holds: one must not hold up the others
             print(f"uses: archive {os.path.basename(path)} not digested: {e!r}", file=sys.stderr, flush=True)
             try:
-                _write(path, {**digest([], floor), "size": os.path.getsize(path), "floor": floor,
+                _write(path, {**digest([], floor), "size": archivefile.size(path), "floor": floor,
                               "error": repr(e)[:300]})
             except OSError:
                 later = True
@@ -348,7 +348,7 @@ class Reader:
             cached = dict(self.digests)
         for p, d in cached.items():
             try:
-                same = os.path.getsize(p) == d.get("size") and os.path.exists(p + SIDE)
+                same = archivefile.size(p) == d.get("size") and os.path.exists(p + SIDE)
             except OSError:
                 same = False
             if not same or p not in below:

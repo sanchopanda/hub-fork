@@ -37,7 +37,7 @@ import threading
 import time
 
 import platforms
-from core import forms, i18n, journal, reducer, tools, views
+from core import archivefile, forms, i18n, journal, reducer, tools, views
 
 CACHE = ".items.json"
 INDEX = ".index.json"
@@ -485,7 +485,7 @@ def _end_state(path):
     later = [p for p in journal.archives(state_dir) if journal.archive_last(p) > journal.archive_last(path)]
     name = b'"why":"rotate","archive":"' + os.path.basename(path).encode() + b'"'
     try:
-        with open(later[0] if later else os.path.join(state_dir, "journal.jsonl"), "rb") as f:
+        with archivefile.open_archive(later[0] if later else os.path.join(state_dir, "journal.jsonl")) as f:
             for line in f:
                 if b'"type":"core.snapshot"' in line[:200] and name in line[:300]:
                     return (json.loads(line).get("data") or {}).get("state")
@@ -580,9 +580,7 @@ def _own(path, events):
     came = os.path.basename(str(((rotate or {}).get("data") or {}).get("archive") or ""))
     if not came:
         return events[0]["seq"]
-    try:
-        os.stat(os.path.join(os.path.dirname(path), came))
-    except OSError:
+    if not archivefile.exists(os.path.join(os.path.dirname(path), came)):
         return events[0]["seq"]
     return rotate["seq"]
 

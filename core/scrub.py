@@ -23,7 +23,7 @@ import tempfile
 import time
 
 import platforms
-from core import flow, history, journal, redact, shown, usage, uses
+from core import archivefile, flow, history, journal, redact, shown, usage, uses
 
 # where there may be something to clean: the type is at the start of every journal line (`{"seq":...,"ts":...,"src":...,"type":...`);
 # the masked types are taken from the journal's list, so a type added there is cleaned here too
@@ -91,8 +91,8 @@ def clean(event):
 
 
 def _lines(path):
-    """(the line as is, the cleaned event or None) for each line of a journal file."""
-    with open(path, "rb") as f:
+    """(the line as is, the cleaned event or None) for each line of a journal file (an archive plain or compressed)."""
+    with archivefile.open_archive(path) as f:
         for raw in f:
             changed = None
             if any(h in raw[:200] for h in HINTS):
@@ -170,6 +170,37 @@ def rewrite(path, backup_dir=None):
     return changed_n
 
 
+def _rewrite_any(path, backup_dir):
+    """rewrite or rewrite_gz, by how the archive lies; a plain file and a .gz next to it are settled first
+    (archivefile.settle) — not settled (the plain one held) -> None, nothing is written this time."""
+    if not archivefile.settle(path):
+        return None
+    return (rewrite_gz if archivefile.compressed(path) else rewrite)(path, backup_dir)
+
+
+def rewrite_gz(path, backup_dir=None):
+    """rewrite of an archive kept compressed: the cleaned lines into a new .gz, checked before it replaces the old one
+    (archivefile.rewrite); nothing to clean — nothing is written. -> how many events changed. Replaced meanwhile — again."""
+    if not count(path):
+        return 0
+    changed_n = 0
+
+    def cleaned():
+        nonlocal changed_n
+        for raw, changed in _lines(path):
+            if changed is None:
+                yield raw
+            else:
+                line = journal._line(changed)
+                changed_n += 1
+                yield (line if raw.endswith(b"\n") else line.rstrip("\n")).encode("utf-8")
+    try:
+        archivefile.rewrite(path, cleaned(), backup_dir)
+    except archivefile.Changed:
+        return rewrite_gz(path, backup_dir)
+    return changed_n
+
+
 def _copy(src, dst, n):
     """The first n bytes of src into dst in chunks."""
     while n > 0:
@@ -216,7 +247,7 @@ def _save_done(state_dir, done):
 
 
 def _mark(path):
-    st = os.stat(path)
+    st = archivefile.stat(path)   # the size of the content: compressing a cleaned archive keeps it cleaned
     return [st.st_size, st.st_mtime_ns]
 
 
@@ -310,13 +341,14 @@ def run(state_dir, apply=False, backup=False, say=lambda *_: None, no_space=lamb
         name = os.path.basename(path)
         if done.get(name) == _mark(path):
             continue   # cleaned (or was clean) and unchanged since
-        if not apply or shutil.disk_usage(os.path.dirname(path)).free < os.path.getsize(path) + SPARE:
+        need = archivefile.disk_size(path) + SPARE
+        if not apply or shutil.disk_usage(os.path.dirname(path)).free < need:
             n = count(path)
             if n:
                 found.append((path, n))
                 say(path, n)
                 if apply:
-                    no_space(path, os.path.getsize(path) + SPARE)
+                    no_space(path, need)
                     continue
             if apply:
                 done[name] = _mark(path)
@@ -324,7 +356,9 @@ def run(state_dir, apply=False, backup=False, say=lambda *_: None, no_space=lamb
             continue
         if name in settle:
             sleep(max(0.0, settle[name] - now()))
-        n = rewrite(path, backup_dir)   # one pass: counting and cleaning together
+        n = _rewrite_any(path, backup_dir)   # one pass: counting and cleaning together
+        if n is None:   # a plain file and a .gz, the plain one held: not this time
+            continue
         if n:
             found.append((path, n))
             say(path, n)

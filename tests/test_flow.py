@@ -533,13 +533,13 @@ class History(unittest.TestCase):
         from core import flow
         d, now, paths = self.week()
         gone = os.path.join(os.path.dirname(paths[0]), "journal-9-9.jsonl")
-        real_archives, real_mtime, asked = flow.journal.archives, os.path.getmtime, []
+        real_archives, real_mtime, asked = flow.journal.archives, flow.archivefile.mtime, []
 
         def mtime(p):
             asked.append(p)
             return real_mtime(p)
         with mock.patch.object(flow.journal, "archives", lambda state_dir: real_archives(state_dir) + [gone]), \
-                mock.patch.object(flow.os.path, "getmtime", mtime):
+                mock.patch.object(flow.archivefile, "mtime", mtime):
             got = [s["seq"] for s in flow.history(d, now - flow.WINDOW, now=now)]
         self.assertEqual(got, [4, 5, 6, 7, 8])
         self.assertEqual(sorted(asked), sorted(paths + (gone,)))

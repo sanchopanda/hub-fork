@@ -25,7 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 if __name__ == "__main__":   # before the imports: output and files are UTF-8 under any locale
     import platforms
     platforms.current.utf8_mode([os.path.realpath(__file__)] + sys.argv[1:])
-from core import board, catalog, coretext, cutout, forms, httpd, i18n, journal, limitresume, minihub, modelcall, modelpins, opencodeaccounts, modstate, owner, parking, pluginstyle, shown, spool, tools, views  # noqa: E402
+from core import archivefile, board, catalog, coretext, cutout, forms, httpd, i18n, journal, limitresume, minihub, modelcall, modelpins, opencodeaccounts, modstate, owner, parking, pluginstyle, shown, spool, tools, views  # noqa: E402
 import platforms  # noqa: E402
 from modules.voice import transcribe as voice  # noqa: E402
 from modules.jira import links as jira  # noqa: E402
@@ -2569,7 +2569,7 @@ class Web:
                 "core_started": core_started, "web_started": getattr(self, "started", None),
                 "plugin_api": PLUGIN_API, "python": platform.python_version(), "os": f"{platform.system()} {platform.release()}",
                 "repo": os.path.dirname(os.path.dirname(HERE)), "state": self.state_dir, "sessions": sessions,
-                "journal": size(journal_path), "archive": sum(size(p) for p in journal.archives(self.state_dir)),
+                "journal": size(journal_path), "archive": sum(map(archivefile.disk_size, journal.archives(self.state_dir))),
                 "executable": _sys.executable,
                 # the hub's own addresses for a client to keep as fallbacks (the tailnet IP changes on a Tailscale reinstall)
                 "addresses": access.addresses(access.status(self.state_dir)),

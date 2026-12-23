@@ -1,6 +1,7 @@
 """An archive kept compressed (core/archivefile.py) reads under its name as the plain one does: the
 journal's readers get the same events, the size of the content and the archive's time; a damaged one is an OSError."""
 import tests  # noqa: F401 — do not see the machine's settings
+import ast
 import gzip
 import json
 import os
@@ -176,6 +177,131 @@ class JournalReaders(unittest.TestCase):
                             "data": {"why": "rotate-start", "archive": "journal-3-5.jsonl", "state": {}}}]))
         gzip_file(self.a2)
         self.assertTrue(journal.needs_backfill(self.dir))
+
+
+class Writers(unittest.TestCase):
+    """Every replacement is checked before it is made; a plain file and a .gz under one name are settled, never guessed."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="archivefile-writers-")
+        self.addCleanup(platforms.current.rmtree, self.dir)
+        os.makedirs(os.path.join(self.dir, journal.ARCHIVE))
+        self.path = os.path.join(self.dir, journal.ARCHIVE, "journal-1-3.jsonl")
+        self.data = lines([ev(1), ev(2), ev(3)])
+        with open(self.path, "wb") as f:
+            f.write(self.data)
+
+    def test_a_pair_holding_the_same_bytes_keeps_the_gz(self):
+        gzip_file(self.path, keep=True)
+        self.assertTrue(archivefile.settle(self.path))
+        self.assertEqual(sorted(os.listdir(os.path.dirname(self.path))), ["journal-1-3.jsonl.gz"])
+
+    def test_a_gz_that_is_not_the_plain_file_is_set_aside_and_the_plain_one_stays(self):
+        gzip_file(self.path, keep=True)
+        with open(self.path, "ab") as f:
+            f.write(lines([ev(4)]))
+        self.assertTrue(archivefile.settle(self.path))
+        names = sorted(os.listdir(os.path.dirname(self.path)))
+        self.assertEqual(names[0], "journal-1-3.jsonl")
+        self.assertTrue(names[1].startswith("journal-1-3.jsonl.gz" + archivefile.CONFLICT))
+        self.assertEqual(journal.archives(self.dir), [self.path])   # the one set aside is no archive
+        self.assertEqual(len(journal.read(self.path)), 4)
+
+    def test_a_held_plain_file_leaves_the_pair_for_the_next_try(self):
+        gzip_file(self.path, keep=True)
+        with mock.patch("core.archivefile.os.unlink", side_effect=PermissionError("held")):
+            self.assertFalse(archivefile.settle(self.path))
+        self.assertTrue(os.path.exists(self.path) and os.path.exists(self.path + ".gz"))
+        self.assertTrue(archivefile.settle(self.path))
+
+    def test_rewrite_replaces_the_gz_with_what_was_written_keeping_its_time(self):
+        os.utime(self.path, (1_700_000_000, 1_700_000_000))
+        gzip_file(self.path)
+        archivefile.rewrite(self.path, [lines([ev(1)]), lines([ev(3)])])
+        self.assertEqual([e["seq"] for e in journal.read(self.path)], [1, 3])
+        self.assertEqual(int(archivefile.mtime(self.path)), 1_700_000_000)   # portable: set by os.utime above
+        self.assertEqual([n for n in os.listdir(os.path.dirname(self.path)) if n.endswith(".tmp")], [])
+
+    def test_rewrite_leaves_a_gz_another_writer_replaced_meanwhile(self):
+        gzip_file(self.path)
+
+        def chunks():   # another writer replaces the .gz while this one writes
+            yield lines([ev(1)])
+            gzip_file_from(self.path, lines([ev(9)]))
+        with self.assertRaises(archivefile.Changed):
+            archivefile.rewrite(self.path, chunks())
+        self.assertEqual([e["seq"] for e in journal.read(self.path)], [9])
+        self.assertEqual([n for n in os.listdir(os.path.dirname(self.path)) if n.endswith(".tmp")], [])
+
+    def test_rewrite_refuses_a_file_that_does_not_read_back_as_written(self):
+        gzip_file(self.path)
+        with mock.patch("core.archivefile._content", return_value=("0" * 64, 1)):
+            with self.assertRaises(archivefile.Damaged):
+                archivefile.rewrite(self.path, [lines([ev(1)])])
+        self.assertEqual([e["seq"] for e in journal.read(self.path)], [1, 2, 3])
+
+
+def gzip_file_from(path, data):
+    """path.gz replaced by a new file of data (another inode)."""
+    tmp = path + ".other"
+    with open(tmp, "wb") as out, gzip.GzipFile(fileobj=out, mode="wb", mtime=0) as g:
+        g.write(data)
+    os.replace(tmp, path + ".gz")
+
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DIRECT = {"open", "os.stat", "os.lstat", "os.path.getsize", "os.path.getmtime", "os.path.exists", "os.path.isfile"}
+
+
+def _name(node):
+    """a, a.b, a.b.c of a call's function; None for anything else."""
+    parts = []
+    while isinstance(node, ast.Attribute):
+        parts.insert(0, node.attr)
+        node = node.value
+    return ".".join([node.id, *parts]) if isinstance(node, ast.Name) else None
+
+
+def direct_reads(source):
+    """[(line, call)] where a loop over journal.archives(...) / _journal_files(...) opens or looks at its archive path
+    directly — not through core/archivefile, which finds the file whichever way it lies."""
+    found = []
+    for loop in ast.walk(ast.parse(source)):
+        if not isinstance(loop, (ast.For, ast.comprehension)) or not isinstance(loop.target, ast.Name):
+            continue
+        listed = [_name(c.func) for c in ast.walk(loop.iter) if isinstance(c, ast.Call)]
+        if not any(n and n.split(".")[-1] in ("archives", "_journal_files", "_journals") for n in listed):
+            continue
+        body = loop.body if isinstance(loop, ast.For) else []
+        for node in (n for part in body for n in ast.walk(part)):
+            if isinstance(node, ast.Call) and _name(node.func) in DIRECT and node.args \
+                    and isinstance(node.args[0], ast.Name) and node.args[0].id == loop.target.id:
+                found.append((node.lineno, _name(node.func)))
+    return found
+
+
+class Sentinel(unittest.TestCase):
+    """A new reader of the archives that opens their paths directly would silently miss the compressed ones."""
+
+    def test_no_loop_over_the_archives_opens_an_archive_path_directly(self):
+        bad = []
+        for folder in ("core", "modules", "bin", "embed"):
+            for dirpath, _, files in os.walk(os.path.join(ROOT, folder)):
+                for f in files:
+                    path = os.path.join(dirpath, f)
+                    if not (f.endswith(".py") or folder == "bin") or "/tests/" in path:
+                        continue
+                    try:
+                        with open(path, encoding="utf-8") as src:
+                            hits = direct_reads(src.read())
+                    except (SyntaxError, UnicodeDecodeError, ValueError):
+                        continue
+                    bad += [f"{os.path.relpath(path, ROOT)}:{line} {call}" for line, call in hits]
+        self.assertEqual(bad, [], "read archives through core/archivefile (open_archive, stat, size, mtime, exists)")
+
+    def test_the_sentinel_sees_a_direct_read(self):
+        src = "for p in journal.archives(d):\n    if os.path.getmtime(p) > 0:\n        open(p, 'rb')\n"
+        self.assertEqual(direct_reads(src), [(2, "os.path.getmtime"), (3, "open")])
 
 
 if __name__ == "__main__":
