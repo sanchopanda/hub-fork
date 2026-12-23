@@ -278,7 +278,8 @@ def rewrite(path, chunks, backup_dir=None):
             if (now.st_ino, now.st_size, now.st_mtime_ns) != (st.st_ino, st.st_size, st.st_mtime_ns):
                 raise Changed(f"{os.path.basename(path)}: changed while it was rewritten")
             if backup_dir:
-                os.makedirs(backup_dir, mode=0o700, exist_ok=True)
+                import platforms
+                platforms.current.makedirs_private(backup_dir)
                 os.link(gz, os.path.join(backup_dir, os.path.basename(gz)))
             _replace(tmp, gz)
             tmp = None
