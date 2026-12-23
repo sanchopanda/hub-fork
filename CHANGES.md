@@ -6,6 +6,23 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-23 — Old journal archives can be kept compressed: improvement ported from upstream `icons8/hub` (stage 4).
+  **Off by default** — until you turn it on, no archive file changes and no new process runs.
+  - What it gives: an archive takes about 5 times less space. "Show earlier", `hub show`, `hub show --grep`, spending,
+    "Flow", `hub journal compact` and `hub journal scrub` read and rewrite a compressed archive as a plain one.
+  - How to turn it on: **Settings → General → Advanced → Keep old journal archives compressed** (`journal.compress` in
+    hub.json), or `hub journal compress` (only counts) and `hub journal compress --apply` (the owner or the hub).
+    Archives older than `journal.compress_after_days` (7) are compressed, never the newest four; then after every new
+    journal a background process takes what has grown old.
+  - What stops seeing them: your own scripts and `grep` over `journal-archive/*.jsonl`. A compressed archive is
+    `<name>.jsonl.gz`: search it with `hub show --grep` or `gzip -dc`.
+  - **Before a rollback to an earlier version run `hub journal decompress --apply`** and check that no
+    `journal-archive/*.jsonl.gz` is left. An earlier version does not see compressed archives: their part of the past,
+    `hub show` numbers, spending and "Flow" drop out of view. Nothing is deleted, and all of it comes back after
+    decompression. Already rolled back: `gunzip journal-archive/*.jsonl.gz`, then delete the `journal-archive/*.items.json`
+    written since the rollback — a parse made while older archives were out of sight stays incomplete until it is made
+    again.
+  - Restart the hub after the update.
 - 2026-12-23 — A Mac on power with the lid closed that does not go to sleep no longer keeps the hub waiting. After a
   restart there the sessions did not come up and messages were not typed until the lid was opened (up to 30 minutes):
   macOS shows no screen, so the hub took it for a short night wake. Now on AC power two minutes awake without a sleep
