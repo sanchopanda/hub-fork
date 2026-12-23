@@ -1,15 +1,15 @@
 {
  "channels": {
   "stable": {
-   "version": "1.14.12",
-   "commit": "eb5cef960a2159d0dc368981917da49b49625825",
+   "version": "1.14.13",
+   "commit": "54ecf1486a308ae0ea7a7f751116437ce0155bc4",
    "runtime_min": 1,
-   "notes": "- The core does less on every event: faster commands and `hub show`, fewer extra turns after `hub run`, most of all on Codex.\n- A Mac on power with the lid closed no longer keeps the Hub waiting after a restart: two minutes awake are enough.\nRestart the Hub after updating.",
-   "published_at": "2026-12-23T06:07:54Z",
+   "notes": "- A busy session catches up with its queue: letters of other sessions that belong to the same work come in one turn, up to 10.\n- Old journal archives can be kept compressed, about 5 times smaller. Off by default: Settings - General - Advanced, or `hub journal compress --apply`.\n- With compression on, run `hub journal decompress --apply` before a rollback to an earlier version.\nRestart the Hub after updating.",
+   "published_at": "2026-12-23T07:44:10Z",
    "layer": {
-    "url": "/v1/layer/code-1.14.12-open.tar.gz",
-    "sha256": "2cf473dcd6d3ad8530854b5b3a0e25b6f3fac4927401a6715523fdb5f5b56058",
-    "size": 17337974
+    "url": "/v1/layer/code-1.14.13-open.tar.gz",
+    "sha256": "af647ab18a822d871df970b08cca2c2548b5926ea43ef996a834ee14a1b13868",
+    "size": 17388555
    }
   }
  },
