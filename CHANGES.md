@@ -6,6 +6,8 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-24 — Fixes ported from upstream `icons8/hub`. Restart the hub after the update.
+  - `hub status`, `hub task list` and `hub task show` read the state once: they answer faster and take less memory.
 - 2026-12-24 — Security: update, ported from upstream `icons8/hub`. The page and "Files" keep a connection open for the
   next request only when the current one was read whole. Nothing changes in how you use the hub, and there is nothing
   to set. Restart the hub after the update.

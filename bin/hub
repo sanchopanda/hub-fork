@@ -3122,11 +3122,11 @@ def main(argv):
                 "Migration to executors: it is unclear whose task " + ", ".join(plan["unclear"]) + " has. Ask the owner "
                 "with a form for each: whose task it is (whom to return the result to) / remove / leave as is.")})
     elif cmd == "task" and rest[:1] == ["list"]:
+        hidden, st = 0, current()   # before the captions: their language is taken from the state read here (#253)
         board = {"working": i18n.t("cli.task.list_working"), "waiting-owner": i18n.t("cli.task.list_waiting_owner"),
                  "stopped": i18n.t("cli.task.list_stopped"), "replied": i18n.t("cli.task.list_replied"),
                  "done": i18n.t("cli.task.list_done"), "archived": i18n.t("cli.task.archived_mark")}
-        hidden = 0
-        for d in current().get("delegations", {}).values():
+        for d in st.get("delegations", {}).values():
             if d["state"] in ("done", "archived") and "--all" not in rest:
                 hidden += d["state"] == "archived"
                 continue

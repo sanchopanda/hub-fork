@@ -871,9 +871,13 @@ def read_state_file(state_dir):
     """The state file as saved (seq, offset, first, head — the mark of the journal's start, journal.head_of; absent in a file saved
     before it was kept — and state). Read whole and closed before parsing: while a reader holds it,
     Windows refuses hubd the replace, and parsing tens of MB takes longer than reading them. OSError, ValueError."""
-    with open(os.path.join(state_dir, STATE_FILE), encoding="utf-8") as f:
+    path = os.path.join(state_dir, STATE_FILE)
+    with open(path, encoding="utf-8") as f:
         text = f.read()
-    return json.loads(text)
+        stat = os.fstat(f.fileno())
+    data = json.loads(text)
+    i18n.read_state(path, stat, data.get("state") if isinstance(data, dict) else None)   # its language: not parsed again
+    return data
 
 
 DECISIONS_ARCHIVES = 4   # how many of the newest archives hubd reads, after the live journal, for `hub decided` records

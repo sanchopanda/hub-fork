@@ -315,11 +315,33 @@ def lang_facts(st):
             "ui_lang_default": st.get("ui_lang_default")}
 
 
+# (path, the file's stamp, lang_facts) of the state file this process read last (journal.read_state_file): a command that
+# loaded the state takes its language from it, not by parsing tens of MB a second time (issue #253: 0.5 s, 200 MB)
+_last_state = None
+
+
+def _stamp(st):
+    return st.st_ino, st.st_size, st.st_mtime_ns
+
+
+def read_state(path, stat, st):
+    """journal.read_state_file has parsed the state file at path (stat - os.fstat of what it read)."""
+    global _last_state
+    try:
+        _last_state = (path, _stamp(stat), lang_facts(st)) if isinstance(st, dict) else None
+    except (TypeError, AttributeError):   # a malformed owner: saved_state reads it itself and says so as before
+        _last_state = None
+
+
 def saved_state(state_dir, strict=False):
     """The language from the core state file (state.json, without the journal tail): the owner and the pre-languages hub
     mark; none - None. strict - a read failure (other than a missing file) is raised, not turned into None."""
     from core import journal
+    path = os.path.join(state_dir, journal.STATE_FILE)
     try:
+        seen = _last_state
+        if seen and seen[0] == path and seen[1] == _stamp(os.stat(path)):   # the same file this process has read
+            return seen[2]
         return lang_facts((journal.read_state_file(state_dir) or {}).get("state") or {})
     except FileNotFoundError:
         return None

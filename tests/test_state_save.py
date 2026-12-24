@@ -506,7 +506,9 @@ class Readers(unittest.TestCase):
         self.check(lambda: journal.load_state(self.dir))
 
     def test_i18n(self):
-        self.check(lambda: i18n.saved_state(self.dir))
+        # the language of a file this process has read is kept (issue #253): forget it, so the file is read here
+        with mock.patch.object(i18n, "_last_state", None):
+            self.check(lambda: i18n.saved_state(self.dir))
 
     def test_tail_known(self):
         self.check(lambda: tail.known(self.dir, "s-0"))
