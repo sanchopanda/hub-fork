@@ -3596,6 +3596,7 @@
  "core.tools.grant_busy": "。現在ターン中です — このターンではツールは使えず、ターン終了後にセッションがツール付きで起動します。タスクの実行役には開始時に渡してください: hub task run <name> \"<task>\" --work normal|risky --tools <id,id>",
  "core.tools.grant_free": "。セッションは空いたときにツール付きで起動します",
  "core.tools.not_owners": "--for {id}: これはオーナーのメッセージではありません — 「オーナーからのタスク」はオーナー自身の言葉からのみ",
+ "core.tools.not_typed": "--card {card}: {id} は誰かが入力したものではない。スクリプトが端末なしで送ったので、カードへの回答にはならない。--card を付けずに渡すこと。カードはオーナーの回答を待つ",
  "core.tools.only": "{tool} を付与できるのは次のみ: {names}",
  "core.update.app_how": "アプリ: 更新は GitHub のリリースから届きます。チェックは常に有効で、「情報」の「更新」ボタンでインストールします",
  "core.update.blocked_dev": "更新（{label}）を適用できませんでした: {why}、その後 hub update。",

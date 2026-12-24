@@ -3596,6 +3596,7 @@
  "core.tools.grant_busy": "; 지금 턴이 진행 중입니다 — 이번 턴에는 도구가 없고, 턴이 끝나면 세션이 이를 갖고 다시 올라옵니다. 작업 실행자에게는 시작할 때 주세요: hub task run <name> \"<task>\" --work normal|risky --tools <id,id>",
  "core.tools.grant_free": "; 세션이 한가해지면 이를 갖고 다시 올라옵니다",
  "core.tools.not_owners": "--for {id}: 소유자의 메시지가 아닙니다 — \"소유자의 작업\"은 소유자의 말로만 가능합니다",
+ "core.tools.not_typed": "--card {card}: {id}은(는) 사람이 입력한 것이 아니라 터미널 없이 스크립트가 보낸 것이므로 카드에 응답하지 않아. --card 없이 전달해. 카드는 소유자의 응답을 기다려",
  "core.tools.only": "{tool}은(는) 다음에만 부여됩니다: {names}",
  "core.update.app_how": "앱: 업데이트는 GitHub 릴리스에서 받습니다. 확인은 항상 켜져 있고, \"정보\"의 업데이트 버튼으로 설치합니다",
  "core.update.blocked_dev": "업데이트({label})가 적용되지 않았습니다: {why}, 그다음 hub update.",

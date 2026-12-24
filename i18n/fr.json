@@ -3635,6 +3635,7 @@
  "core.tools.grant_busy": " ; un tour est en cours — l'outil ne sera pas disponible pendant ce tour, la session redémarre avec à la fin du tour. Pour l'exécutant d'une tâche, donnez-le au lancement : hub task run <name> \"<task>\" --work normal|risky --tools <id,id>",
  "core.tools.grant_free": " ; la session redémarre avec dès qu'elle est libre",
  "core.tools.not_owners": "--for {id} : ce n'est pas un message du propriétaire — une « tâche du propriétaire » seulement d'après ses propres mots",
+ "core.tools.not_typed": "--card {card} : personne n'a tapé {id}, un script l'a envoyé sans terminal, donc il ne répond pas à la carte. Transmets-le sans --card ; la carte attend le propriétaire",
  "core.tools.only": "{tool} n'est accordé qu'à : {names}",
  "core.update.app_how": "L'application : les mises à jour viennent des releases GitHub ; la vérification est toujours active, le bouton Mettre à jour dans « À propos » installe",
  "core.update.blocked_dev": "La mise à jour ({label}) n'a pas pu s'installer : {why}, puis hub update.",

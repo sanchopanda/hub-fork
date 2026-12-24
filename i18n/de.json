@@ -3625,6 +3625,7 @@
  "core.tools.grant_busy": "; gerade läuft ein Durchlauf — in diesem Durchlauf ist das Tool nicht da, die Sitzung startet damit nach seinem Ende. Einem Executor einer Aufgabe gib es beim Start: hub task run <name> \"<task>\" --work normal|risky --tools <id,id>",
  "core.tools.grant_free": "; die Sitzung startet damit, sobald sie frei ist",
  "core.tools.not_owners": "--for {id}: Das ist keine Nachricht des Inhabers — eine „Aufgabe vom Inhaber“ nur aus dessen Worten",
+ "core.tools.not_typed": "--card {card}: {id} hat niemand eingetippt – ein Skript hat es ohne Terminal gesendet, daher beantwortet es die Karte nicht. Gib es ohne --card weiter; die Karte wartet auf den Inhaber",
  "core.tools.only": "{tool} wird nur gewährt an: {names}",
  "core.update.app_how": "Die App: Updates kommen aus Releases auf GitHub; die Prüfung ist immer an, der Button „Update“ unter „Über“ installiert",
  "core.update.blocked_dev": "Das Update ({label}) wurde nicht eingespielt: {why}, dann hub update.",

@@ -5314,8 +5314,8 @@ def _received(st, ev, data, actions=None, queued=None):
     # the owner copied an open question's card and appended an answer ("<question> go"): the verbatim text of one card
     # is an answer to it with the rest of his words, to that session (06.10: he pasted the card into the hub chat, it
     # stayed open, and he answered again on the page). A paraphrase or an ambiguous case goes to the hub as is
-    # (owner.quoted_card)
-    if tools.from_owner(data) and name and not backbone.command(data.get("text")) and not any(
+    # (owner.quoted_card). A script's `hub send` with no terminal (tools.typed_by_owner) answers no card this way either
+    if tools.typed_by_owner(data) and name and not backbone.command(data.get("text")) and not any(
             data.get(k) for k in ("quote", "reply_to", "attachments", "for", "about", "redirected", "slash", "action",
                                   "card", "fyi")):
         card = owner.quoted_card(st, data.get("text"), ev["ts"], only=None if name == _hub(st) else name)
@@ -5420,7 +5420,7 @@ def _received(st, ev, data, actions=None, queued=None):
     # session's card open and the result went elsewhere than to him)
     word = None
     if data.get("for") and data.get("channel") == "session":
-        word = st["messages"][tools.owner_word(st, data, ev["ts"])["message"]]
+        word = tools.relayed_word(st, data, ev["ts"])
         # `--card qN`: the hub names which card he answered (07.10: a session with two cards, the core does not guess)
         tgt = st["sessions"].get(name) or {}
         if data.get("card") and not any(a["id"] == data["card"] and owner.before(a, word["created"], named=True)
@@ -5464,7 +5464,7 @@ def _received(st, ev, data, actions=None, queued=None):
                       **({"addressed": addressed} if addressed else {}),   # gone or never was: the words went elsewhere
                       **({"tasks": tasks} if tasks else {}),   # the board cards he named (the feed shows them as chips)
                       # where the owner wrote from (telegram, web, cli); a session is in its own turn's chain (core/chain.py)
-                      **({"channel": data.get("channel")} if tools.from_owner(data) else {}),
+                      **tools.written_from(data),
                       # a schedule script's message on behalf of a session (`schedule_job`) is not from its turn: it
                       # takes neither the chain nor the "schedule turn" mark from its turn
                       **({"root": chain.turn_root(st, data.get("sender"))}
@@ -5528,7 +5528,8 @@ def _received(st, ev, data, actions=None, queued=None):
         st["owner"]["greeted"] = True
     if name is None:
         msg["state"], msg["reason"] = "failed", "unknown address" if to else "no hub session"
-    elif msg.get("from_owner"):
+    elif tools.typed_by_owner(data):   # msg["from_owner"], and not a script's `hub send` with no terminal: that one is
+        # delivered as his, but nobody typed it — it answers no form or card and is neither his presence nor his talk
         st["sessions"][name].pop("attention", None)  # the owner answered the session: the "waits for you" mark is cleared
         # an answer to an open form is only a direct message to this session: not a redirected one (another session's
         # words), not a reply quoting something else, with no attachments (they cannot go into a form answer), not a
@@ -5670,8 +5671,8 @@ def _delegated_words_answer_form(st, ev, d, actions):
     to it (04.10: a text reply to an ask should clear the question; the assignment sat in the queue behind the form).
     The owner's words are the answer to the form, and the result of the resumed turn is the answer to the assignment."""
     src, msg, sess = st["messages"].get(d["for"] or ""), st["messages"].get(d["message"]), st["sessions"][d["session"]]
-    if not (src and src.get("from_owner") and msg and msg["state"] == "queued") or src.get("attachments") \
-            or src.get("action"):
+    if not (src and src.get("from_owner") and msg and msg["state"] == "queued") \
+            or any(src.get(k) for k in ("attachments", "action", "no_tty")):
         return
     # an answer is only words written after the question (05.10: a new request to the hub 2 s before the card closed
     # it), and only to a card the hub named (`hub task new --for mN --card qN`): without it this is a new task, not an

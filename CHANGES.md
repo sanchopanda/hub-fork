@@ -8,6 +8,9 @@ attaches to each session's next message only what it has not seen yet; the page 
 ## Fork
 - 2026-12-24 — Fixes ported from upstream `icons8/hub`. Restart the hub after the update.
   - `hub status`, `hub task list` and `hub task show` read the state once: they answer faster and take less memory.
+  - `hub send` from a script with no terminal (launchd, cron, `ssh host hub send` without `-t`) no longer answers an
+    open card or form in your name; the message still arrives. Answer from a script with `hub answer`; over ssh use
+    `ssh -t`. Schedule jobs, sessions and model changes from scripts work as before.
 - 2026-12-24 — Security: update, ported from upstream `icons8/hub`. The page and "Files" keep a connection open for the
   next request only when the current one was read whole. Nothing changes in how you use the hub, and there is nothing
   to set. Restart the hub after the update.

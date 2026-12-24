@@ -3628,6 +3628,7 @@
  "core.tools.grant_busy": "; há um turno em andamento — a ferramenta não estará neste turno, a sessão sobe com ela quando o turno terminar. Para o executor de uma tarefa, conceda no início: hub task run <name> \"<task>\" --work normal|risky --tools <id,id>",
  "core.tools.grant_free": "; a sessão sobe com ela quando estiver livre",
  "core.tools.not_owners": "--for {id}: esta não é uma mensagem do titular — uma \"tarefa do titular\" só a partir das palavras dele",
+ "core.tools.not_typed": "--card {card}: ninguém digitou {id}; um script o enviou sem terminal, então isso não responde ao cartão. Repasse sem --card; o cartão aguarda o titular",
  "core.tools.only": "{tool} só é concedida a: {names}",
  "core.update.app_how": "O app: as atualizações vêm dos releases no GitHub; a verificação está sempre ativa, o botão Atualizar em \"Sobre\" instala",
  "core.update.blocked_dev": "A atualização ({label}) não foi aplicada: {why}, depois hub update.",

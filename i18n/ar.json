@@ -3741,6 +3741,7 @@
  "core.tools.grant_busy": "؛ هناك دور جارٍ الآن — لن تتوفر الأداة في هذا الدور، وستعمل الجلسة بها عند انتهائه. لمنفّذ مهمة امنحها عند البدء: hub task run <name> \"<task>\" --work normal|risky --tools <id,id>",
  "core.tools.grant_free": "؛ ستعمل الجلسة بها حين تتفرغ",
  "core.tools.not_owners": "--for {id}: هذه ليست رسالة من المالك — \"مهمة من المالك\" تكون من كلامه فقط",
+ "core.tools.not_typed": "--card {card}: لم يكتب أحد {id}، بل أرسله سكربت دون طرفية، لذا لا يُعدّ ردًا على البطاقة. مرّره دون --card؛ فالبطاقة تنتظر المالك",
  "core.tools.only": "تُمنح {tool} فقط لـ: {names}",
  "core.update.app_how": "التطبيق: تأتي التحديثات من إصدارات GitHub؛ الفحص مفعّل دائمًا، وزر «تحديث» في «حول» يثبّتها",
  "core.update.blocked_dev": "لم يُثبَّت التحديث ({label}): {why}، ثم hub update.",

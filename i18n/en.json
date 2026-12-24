@@ -3003,6 +3003,7 @@
  "core.tools.grant_busy": "; a turn is in progress now — the tool will not be there in this turn, the session comes up with it when the turn ends. For a task's executor give it at the start: hub task run <name> \"<task>\" --work normal|risky --tools <id,id>",
  "core.tools.grant_free": "; the session comes up with it when it is free",
  "core.tools.not_owners": "--for {id}: this is not the owner's message — a \"task from the owner\" only from their words",
+ "core.tools.not_typed": "--card {card}: nobody typed {id}, a script sent it with no terminal, so it does not answer the card. Pass it on without --card; the card waits for the owner",
  "core.tools.only": "{tool} is granted only to: {names}",
  "core.update.app_how": "The app: updates come from releases on GitHub; the check is always on, the Update button in \"About\" installs",
  "core.update.layer_how": "Installed by the line: updates come from the hub's update server and install by themselves in the background; the hub asks for a restart",

@@ -3625,6 +3625,7 @@
  "core.tools.grant_busy": "; şu an bir tur sürüyor — araç bu turda olmayacak, tur bitince oturum onunla açılır. Bir görevin yürütücüsüne başlangıçta verin: hub task run <name> \"<task>\" --work normal|risky --tools <id,id>",
  "core.tools.grant_free": "; oturum boşalınca onunla açılır",
  "core.tools.not_owners": "--for {id}: bu sahibin mesajı değil — \"sahipten görev\" yalnızca sahibin sözlerinden olur",
+ "core.tools.not_typed": "--card {card}: {id} değerini kimse yazmadı, bir betik terminal olmadan gönderdi, bu yüzden kartı yanıtlamaz. --card olmadan ilet; kart sahibini bekliyor",
  "core.tools.only": "{tool} yalnızca şunlara verilir: {names}",
  "core.update.app_how": "Uygulama: güncellemeler GitHub'daki sürümlerden gelir; denetim hep açık, «Hakkında»daki Güncelle düğmesi kurar",
  "core.update.blocked_dev": "Güncelleme ({label}) kurulamadı: {why}, sonra hub update.",
