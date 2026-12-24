@@ -856,7 +856,7 @@ function feed(s, live) {
   else {
     const b = el("button", "btn quiet small", o?.building ? t("web.main.archive_building") : t("web.main.show_earlier"));
     b.type = "button";
-    b.addEventListener("click", () => { seek(s.name, nodes); render(); });
+    b.addEventListener("click", () => { seek(s.name, [...top.parentNode.children]); render(); });   // the rows on the page: this one stays across redraws (stamp), its build's do not
     top.append(b);
   }
   inner.append(top);
@@ -938,12 +938,12 @@ function withCards(f, inner, s, live) {
 // The feed's rows are built anew on every snapshot (during a turn — once a second), and most of them are the same. Put in
 // whole, a feed of a few thousand nodes was styled and laid out again each time, and the page stayed busy. A row whose
 // new markup equals the markup it was put in with stays the same node (its layout, its images and a theme's marks stay);
-// a changed one is replaced by the new one. Rows are matched by the entry key, the working rows and the "New" line by
-// kind and order; the stopwatch's text does not count (it ticks by itself, main.js), the look does (a theme marks the rows
+// a changed one is replaced by the new one. Rows are matched by the entry key, the working rows, the "New" line and "Show
+// earlier" by kind and order; the stopwatch's text does not count (it ticks by itself, main.js), the look does (a theme marks the rows
 // it shows and does not take its marks off: another look puts the feed in anew). A row with an image or a video stays too, if the
 // build used the very same media nodes: the build takes them out of the row on the page (feed.js pic, player), and the kept
 // row gets them back (giveBack); a row whose media node is another one (a failed picture is made anew) is the new one. The other rows
-// ("Show earlier" holds the build's rows, the reconnect countdown) are always new.
+// (the reconnect countdown) are always new.
 // Question cards stay in place: new cards and those that changed order are placed from the end — a card already standing
 // where it should does not move (a second question in the middle of answering the first does not pull the first out).
 // aria-live matches the freshly built feed (an excerpt has none), set before insertion: otherwise entering an excerpt would
@@ -953,7 +953,7 @@ const faces = () => (S.snap?.sessions || []).filter((s) => s.icon).map((s) => s.
 function stamp(nodes) {
   const seen = new Map(), look = lookSig() + "\0" + faces();
   for (const n of nodes) {
-    if (n.nodeType !== 1 || !(n.dataset.key || n.matches(".row.working, .row.newdiv"))) continue;
+    if (n.nodeType !== 1 || !(n.dataset.key || n.matches(".row.working, .row.newdiv, .row.older"))) continue;
     const i = seen.get(n.className) || 0;
     if (!n.dataset.key) seen.set(n.className, i + 1);
     n.__slot = n.dataset.key ? "k" + n.dataset.key : n.className + "#" + i;

@@ -2,7 +2,8 @@
 // plates, and a dialog with the other providers that have room and "Wait for the reset". Nothing is chosen for the owner: until he
 // answers the cut turns wait for the reset and continue on the same model (core/limitresume.py). The choice goes to the cascade of
 // each cut session (rules 5 and 7): the executors the owner chose a model for himself are asked in the same dialog.
-import { el, time } from "./dom.js";
+import { el, lookSig, time } from "./dom.js";
+import { already } from "./still.js";
 import { clock } from "./clock.js";
 import { banner, post } from "./api.js";
 import { locale, t } from "./i18n.js";
@@ -16,8 +17,10 @@ const open = { key: null };
 export function renderCutcard(host) {
   if (!host) return;
   const groups = S.snap?.cuts || [];
-  if (!groups.length) { host.hidden = true; host.replaceChildren(); return; }
+  // the same cuts as on the page: the cards stay (their buttons hold the group they were built from, so the key is the data)
+  if (!groups.length) { host.hidden = true; if (!already(host, "")) host.replaceChildren(); return; }
   host.hidden = false;
+  if (already(host, lookSig() + JSON.stringify(groups))) return;
   host.replaceChildren(...groups.map((g) => {
     const card = el("div", "cutcard"), at = g.resets ? `${clock(g.resets, locale, { weekday: "short" })} ${time(g.resets)}` : null;
     card.dataset.key = g.key;

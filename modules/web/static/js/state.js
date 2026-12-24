@@ -152,6 +152,13 @@ function crewAtWork(sessions) {
   return out;
 }
 // the snapshot's session list is replaced by a new array (patch), so compute once per snapshot, not per row and header
+const names = new WeakMap();
+// the session of that name in the snapshot; a walk through the list for each row's parent was a pass over every pair
+export function sessionOf(name) {
+  const all = S.snap?.sessions || [];
+  if (!names.has(all)) names.set(all, new Map(all.map((x) => [x.name, x])));
+  return names.get(all).get(name);
+}
 const crews = new WeakMap();
 // working executors of an idle session — for the "working" badge in the list and header and the line at the bottom of
 // the feed; busy, asleep, or waiting-for-you sessions get an empty list: they have their own marker

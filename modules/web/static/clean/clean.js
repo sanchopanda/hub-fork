@@ -30,6 +30,7 @@
 //   width and nothing overlaps (fit.js).
 import { clock } from "../js/clock.js";
 import { mountFit } from "./fit.js";
+import { mountTabs } from "./tabs.js";
 import { AGO, PAUSE, byRecent, detailOf, liveLine, pauseTitle, pausedByLimit, pausedPill, pausedPrev, sessionIndex } from "./rows.js";
 import { WORDS as USAGE_WORDS, emailSteps, usageModel } from "./usage.js";
 import { countsDown, pctNum, pctText, limitsFor } from "../js/limitpct.js";
@@ -61,25 +62,7 @@ export default function register(hub) {
       if (who === "owner" || who === n.owner.toLowerCase()) b.dataset.cleanOwner = "";   // the core sends "owner" in lowercase; like "Hub" and "Schedule" — capitalized
     }
   };
-  // "All · 38" → "All" and a "38" badge; the "Counts in the list" option off (the default) — the tab keeps its word alone: a count
-  // of everyone is decoration next to the red "waiting for you" number on a row. The core writes the number again on each
-  // redraw, the sweep takes it off again
-  const splitTabs = () => {
-    const bar = document.getElementById("active-bar");
-    if (!bar || !on()) return;
-    const counts = !!hub.option?.("counts");
-    for (const b of bar.children) {
-      const badge = b.querySelector(".c-n");
-      if (badge) { if (!counts) b.replaceChildren(document.createTextNode(b.firstChild?.textContent || "")); continue; }
-      const m = /^(.*?)\s*·\s*(\d+)$/.exec(b.textContent || "");
-      if (!m) continue;
-      if (!counts) { b.replaceChildren(document.createTextNode(m[1])); continue; }
-      const n = document.createElement("span");
-      n.className = "c-n";
-      n.textContent = m[2];
-      b.replaceChildren(document.createTextNode(m[1]), n);
-    }
-  };
+  const { splitTabs } = mountTabs(on, () => !!hub.option?.("counts"));   // the "All | Now" chips (tabs.js)
   // settings tabs: the core adds " ·" to a tab's name when there is something to know there ("Modules ·", "Plugins ·"); the theme
   // shows it as a 6 dot in the warning color 4 after the name. The "·" stays in the button (a screen reader reads it), clean.css
   // hides it; the core redraws the tabs, the sweep puts the dot back
@@ -1050,6 +1033,14 @@ export default function register(hub) {
       line.addEventListener("click", open);
       line.addEventListener("keydown", (e) => { if (e.key === "Enter") open(); });
     }
+    putLine(root, line);
+  };
+  // the line of limits is built on every snapshot and changes a few times an hour: the same one stays on the page. What it was
+  // built from is kept on the line itself: the slot also holds the usage bars when that option is on
+  const putLine = (root, line) => {
+    const key = line.outerHTML;
+    if (root.childNodes.length === 1 && root.firstChild.__said === key) return;
+    line.__said = key;
     root.replaceChildren(line);
   };
 

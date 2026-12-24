@@ -125,7 +125,7 @@ test("the text line: yellow only while the core says economy (budget.mode), grey
     let line = null;
     const el = (tag, cls, text) => { const n = { cls, text, dataset: {}, kids: [], classList: { add() {} }, append(...k) { this.kids.push(...k); },
       querySelectorAll: () => [], addEventListener() {} }; if (cls === "clean-lim") line = n; return n; };
-    const root = { replaceChildren() {} };
+    const root = { childNodes: [], replaceChildren() {} };
     new Function("hub", "on", "T", "clock", "USAGE_WORDS", "countsDown", "pctNum", "pctText", "limitsFor", `${code}; return limitsLine;`)(
       { el }, () => true, (k, fb) => fb, clock, WORDS, countsDown, pctNum, pctText, limitsFor)(root, s);
     return line.kids.filter((k) => k.cls === "limseg").map(pick);
