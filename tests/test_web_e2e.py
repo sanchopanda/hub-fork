@@ -17024,10 +17024,12 @@ class PageInChrome(test_web.WebTest):
             {name:'reentry-missing', base:'/ext/registry/', main:'absent.js'},
             {name:'reentry-second', base:'/ext/registry/', main:'second.js'}
           ];
+          // the plugin whose file does not come stays listed, as in a real snapshot: one taken off the list while the page
+          // asks for it is loaded anew when it returns, and that would be a fresh result again
           const load = entries => {
             S.snap.extensions = entries;
             const pending = ext.loadExtensions();
-            S.snap.extensions = saved;
+            S.snap.extensions = [...saved, additions[1]];
             return pending;
           };
           window.__reentryOrder = [];
