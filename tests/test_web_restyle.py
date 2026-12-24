@@ -112,6 +112,15 @@ class SameData(PageInChrome):
     def test_classic_writes_nothing(self):
         self.assertEqual(self.written(), {})
 
+    def test_the_clock_leaves_a_timer_with_no_start_alone(self):
+        """The working panel of a session that does not work is hidden and empty; the page's clock wrote the time since 1970
+        into it a second after the load, and in Clean put a mark beside it."""
+        self.fleet()
+        empty = "document.querySelector('.work-progress .elapsed')?.textContent"
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/b"},
+                        {"until": f"{empty} === ''", "ms": 10000}, {"sleep": 1500}, {"eval": empty})
+        self.assertEqual(got[-1]["eval"], "", got)
+
     def test_the_words_that_change_are_still_written(self):
         """The chips' counts, the footer's counts and "Show earlier" stay the same nodes and follow the data."""
         self.fleet()
@@ -189,8 +198,10 @@ class SameData(PageInChrome):
         for look, clean in (({}, False), (CLEAN, True)):
             self.limits(claude=0.62, codex=0.37, agy=0.2)
             self.balance = {"deepseek": {"ok": True, "label": "DeepSeek", "left": 4.9, "currency": "USD"}}
+            # the first frame may still have the readings of the pass before: wait for these, or they arrive under the observer
+            shown = " && ".join(f"{self.PLATES}.includes('{x}')" for x in ("62%", "37%", "20%", "$4.90"))
             got = self.page({"go": "about:blank"}, {"go": f"http://127.0.0.1:{self.port}/#/s/b", **look},
-                            {"until": "document.querySelectorAll('#limbar .limplate').length === 4 && !!document.querySelector('#cutcards .cutcard')", "ms": 10000},
+                            {"until": f"document.querySelectorAll('#limbar .limplate').length === 4 && !!document.querySelector('#cutcards .cutcard') && {shown}", "ms": 10000},
                             {"sleep": 800}, {"eval": REDRAW}, {"until": "window.__seen", "ms": 8000}, {"eval": self.PLATES},
                             {"eval": f"window.__was = {self.PLATES}, 1"})
             self.assertEqual(self.page(IS_CLEAN)[-1]["eval"], clean)
@@ -201,7 +212,7 @@ class SameData(PageInChrome):
             self.limits(claude=0.71, codex=0.44, agy=0.5)
             self.balance = {"deepseek": {"ok": True, "label": "DeepSeek", "left": 3.1, "currency": "USD"}}
             # every new number: the three readings are three events, the page may draw between them
-            came = " && ".join(f"{self.PLATES}.includes('{x}')" for x in ("71%", "44%", "50%", "3.10"))
+            came = " && ".join(f"{self.PLATES}.includes('{x}')" for x in ("71%", "44%", "50%", "$3.10"))
             after = self.page({"until": came, "ms": 10000}, {"eval": self.PLATES})
             now = dict(json.loads(after[-1]["eval"]))
             self.assertEqual([now[p] for p in ("claude", "codex", "agy")], ["71%", "44%", "50%"], (look, now))

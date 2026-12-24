@@ -1611,7 +1611,8 @@ const tick = (n, v) => {
   if (tn?.nodeType === 3 && !tn.nextSibling) tn.nodeValue = v; else n.textContent = v;
 };
 setInterval(() => {
-  for (const n of document.querySelectorAll(`.elapsed${OWN}`)) {
+  // one with no start is not a clock yet: the hidden working panel of a session that has not worked would get the time since 1970
+  for (const n of document.querySelectorAll(`.elapsed[data-since]${OWN}`)) {
     const v = elapsed(Number(n.dataset.since));
     if (n.textContent.replace(/^ · /, "") !== v) tick(n, ` · ${v}`);
   }
