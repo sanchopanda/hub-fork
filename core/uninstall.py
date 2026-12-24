@@ -520,10 +520,12 @@ def plan(state, config_dir, home=None, repo=REPO, unit=None, purge=False, regist
 def codex_homes(state, depth=4):
     """The Codex folders of this hub with a sign-in in them: <state>/codex-home (a hub on Codex, or a Claude hub's own
     Codex sign-in for its critic and voice) and the Codex account pool's folders below <state>/moddata (a folder with
-    the core's config.toml and an auth.json); links are not followed."""
+    the core's config.toml and an auth.json); links are not followed. Not the person's own sign-in (their folder by
+    hub.json codex.home, or a link to their auth.json): an uninstall does not sign them out of their Codex."""
+    from core import codexcli
     out = []
     hub = os.path.join(state, "codex-home")
-    if os.path.isfile(os.path.join(hub, "auth.json")):
+    if os.path.isfile(os.path.join(hub, "auth.json")) and not codexcli.shared_sign_in(state, hub):
         out.append(hub)
     base = os.path.join(state, "moddata")
     for root, dirs, files in os.walk(base, onerror=lambda e: None):

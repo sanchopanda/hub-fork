@@ -324,6 +324,35 @@ def prepare_home(home, codex=None, env=None, args=(), find=None):
     return None
 
 
+def prepare_user(home, codex=None, env=None, find=None):
+    """The person's Codex folder (core/codexcli.user_home): nothing is written there — the core's hook comes on the
+    command line and in the thread's config (hosts/codex_user), trusted by its hash there; here it is checked that this
+    Codex takes that hash. trusted()'s retries check the same way."""
+    _TRUSTED[os.path.abspath(home)] = {"ok": False, "codex": codex, "env": env, "at": time.time(), "args": [],
+                                       "find": find, "user": True}
+    if codex:
+        _check_user(home, codex, env)
+    return None
+
+
+def _check_user(home, codex, env, timeout=TRUST_TIMEOUT):
+    from hosts import codex_user
+    info = {}
+    _hooks_list(codex, env, home, timeout, info=info)   # the path of command-line hooks in their trust keys
+    if info.get("flags"):
+        _FLAGS[os.path.abspath(home)] = info["flags"]
+    events, state = codex_user.core_hooks(flags_path(home))
+    hooks = _hooks_list(codex, env, home, timeout, folder=codex_user.hook_flags(events, state))
+    ok = codex_user.core_listed(hooks, events)
+    record = _TRUSTED.get(os.path.abspath(home)) or {}
+    _TRUSTED[os.path.abspath(home)] = {**record, "ok": ok, "codex": codex, "env": env, "at": time.time(),
+                                       "there": _there(codex), "user": True}
+    if not ok:
+        print(f"codex: Codex does not trust the core's hook ({[h.get('trustStatus') for h in hooks or []]}) — sessions "
+              "will not start", file=sys.stderr, flush=True)
+    return ok
+
+
 def _trust(home, codex, env, want, timeout=TRUST_TIMEOUT, info=None, args=()):
     path, config = os.path.join(home, "hooks.json"), os.path.join(home, "config.toml")
     hooks = _ours(_hooks_list(codex, env, home, timeout, info=info, folder=args), path)
@@ -393,6 +422,8 @@ def trusted(state_dir, now=None, home=None):
             done = _TRUSTED.get(home)
             if done is not t and done and list(done["codex"]) == codex:   # checked meanwhile with this codex
                 return done["ok"]
+            if t.get("user"):
+                return _check_user(home, codex, t["env"], TRUST_TIMEOUT if new else RETRY_TIMEOUT)
             info = {}
             # a codex just put in place gets the start's wait once (its first app-server is slower): a miss is RETRY away
             ok = _trust(home, codex, t["env"], hooks_json(), TRUST_TIMEOUT if new else RETRY_TIMEOUT, info=info,

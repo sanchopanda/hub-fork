@@ -4,6 +4,8 @@ over stdio, without a proxy. A session with the model `codex/<model>` (hub sessi
 hub.json `"host": "codex"` and `"codex": {"model": …, "effort": …}`: claude is not needed at all, every session is Codex.
 The hub's Codex sessions have their own folder — CODEX_HOME = <state folder>/codex-home (sign-in, settings,
 conversations), not the owner's personal ~/.codex: its rules, MCP, connectors and memory do not reach a hub session.
+With hub.json `codex.home` the folder is the person's own (core/codexcli.user_home): their sign-in, history, model and
+instructions, but of MCP servers only those the hub granted, and none of their user hooks (hosts/codex_user).
 
 Codex has no hooks for the core — the core's facts come from the app-server event stream:
 - session.started — the answer to thread/start | thread/resume (a Codex conversation is a thread; the host keeps its id);
@@ -64,9 +66,9 @@ import time
 import uuid
 
 import platforms
-from core import codexcli, i18n, perms
+from core import codexcli, codexhistory, i18n, perms
 from hosts import (codex_cmds, codex_items, codex_liaison, codex_life, codex_limits, codex_mcp, codex_rules,
-                   codex_set)
+                   codex_set, codex_user)
 from hosts.codex_items import TOOL_NAMES, answer as _answer, tool as _tool, tool_result as _tool_result  # noqa: F401
 from hosts.codex_set import CONFIG, KEEP_TABLES, write_config  # noqa: F401 — their place is codex_set
 from hosts.common import existing_cwd
@@ -96,7 +98,7 @@ RESUME_AGAIN = "codex.resume_again"   # thread/resume once more: the previous pr
 WRITER_WAIT, WRITER_TRIES = 2.0, 15   # s between tries, how many: release waits for the exit, this is the margin
 RETRIES = 3   # turn/start|steer refused with the same input — a race (the turn just started or ended), not more
 UNSUPPORTED_MCP = codex_mcp.UNSUPPORTED
-SEAMS = (codex_limits, codex_cmds, codex_mcp, codex_items, codex_life, codex_rules, codex_liaison)
+SEAMS = (codex_limits, codex_cmds, codex_user, codex_mcp, codex_items, codex_life, codex_rules, codex_liaison)
 
 
 def seams(name):
@@ -147,7 +149,7 @@ def prepare_account(state_dir, home):
     MCP sign-ins file shared. -> None, or why the folder is not fit (a real folder with something in it where a link
     must be: never removed, never merged). The MCP sign-ins diverged (the file was made anew in one of them): a log
     line, not a refusal — the session works, its MCP may ask to sign in again."""
-    hub = os.path.abspath(codexcli.home_of(state_dir))
+    hub = os.path.abspath(codexcli.own_home(state_dir))
     try:
         write_config(home)
         for d in SHARED_DIRS:
@@ -209,6 +211,13 @@ class CodexProcess(StreamProcess):
         self.session_info = {}         # the last session.info given to the core: a slice changing a field gives {**it, …}
         self.held = set()              # slices' tokens: input waits while any is here (codex_life: a compaction's context)
         self.host = None               # its host (spawn): settings for a slice (codex_rules), lines and input flushes (codex_life)
+        # a process in the person's Codex folder (hosts/codex_user): the thread opens once it said what it would take
+        self.preflight = None          # {method: answer} of hooks/list and config/read while they are awaited
+        self.granted = None            # the thread's names of the hub's MCP grants; None — the hub's own folder
+        self.alias = {}                # thread name -> grant name (another one when the person has a server of that name)
+        self.configured = None         # the folder's and the project's MCP servers at the thread's opening
+        self.foreign = set()           # those reported since (session.mcp_changed)
+        self.home_checked = False      # initialize named the folder the host asked for
 
     def call(self, method, params):
         rid = self.next_id
@@ -267,11 +276,16 @@ class CodexHost(StreamHost):
         self.all_sessions = all_sessions        # the hub entirely on Codex: sessions without a codex/… model too
         self.default_model = default_model      # the hub's model for them (empty — Codex's default model)
         self.default_effort = default_effort
-        self.home = os.path.join(state_dir, "codex-home")
-        write_config(self.home)
-        codex_rules.prepare_home(self.home, codex=self.codex,
-                                 env={**codex_env({**os.environ, **self.env}), "CODEX_HOME": self.home},
-                                 find=self.finder())
+        # hub.json codex.home: the person's folder (nothing of its settings is written there) or the hub's own
+        self.user = codexcli.user_home(state_dir)
+        self.home = self.user or codexcli.own_home(state_dir)
+        if self.user:
+            os.makedirs(self.home, mode=0o700, exist_ok=True)
+        else:
+            write_config(self.home)
+        prepare = codex_rules.prepare_user if self.user else codex_rules.prepare_home
+        prepare(self.home, codex=self.codex,
+                env={**codex_env({**os.environ, **self.env}), "CODEX_HOME": self.home}, find=self.finder())
         self.trusted_homes = {os.path.abspath(self.home)}   # the Codex pool's account folders whose hook trust is written
         self.readying = set()            # account folders being prepared in the background (prepare_codex)
         self.prepare_failed = {}         # a folder whose preparation failed -> (when, why)
@@ -432,6 +446,12 @@ class CodexHost(StreamHost):
         cwd = existing_cwd(cwd)
         agent_file = self.agent_file(profile, name, about, ui_lang) if profile else None
         where, account = self.folder(name, account, home, hub_account)   # the Codex account pool: its CODEX_HOME
+        person = bool(self.user) and os.path.realpath(where) == os.path.realpath(self.home)
+        thread = self._thread_of(name, session_id) if resume else None
+        if thread:   # hub.json codex.home switched since: the conversation comes to the folder the session starts in
+            why = codexhistory.bring(self.state_dir, thread, where)
+            if why:
+                raise RuntimeError(why)
         env = self._env(name, agent_file, {"cwd": cwd, "kind": kind, "model": model, "account": None, "agent": profile,
                                             "resume": bool(resume)}, home=where)
         text = self.instructions(name, session_id, agent_file, executor_of=executor_of, agents=agents, cwd=cwd,
@@ -450,6 +470,8 @@ class CodexHost(StreamHost):
         cmd = self.codex + ["app-server", *codexcli.args(self.state_dir, where), *codex_set.args(enabled),
                             *codex_set.compact_args(self.compact_limit_of(name)),
                             *[x for f in enabled for x in ("--enable", f)]]
+        if person:   # hooks/list of this process then shows whether Codex runs the core's hook
+            cmd += codex_user.hook_flags(*codex_user.core_hooks(codex_rules.flags_path(self.home)))
         err = open(os.path.join(self.logs, f"{name}.stderr.log"), "a")
         # session files in projects get the user's umask, not the hub's closed one (core/perms.py)
         popen = subprocess.Popen(platforms.current.below_hub(cmd), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -458,7 +480,6 @@ class CodexHost(StreamHost):
                                  **platforms.current.background())   # below the hub parts, as claude (streamjson)
         err.close()
         platforms.current.oom_first(popen.pid, OOM_SESSION)
-        thread = self._thread_of(name, session_id) if resume else None
         proc = CodexProcess(popen, session_id, resume=bool(thread))
         proc.host = self   # the slices' seams that need the host's settings (codex_rules: permissions.auto_allow)
         proc.model, proc.effort = self.pick(model, effort)
@@ -484,7 +505,18 @@ class CodexHost(StreamHost):
         proc.start_params = params
         proc.start_thread = thread
         # MCP: the thread's map (the hub's grants) merges with Codex's native config (the hub's CODEX_HOME, the
-        # project's .codex/config.toml), as in a terminal — a native server does not stop the launch
+        # project's .codex/config.toml), as in a terminal — a native server does not stop the launch. The person's folder
+        # is the exception (hosts/codex_user): the thread opens once its servers and hooks are known (_isolate)
+        if person:
+            proc.preflight, proc.granted = {}, set()
+            proc.call("hooks/list", {"cwds": [cwd]})
+            proc.call("config/read", {"cwd": cwd})
+        else:
+            self._open_thread(proc)
+        return "spawned"
+
+    def _open_thread(self, proc):
+        thread, params = proc.start_thread, proc.start_params
         if thread:
             # excludeTurns: without it the answer is the whole conversation as thread.turns — one line of the rollout's
             # size (a 5.6 GB thread: hubd read it whole and ran out of memory), and only thread.id, model and cwd are
@@ -493,7 +525,29 @@ class CodexHost(StreamHost):
             proc.call("thread/resume", {**params, "threadId": thread, "excludeTurns": True})
         else:
             proc.call("thread/start", params)
-        return "spawned"
+
+    def _isolate(self, name, proc):
+        """A process of the person's Codex folder has said its hooks and settings: the thread opens with their hooks and
+        servers off. Not readable, another folder, the core's hook not trusted — no thread: the process ends."""
+        got, proc.preflight = proc.preflight, None
+        trust_at = codex_rules.flags_path(self.home)
+        try:
+            if not proc.home_checked:
+                raise RuntimeError(f"codex does not work in {self.home} (a wrapper in front of it?)")
+            hooks = codex_user.listed(got["hooks/list"])
+            if not codex_user.core_listed(hooks, codex_user.core_hooks(trust_at)[0]):
+                raise RuntimeError("Codex does not trust the core's hook — the session does not start")
+            configured = codex_user.servers(got["config/read"])
+            config, proc.alias = codex_user.thread_config(proc.start_params.get("config") or {}, configured,
+                                                          codex_user.user_hooks(hooks), trust_at)
+        except RuntimeError as e:
+            print(f"codex: {name}: {e}", file=sys.stderr, flush=True)
+            proc.popen.terminate()
+            return []
+        proc.start_params = {**proc.start_params, "config": config}
+        proc.granted, proc.configured = set(proc.alias), set(configured)
+        self._open_thread(proc)
+        return []
 
     # --- output -----------------------------------------------------------------------------------------------------
     def _put_inbox(self, name, msg):
@@ -553,6 +607,8 @@ class CodexHost(StreamHost):
             self._flush(proc)
         elif method in ("item/started", "item/completed"):
             item = p.get("item") or {}
+            if item.get("type") == "mcpToolCall" and proc.alias:   # the feed names a server as the hub does
+                item = {**item, "server": codex_user.shown(proc, item.get("server")) or item.get("server")}
             kind = item.get("type")
             if kind == "contextCompaction" and (method == "item/started" or not (proc.compacts and not proc.had_input)):
                 # the core's or Codex's own: the page says it is not a lag; the core's compaction turn (no input, below)
@@ -644,14 +700,22 @@ class CodexHost(StreamHost):
             extra = response(proc, name, method, params, msg)
             if extra is not None:
                 return extra
+        if proc.preflight is not None and method in ("hooks/list", "config/read"):
+            proc.preflight[method] = msg
+            return self._isolate(name, proc) if len(proc.preflight) == 2 else []
         if msg.get("id") == 0 and "result" in msg:
+            if proc.preflight is not None:
+                got = msg["result"].get("codexHome")
+                proc.home_checked = bool(got) and os.path.realpath(got) == os.path.realpath(proc.home)
             proc.info["version"] = str(msg["result"].get("userAgent", "")).split(" ")[0].split("/")[-1]
             return []
         if method in ("thread/start", "thread/resume"):
             if "error" in msg:
                 # no conversation on disk — a new thread, like claude without history; another refusal (network, sign-in,
                 # quota) must not lose the conversation: the process is terminated, the core raises the session again
-                if method == "thread/resume" and "no rollout found" in str((msg["error"] or {}).get("message")):
+                # in the person's folder a file that is there and not found is a refusal, not a new conversation
+                if method == "thread/resume" and "no rollout found" in str((msg["error"] or {}).get("message")) \
+                        and not (proc.granted is not None and codexhistory.find(proc.home, proc.start_thread)):
                     if getattr(proc, "account", None) and os.path.abspath(getattr(proc, "home", self.home)) != \
                             os.path.abspath(self.home):
                         print(f"codex: {name}: the conversation is not found from the folder of account {proc.account} — a new thread",
@@ -674,7 +738,13 @@ class CodexHost(StreamHost):
                 proc.popen.terminate()
                 return []
             res = msg.get("result") or {}
-            proc.thread = (res.get("thread") or {}).get("id")
+            got = (res.get("thread") or {}).get("id")
+            if proc.granted is not None and method == "thread/resume" and got != proc.start_thread:
+                print(f"codex: {name}: resume of {proc.start_thread} answered with another conversation {got}",
+                      file=sys.stderr, flush=True)
+                proc.popen.terminate()
+                return []
+            proc.thread = got
             self._remember(name, proc.session_id, proc.thread)
             info = {"host": "codex", "model": res.get("model"), "mode": "bypassPermissions", "cwd": res.get("cwd"),
                     "effort": proc.effort, "version": proc.info.get("version"), "mcp": [], "plugins": [], "builtins": [],

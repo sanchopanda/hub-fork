@@ -1112,7 +1112,7 @@ def take(name):
         sys.exit(i18n.t("cli.take.not_released"))
     from core import codexmodel
     if codexmodel.on_codex(STATE):   # EXPERIMENT (exp/codex-main): the session's conversation is a thread of the hub's Codex
-        got = codexmodel.take_command(STATE, name, sess["session_id"])
+        got = codexmodel.take_command(STATE, name, sess["session_id"], cwd=sess.get("cwd") or None)
         if not got:
             put("session.give_requested", name)
             sys.exit(i18n.t(codexmodel.NO_THREAD, name=name))

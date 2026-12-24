@@ -97,9 +97,10 @@ def brief(draft, evidence, task):
                         task=task or "not given — judge by the draft")
 
 
-def codex_cmd(s, text, codex=None):
-    """Model and effort are always explicit; read-only; works outside git too; no input (otherwise it waits on stdin)."""
-    return [codex or shutil.which("codex") or "codex", "exec", "-m", s["model"], "-c",
+def codex_cmd(s, text, codex=None, flags=()):
+    """Model and effort are always explicit; read-only; works outside git too; no input (otherwise it waits on stdin).
+    flags — the person's Codex folder's (codex_user.command_flags)."""
+    return [codex or shutil.which("codex") or "codex", "exec", *flags, "-m", s["model"], "-c",
             f"model_reasoning_effort={s['effort']}", "-s", "read-only", "--skip-git-repo-check", text]
 
 
@@ -152,6 +153,23 @@ def _run(cmd, cwd, stdin=None, env=None):
     return out
 
 
+def person_codex(exe, cwd):
+    """The person's Codex folder (hub.json codex.home) for the critic: (flags of its command — their MCP and hooks off,
+    its environment), or None on a hub with its own folder."""
+    from core import codexcli, codexmodel
+    home = codexcli.user_home(codexmodel.state_dir_of())
+    if not home:
+        return None
+    from hosts import codex_user
+    env = codexmodel.env(at=home)
+    if env.get("HUB_STATE_DIR"):   # a run of the hub: its hook refuses on any failure, as in the hub's own folder
+        env["HUB_ON_CODEX"] = "1"
+    try:
+        return codex_user.command_flags([exe], env, cwd), env
+    except RuntimeError as e:
+        raise Error(str(e))
+
+
 def review(cfg, draft, evidence=(), task=None, run=_run):
     """(who criticized, objections). Codex unavailable (missing, wrong model, limit): fall back to Claude."""
     from core import codexmodel
@@ -168,8 +186,10 @@ def review(cfg, draft, evidence=(), task=None, run=_run):
         # Codex (experimental): a hub on Codex — Codex on the hub's Codex folder (its sign-in, not the personal
         # ~/.codex), wherever it is called from; there is no claude to fall back to
         try:
-            return f"Codex {s['model']} · {s['effort']}", run(codex_cmd(s, text, codexmodel.binary()), cwd,
-                                                               env=codexmodel.env())
+            exe = codexmodel.binary()
+            flags, env = person_codex(exe, cwd) or ((), None)
+            return f"Codex {s['model']} · {s['effort']}", run(codex_cmd(s, text, exe, flags), cwd,
+                                                               env=env or codexmodel.env())
         except Error as e:
             raise Error(i18n.t("cli.critic.codex_refused",
                                why=str(e).splitlines()[-1][:200] if str(e) else i18n.t("cli.critic.no_reason")))
@@ -181,8 +201,9 @@ def review(cfg, draft, evidence=(), task=None, run=_run):
         why = i18n.t("cli.critic.no_codex_login", cmd=codexmodel.hub_command())
     elif s["engine"] == "codex" and exe and (not side or os.path.isfile(exe) or shutil.which(exe)):
         try:
-            return f"Codex {s['model']} · {s['effort']}", run(codex_cmd(s, text, exe), cwd,
-                                                               **({"env": codexmodel.env(at=side)} if side else {}))
+            flags, env = person_codex(exe, cwd) or ((), codexmodel.env(at=side) if side else None)
+            return f"Codex {s['model']} · {s['effort']}", run(codex_cmd(s, text, exe, flags), cwd,
+                                                               **({"env": env} if env else {}))
         except Error as e:
             if not any(w in str(e).lower() for w in FALLBACK):
                 raise

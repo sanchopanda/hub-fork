@@ -2,6 +2,10 @@
 Codex sign-in into its CODEX_HOME (<state folder>/codex-home), not into the owner's personal ~/.codex: the hub has its
 own token chain (a copy of someone else's auth.json breaks when one of the copies refreshes the one-time refresh token).
 
+With hub.json `codex.home` ("user" or a path, `user_home`) the hub works in the person's own Codex folder instead: one
+sign-in, one history, their settings, as in their terminal. The hub writes no file of settings there (what a session
+needs goes on the command line and into the thread's config, hosts/codex_user) and never signs that sign-in out.
+
 The sign-in is by a device code through `codex app-server` (account/login/start type chatgptDeviceCode): the protocol
 gives the link and the code as fields, no output to parse; the end is the notification account/login/completed. Signed
 in — the fact `codex.login` (email and plan — for "Settings -> Codex"), signed out — `codex.logout`. The page signs in the
@@ -17,6 +21,7 @@ import subprocess
 import sys
 import threading
 import time
+import tomllib
 
 if __name__ == "__main__":
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -27,15 +32,70 @@ from core.modelrule import MODEL_ID  # noqa: E402 — goes into codex/<id> and t
 LOGIN_WAIT = 900   # a device code lives ~15 min
 
 
-def home_of(state_dir):
+def own_home(state_dir):
+    """<state>/codex-home — the hub's own Codex folder; the Codex pool's account folders keep their threads there."""
     return os.path.join(state_dir, "codex-home")
+
+
+def user_home(state_dir, cfg=None):
+    """The person's Codex folder when hub.json `codex.home` asks for it ("user" — ~/.codex, or a path), else None: the
+    hub then has no Codex folder and no Codex sign-in of its own. That folder belongs to the person: the hub writes
+    none of its settings there and never signs it out; what a session needs goes on the command line and into the
+    thread's config (hosts/codex_user)."""
+    own = (_config(state_dir) if cfg is None else cfg).get("codex")
+    want = own.get("home") if isinstance(own, dict) else None
+    if not isinstance(want, str) or not want:
+        return None
+    path = os.path.normpath(os.path.expanduser("~/.codex" if want == "user" else want))
+    if not os.path.isabs(path) or os.path.realpath(path) == os.path.realpath(own_home(state_dir)):
+        return None
+    return path
+
+
+def home_of(state_dir):
+    """The Codex folder of this hub: the person's (user_home) or its own."""
+    return user_home(state_dir) or own_home(state_dir)
+
+
+def is_user(state_dir, home):
+    """home is the person's Codex folder this hub was told to use."""
+    user = user_home(state_dir)
+    return bool(user and home) and os.path.realpath(home) == os.path.realpath(user)
+
+
+def shared_sign_in(state_dir, home=None):
+    """A sign-out in that folder would sign the person out of their own Codex: it is their folder, or its sign-in file
+    is a link to the one in ~/.codex."""
+    home = home or home_of(state_dir)
+    if is_user(state_dir, home):
+        return True
+    mine = os.path.join(os.path.expanduser("~"), ".codex")
+    if os.path.realpath(home) == os.path.realpath(mine):
+        return True
+    try:
+        return os.path.samefile(os.path.join(home, "auth.json"), os.path.join(mine, "auth.json"))
+    except OSError:
+        return False
+
+
+def keeps_sign_in_elsewhere(home):
+    """The folder's config.toml keeps the credentials in the system keychain, not in auth.json."""
+    try:
+        with open(os.path.join(home, "config.toml"), "rb") as f:
+            return tomllib.load(f).get("cli_auth_credentials_store") in ("keyring", "auto")
+    except (OSError, ValueError):
+        return False
 
 
 def args(state_dir, home):
     """What every `codex app-server` in a Codex folder gets after its subcommand (`-c` before it is lost): an account
     folder of the Codex pool (core/codexslot.py) keeps its indexes in the hub folder — the threads' store is one, and a
-    run without it (a sign-in, a module's measurement) would start its own databases there (probe 2026-11-05)."""
-    hub = os.path.abspath(home_of(state_dir))
+    run without it (a sign-in, a module's measurement) would start its own databases there (probe 2026-11-05). The
+    person's folder: the hub's settings its config.toml does not carry."""
+    if home and is_user(state_dir, home):
+        from hosts import codex_user
+        return codex_user.process_args()
+    hub = os.path.abspath(own_home(state_dir))
     pool = os.path.abspath(os.path.join(state_dir, "moddata")) + os.sep
     if not home or not os.path.abspath(home).startswith(pool):
         return []   # the hub folder, or a folder of its own (the evals' sign-in): its own store
@@ -53,16 +113,20 @@ def active_home(state_dir):
             home = json.load(f).get("home")
     except (OSError, ValueError, AttributeError):
         return home_of(state_dir)
-    if isinstance(home, str) and os.path.isabs(home) and not codexslot.fit(state_dir, home):
+    if isinstance(home, str) and os.path.isabs(home) and not codexslot.fit(state_dir, home) \
+            and os.path.realpath(home) != os.path.realpath(own_home(state_dir)):   # the hub's own row: home_of's folder
         return home
     return home_of(state_dir)
 
 
 def _prepare(state_dir, home=None):
     """The hub's Codex folder (or the given one — the evals' sign-in) with the core's settings (the sign-in as a file in
-    it) — also before hubd's first start."""
+    it) — also before hubd's first start. The person's folder is only made when missing: its config.toml is theirs."""
     from hosts.codex import CONFIG
     home = home or home_of(state_dir)
+    if is_user(state_dir, home):
+        os.makedirs(home, mode=0o700, exist_ok=True)
+        return home
     os.makedirs(home, exist_ok=True)
     path = os.path.join(home, "config.toml")
     if not os.path.exists(path):
@@ -90,7 +154,10 @@ class Rpc:
         self.lines = queue.Queue()
         threading.Thread(target=self._pump, daemon=True).start()
         try:
-            self.call("initialize", {"clientInfo": {"name": "agents-hub", "version": "codexcli"}})
+            init = self.call("initialize", {"clientInfo": {"name": "agents-hub", "version": "codexcli"}})
+            got = init.get("codexHome")
+            if is_user(state_dir, home) and got and os.path.realpath(got) != os.path.realpath(home):
+                raise RuntimeError(f"codex works in another folder than {home}: {got} (a wrapper in front of it?)")
             self.p.stdin.write(json.dumps({"method": "initialized"}) + "\n")
             self.p.stdin.flush()
         except (OSError, RuntimeError):
@@ -166,7 +233,10 @@ def dead_token(error):
 
 
 def drop_sign_in(state_dir, home=None):
-    """Delete the sign-in file of that Codex folder (only it: the folder's config, threads and indexes stay)."""
+    """Delete the sign-in file of that Codex folder (only it: the folder's config, threads and indexes stay). Never the
+    person's own (user_home)."""
+    if is_user(state_dir, home or home_of(state_dir)):
+        return
     try:
         os.remove(os.path.join(home or home_of(state_dir), "auth.json"))
     except FileNotFoundError:
@@ -210,28 +280,36 @@ def login_flow(state_dir, show, wait=None, home=None, logout="hub codex logout",
     """A sign-in by a device code: show(link, code) shows it to a person; -> (ok, email, plan, why). home — another
     Codex folder than the hub's (the evals' sign-in, an account of the Codex pool), logout — its sign-out command for the
     "already signed in" refusal; again — sign out first on the same app-server (a lost sign-in still reads as signed in
-    from its old file)."""
-    rpc = open_rpc(state_dir, home)
-    try:
-        if again:
+    from its old file). The person's sign-in (shared_sign_in) is never signed out: a new sign-in writes over it, as
+    their own `codex login` does."""
+    shared = shared_sign_in(state_dir, home)
+
+    def sign_out():
+        if not shared:
             try:
                 rpc.call("account/logout", {})
             except RuntimeError:
                 pass
+    rpc = open_rpc(state_dir, home)
+    try:
+        if again:
+            sign_out()
         try:
             had = account(rpc)
         except RuntimeError as e:   # a dead token: the old file is signed out (a clean folder), the sign-in goes on
             if not dead_token(e):
                 raise
-            try:
-                rpc.call("account/logout", {})
-            except RuntimeError:
-                pass
+            sign_out()
             drop_sign_in(state_dir, home)
             rpc.close()
             rpc = open_rpc(state_dir, home)
-            had = account(rpc)
-        if had:
+            try:
+                had = account(rpc)
+            except RuntimeError as e:
+                if not (shared and dead_token(e)):
+                    raise
+                had = None
+        if had and not (shared and again):
             return False, had[0], had[1], i18n.t("cli.codex.already_in", email=had[0], logout=logout)
         start = rpc.call("account/login/start", {"type": "chatgptDeviceCode"})
         show(start.get("verificationUrl"), start.get("userCode"))
@@ -362,7 +440,10 @@ def account_fact(name, row, data):
 def logout_home(state_dir, home=None):
     """account/logout in a Codex folder (the hub's by default): one app-server conversation. A dead token (the
     app-server refuses the sign-out itself) still ends signed out: the folder's sign-in file is deleted. The network or
-    the server out of reach is an error and the file stays."""
+    the server out of reach is an error and the file stays. The person's sign-in (shared_sign_in) is never signed out:
+    the refusal says how they do it themselves."""
+    if shared_sign_in(state_dir, home):
+        raise RuntimeError(i18n.t("cli.codex.shared_logout"))
     rpc = open_rpc(state_dir, home)
     try:
         rpc.call("account/logout", {})

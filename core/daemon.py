@@ -3603,9 +3603,13 @@ def codex_signed_in(state_dir, home=None):
     is no sign-in for `codex app-server` (0.162.1: account/read is null with CODEX_API_KEY, OPENAI_API_KEY or
     CODEX_ACCESS_TOKEN set). A stat, no program start: a spawn of a Codex hub asks it (Hub.wait_codex_login), and so
     does «Setup» (modules/setup). A file Codex no longer accepts (a revoked token) is not seen here — its turns fail
-    with a 401 and the core tells the owner (codex.lost, codex_tick)."""
+    with a 401 and the core tells the owner (codex.lost, codex_tick). The person's folder (hub.json codex.home) keeps
+    the sign-in where their config.toml says: not a file — Codex answers for it, the hub does not hold the spawn."""
     from core import codexcli
-    return os.path.isfile(os.path.join(home or codexcli.home_of(state_dir), "auth.json"))   # the Codex pool's active one
+    home = home or codexcli.home_of(state_dir)   # the Codex pool's active one
+    if os.path.isfile(os.path.join(home, "auth.json")):
+        return True
+    return codexcli.is_user(state_dir, home) and codexcli.keeps_sign_in_elsewhere(home)
 
 
 def claude_present(cmd):

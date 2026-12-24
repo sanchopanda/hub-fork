@@ -43,6 +43,7 @@ import urllib.request
 
 from core import coretext
 from core.coretext import T
+from hosts import codex_user
 
 UNSUPPORTED = "MCP sign-in and status are not supported on Codex"   # kept: hosts.codex.UNSUPPORTED_MCP
 # runtimeStatus of mcpServerStatus/list -> the status words of Claude Code's mcp_status (core/mcpwatch reads them)
@@ -97,9 +98,13 @@ def _of(proc):
 
 
 def _servers(proc):
-    """The thread's MCP servers as the host gave them (hosts/codex_set.thread_config): {name: config}."""
+    """The thread's MCP servers as the host gave them (hosts/codex_set.thread_config): {name: config}. In the person's
+    folder the config also switches their servers off (hosts/codex_user) — those are not the session's."""
     config = ((getattr(proc, "start_params", None) or {}).get("config") or {}).get("mcp_servers")
-    return config if isinstance(config, dict) else {}
+    config = config if isinstance(config, dict) else {}
+    if getattr(proc, "granted", None) is None:
+        return config
+    return {codex_user.shown(proc, at): c for at, c in config.items() if at in proc.granted}
 
 
 def _word(row):
@@ -182,6 +187,9 @@ def _reload(proc, now):
         st.deferred = True
         return
     st.deferred, st.reload_at = False, now
+    if getattr(proc, "granted", None) is not None:   # the person's folder may have new servers: a reload would start them
+        _call(proc, "config/read", {"cwd": proc.start_params["cwd"]}, ("prereload",))
+        return
     _call(proc, "config/mcpServer/reload", {}, ("reload",))
 
 
@@ -287,7 +295,9 @@ def notice(proc, name, method, params):
     if method == LATER:
         return _answer(proc, name, params["tag"], params["msg"]) if params.get("proc") is st else []
     if method == "mcpServer/startupStatus/updated" and isinstance(params.get("name"), str):
-        server, state = params["name"], params.get("status")
+        server, state = codex_user.shown(proc, params["name"]), params.get("status")
+        if server is None:   # not the hub's grant: codex_user's notice answers it
+            return []
         st.started[server] = state
         if state == "ready":   # started and connected: a reconnect right after needs no reload
             st.statuses[server] = "connected"
@@ -309,7 +319,7 @@ def notice(proc, name, method, params):
             _settled(proc)
         return facts
     if method == "mcpServer/oauthLogin/completed":
-        server, attempt = st.logins.pop(params.get("loginId"), (params.get("name"), None))
+        server, attempt = st.logins.pop(params.get("loginId"), (codex_user.shown(proc, params.get("name")), None))
         if attempt is None:
             attempt = next((a for (s, a) in st.logins.values() if s == server), None)
         if isinstance(server, str):   # Codex restarts it with the token: a reconnect waits for that (STALE), no reload
@@ -329,6 +339,18 @@ def _rows(msg):
     return [r for r in (msg.get("result") or {}).get("data") or [] if isinstance(r, dict) and isinstance(r.get("name"), str)]
 
 
+def _own_rows(proc, msg):
+    """(the rows of the session's servers under the hub's names, the names of servers that run though not granted)."""
+    rows, others = [], []
+    for row in _rows(msg):
+        server = codex_user.shown(proc, row["name"])
+        if server is not None:
+            rows.append({**row, "name": server})
+        elif row.get("tools") and row["name"] not in (proc.configured or ()):
+            others.append(row["name"])
+    return rows, others
+
+
 def response(proc, name, method, params, msg):
     st = _of(proc)
     rid = msg.get("id")
@@ -341,12 +363,27 @@ def _answer(proc, name, tag, msg):
     st = _of(proc)
     kind = tag[0]
     if kind in ("status", "pre", "poll"):
+        rows, others = _own_rows(proc, msg)
+        facts = codex_user.changed(proc, name, others) if others else []
         if "error" not in msg and (msg.get("result") or {}).get("nextCursor"):   # more servers: the next page
-            rows = tag[3] + _rows(msg)
             _call(proc, "mcpServerStatus/list", {"threadId": proc.thread, "cursor": msg["result"]["nextCursor"]},
-                  (*tag[:3], rows))
+                  (*tag[:3], tag[3] + rows))
+            return facts
+        return facts + _status_answer(proc, name, (*tag[:3], tag[3] + rows), msg)
+    if kind == "prereload":
+        try:
+            now = set(codex_user.servers(msg))
+        except RuntimeError as e:
+            st.reload_at = 0
+            return [("session.mcp_reconnected", name, {"server": s, "ok": False, "error": str(e)[:300]})
+                    for s in list(st.waiting) if st.waiting.pop(s, None)]
+        if now == proc.configured:
+            _call(proc, "config/mcpServer/reload", {}, ("reload",))
             return []
-        return _status_answer(proc, name, tag, msg)
+        st.reload_at = 0   # a new process takes the new list; its start is the reconnect
+        done = [("session.mcp_reconnected", name, {"server": s, "ok": True, "error": None})
+                for s in list(st.waiting) if st.waiting.pop(s, None)]
+        return codex_user.changed(proc, name, sorted(now ^ proc.configured)) + done
     if kind == "auth":
         return [_auth_answer(proc, name, tag, msg)]
     if kind == "callback":
@@ -382,7 +419,6 @@ def _status_answer(proc, name, tag, msg):
             return [("session.mcp_login", name, {"attempt": attempt, "server": server, "step": "auth", "ok": False,
                                                  "error": _scrub((msg["error"] or {}).get("message"))})]
         return []
-    rows = rows + _rows(msg)
     words = {r["name"]: _word(r) for r in rows}
     st.statuses.update(words)
     facts = []
@@ -400,7 +436,8 @@ def _status_answer(proc, name, tag, msg):
         if word != "needs-auth":   # connected — signed in already; pending — the core asks again; else — why not
             return facts + [("session.mcp_login", name, {"attempt": attempt, "server": server, "step": "auth",
                                                          "ok": False, "status": str(word or "none")})]
-        _call(proc, "mcpServer/oauth/login", {"name": server, "threadId": proc.thread}, ("auth", server, attempt))
+        _call(proc, "mcpServer/oauth/login", {"name": codex_user.inside(proc, server), "threadId": proc.thread},
+              ("auth", server, attempt))
         return facts
     if kind == "poll":
         return facts + ([("session.mcp_login", name, {"attempt": attempt, "server": server, "step": "status",
@@ -474,7 +511,7 @@ def request(proc, name, rid, method, params):
     if method != ELICIT:
         return None
     from core import i18n
-    server = str(params.get("serverName") or "MCP")
+    server = str(codex_user.shown(proc, params.get("serverName")) or params.get("serverName") or "MCP")
     head = f"MCP {server}: {params.get('message') or ''}".strip()
     key = f"cx-{rid}"
     if params.get("mode") == "url" and isinstance(params.get("url"), str):

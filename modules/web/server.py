@@ -2350,7 +2350,9 @@ class Web:
             return "lost"
         if known.get("login"):
             return "known"
-        if os.path.isfile(os.path.join(codexcli.home_of(self.state_dir), "auth.json")):
+        home = codexcli.home_of(self.state_dir)
+        if os.path.isfile(os.path.join(home, "auth.json")) \
+                or codexcli.is_user(self.state_dir, home) and codexcli.keeps_sign_in_elsewhere(home):
             return "saved"
         return "out" if known.get("since") else "unknown"
 
@@ -2368,6 +2370,8 @@ class Web:
         acc = known.get("account") or {}
         rows = codexcli.pool_view(self.tail.reader.state)
         return {"codex": {"login": known.get("login"), "auth": self.codex_auth(), "lost": known.get("lost"), "since": known.get("since"),
+                          # the person's own sign-in: the hub does not sign it out (core/codexcli.shared_sign_in)
+                          **({"shared": True} if codexcli.shared_sign_in(self.state_dir) else {}),
                           "critic": critic.enabled(cfg),   # the row under the sign-in: the critic's switch (the Modules card's)
                           "page": {"url": (page.get("info") or {}).get("url"), "code": (page.get("info") or {}).get("code"),
                                    "account": (page.get("info") or page.get("result") or {}).get("account"),

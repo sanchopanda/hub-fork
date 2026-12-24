@@ -121,9 +121,10 @@ def env(state_dir=None, base=None, at=None):
     """The environment of codex for the core's model and the critic: the hub's CODEX_HOME (at — another folder: the
     Codex pool's active account's, for ask), without Claude's sign-in and the hub's variables. A command a caller builds
     itself (the critic's codex exec, --version) runs in the hub folder: an account folder needs its arguments too."""
+    from core import codexcli
     base = os.environ if base is None else base
     return {**{k: v for k, v in base.items() if not k.startswith(CLAUDE_ENV)},
-            "CODEX_HOME": at or os.path.join(state_dir_of(state_dir), "codex-home")}
+            "CODEX_HOME": at or codexcli.home_of(state_dir_of(state_dir))}
 
 
 def strict(schema):
@@ -185,7 +186,8 @@ def ask(text, prompt, schema, state_dir=None, codex=None, model=None, effort=Non
         at = home(state_dir)   # once: hubd may rewrite the active folder between two reads
         answer, used = run(list(codex or [binary()]), text, prompt, schema, model, effort, timeout,
                            {**env(state_dir, at=at), **CORE_MODEL_ENV},
-                           extra=[*codexcli.args(state_dir_of(state_dir), at), *codex_set.core_model_args()], hook_home=at)
+                           extra=[*codexcli.args(state_dir_of(state_dir), at), *codex_set.core_model_args()], hook_home=at,
+                           person=codexcli.is_user(state_dir_of(state_dir), at))
     except Error as e:
         if isinstance(e, Untrusted):
             _untrusted_line(e, now)
@@ -227,7 +229,7 @@ def _failed(cls, text, spent):
 
 
 def run(cmd, text, prompt, schema, model, effort, timeout, run_env, cwd=None, developer=False, items=None, extra=(),
-        hook_home=None):
+        hook_home=None, person=False):
     """One ephemeral read-only thread of `codex app-server` -> (the answer: an object by the schema, or the text when the
     schema is None; tokens (in, out)). prompt is the thread's baseInstructions (the call's whole prompt, as the core's
     model); developer=True — its developerInstructions on top of Codex's own, as a session of a hub on Codex gets the
@@ -235,9 +237,14 @@ def run(cmd, text, prompt, schema, model, effort, timeout, run_env, cwd=None, de
     items — history put into the thread before the turn (thread/inject_items, as the host gives a session the context
     after a compaction: hosts/codex_life), the turn starts once it is in. hook_home — the Codex folder whose core hook must
     be trusted (hooks/list of this same process, before the thread): not — Untrusted, no thread, no turn. No pause, no
-    journal: ask() and the evals add them."""
+    journal: ask() and the evals add them. person — hook_home is the person's Codex folder (hub.json codex.home): the core's
+    hook comes on the command line, and the thread opens with their MCP servers and hooks off (hosts/codex_user)."""
     from hosts import codex_set   # the isolation pins: a trusted folder's .codex/config.toml does not turn subagents on
     cwd = cwd or tempfile.gettempdir()
+    asked, config = {}, {}
+    if person:
+        from hosts import codex_user
+        extra = [*extra, *codex_user.hook_flags(*codex_user.core_hooks())]
     try:
         p = subprocess.Popen(cmd + ["app-server", *extra, *codex_set.args()], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                              stderr=subprocess.DEVNULL, text=True, encoding="utf-8", bufsize=1, cwd=cwd, env=run_env)
@@ -270,9 +277,12 @@ def run(cmd, text, prompt, schema, model, effort, timeout, run_env, cwd=None, de
         def start_thread():
             write({"id": 1, "method": "thread/start", "params": {
                 "cwd": cwd, "approvalPolicy": "never", "sandbox": "read-only", "model": model, "ephemeral": True,
-                "developerInstructions" if developer else "baseInstructions": prompt}})
+                "developerInstructions" if developer else "baseInstructions": prompt,
+                **({"config": config} if config else {})}})
         if hook_home:   # the thread only after Codex says it runs the core's hook here: no hook, a model with a shell
             write({"id": 4, "method": "hooks/list", "params": {"cwds": [cwd]}})
+            if person:
+                write({"id": 5, "method": "config/read", "params": {"cwd": cwd}})
         else:
             start_thread()
         while True:
@@ -287,6 +297,19 @@ def run(cmd, text, prompt, schema, model, effort, timeout, run_env, cwd=None, de
             except ValueError:
                 continue
             if not isinstance(msg, dict):
+                continue
+            if person and msg.get("id") in (4, 5) and "method" not in msg:
+                asked[msg["id"]] = msg
+                if len(asked) < 2:
+                    continue
+                try:
+                    hooks = codex_user.listed(asked[4])
+                    if not codex_user.core_listed(hooks):
+                        raise RuntimeError("codex: Codex does not run the core's hook — no call, the model would have tools")
+                    config, _ = codex_user.thread_config({}, codex_user.servers(asked[5]), codex_user.user_hooks(hooks))
+                except RuntimeError as e:
+                    raise _failed(Untrusted, str(e), spent) from None
+                start_thread()
                 continue
             if msg.get("id") == 4:
                 from hosts import codex_rules
@@ -351,7 +374,7 @@ def run(cmd, text, prompt, schema, model, effort, timeout, run_env, cwd=None, de
             p.kill()
 
 
-def take_command(state_dir, name, session_id, base=None, codex=None):
+def take_command(state_dir, name, session_id, base=None, codex=None, cwd=None):
     """`hub take` on a hub on Codex: (command, environment) — `codex resume <thread>` in the hub's Codex folder, without
     questions and a sandbox, as the session runs at the core; this session has no thread — None."""
     try:
@@ -361,5 +384,13 @@ def take_command(state_dir, name, session_id, base=None, codex=None):
         thread = None
     if not thread:
         return None
+    from core import codexcli
     run_env = {**env(state_dir, base), "HUB_SESSION": name, "HUB_STATE_DIR": state_dir}
-    return [codex or binary(), "resume", "--dangerously-bypass-approvals-and-sandbox", thread], run_env
+    exe = codex or binary()
+    flags = []
+    if codexcli.user_home(state_dir):   # the person's folder: the taken session keeps to what the hub gives it
+        from hosts import codex_user
+        # the session's rules hold by this mark: the hook knows the hub's own folder by its path, not the person's
+        run_env["HUB_ON_CODEX"] = "1"
+        flags = codex_user.command_flags([exe], run_env, os.getcwd() if cwd is None else cwd)
+    return [exe, "resume", *flags, "--dangerously-bypass-approvals-and-sandbox", thread], run_env

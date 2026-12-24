@@ -155,7 +155,7 @@ export function codexSection() {
       }
       btn.disabled = false;
     });
-    acts.append(btn);
+    if (!(signed && cx.shared)) acts.append(btn);
     if (cx.auth === "saved" && !cx.login) {
       const again = el("button", "btn quiet ac-go", t("web.codex.login"));
       again.addEventListener("click", async () => {
@@ -180,6 +180,6 @@ export function codexSection() {
   // Codex; a snapshot of an older server has no such field — no row
   const signed = (cx.login && !cx.lost) || (pool && pool.rows.some((r) => r.signed && !r.lost));
   if (signed && typeof cx.critic === "boolean") wrap.append(criticRow(cx.critic));
-  wrap.append(el("p", "ac-muted", t(pool ? "web.codex.how_pool" : "web.codex.how")));
+  wrap.append(el("p", "ac-muted", t(pool ? "web.codex.how_pool" : cx.shared ? "web.codex.how_shared" : "web.codex.how")));
   return wrap;
 }

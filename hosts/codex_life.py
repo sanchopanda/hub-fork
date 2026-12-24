@@ -34,6 +34,7 @@ import threading
 import uuid
 
 import platforms
+from core import codexcli, codexhistory
 
 BY = "codex"             # session.recap by: the host's recap after a big turn (as "claude" for Claude Code's /recap)
 LIFE = "hub/life"        # the method of the lines this module's threads put into the host's inbox (not a Codex method)
@@ -255,7 +256,12 @@ def has_thread(host, name, session_id):
     if not isinstance(thread, str) or not thread or any(c in thread for c in "/\\*?["):
         return False
     pattern = os.path.join(glob.escape(host.home), "sessions", "*", "*", "*", f"rollout-*-{thread}.jsonl")
-    return bool(glob.glob(pattern))
+    if glob.glob(pattern):
+        return True
+    # hub.json codex.home switched: the file is still in the other folder, the spawn brings it (core/codexhistory)
+    record = codexhistory.load(host.state_dir)
+    other = codexcli.own_home(host.state_dir) if getattr(host, "user", None) else record["user"]
+    return bool(other) and any(p.startswith("sessions") for p in codexhistory.find(other, thread))
 
 
 def resumable(host, name, sess):
