@@ -27,7 +27,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, REPO)
 import platforms  # noqa: E402
-from core import catalog, coretext, delegations, i18n, jpegframe, journal, langdata, reducer, specmode, spool, views  # noqa: E402
+from core import catalog, coretext, delegations, httpbody, i18n, jpegframe, journal, langdata, reducer, specmode, spool, views  # noqa: E402
 from core.coretext import T  # noqa: E402
 from core.reducer import NAME  # noqa: E402
 from core.daemon import default_state_dir  # noqa: E402
@@ -1032,7 +1032,7 @@ class Files:
     def handler(self):
         files = self
 
-        class Handler(BaseHTTPRequestHandler):
+        class Handler(httpbody.WholeBody, BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
 
             def log_message(self, *_):
@@ -1343,7 +1343,6 @@ class Files:
             def do_POST(self):
                 let_in = self.allowed()
                 if not let_in or self.headers.get("X-Hub") != "1" or access.cross_site(self):
-                    self.close_connection = True   # the body was not read, so the connection is unfit for the next request
                     if not let_in and self.signin_needed():
                         return self.send(401, {"error": say(self.lang, "files.signin"), "code": "signin"})
                     if access.via_proxy(self.client_address[0], self.headers) and not let_in:

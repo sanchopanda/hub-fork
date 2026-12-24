@@ -25,7 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 if __name__ == "__main__":   # before the imports: output and files are UTF-8 under any locale
     import platforms
     platforms.current.utf8_mode([os.path.realpath(__file__)] + sys.argv[1:])
-from core import archivefile, board, catalog, coretext, cutout, forms, httpd, i18n, journal, limitresume, minihub, modelcall, modelpins, opencodeaccounts, modstate, owner, parking, pluginstyle, shown, spool, tools, views  # noqa: E402
+from core import archivefile, board, catalog, coretext, cutout, forms, httpbody, httpd, i18n, journal, limitresume, minihub, modelcall, modelpins, opencodeaccounts, modstate, owner, parking, pluginstyle, shown, spool, tools, views  # noqa: E402
 import platforms  # noqa: E402
 from modules.voice import transcribe as voice  # noqa: E402
 from modules.jira import links as jira  # noqa: E402
@@ -2888,7 +2888,6 @@ class Web:
         except ValueError:
             length = -1
         if not 0 <= length <= modmodel.MAX_BODY:
-            handler.close_connection = True   # we do not read the body — close the connection
             return 400, json.dumps({"code": "bad", "error": f"the body is up to {modmodel.MAX_BODY} bytes"})
         raw = handler.rfile.read(length)
         account = (self.tail.snapshot.get("account") or {}).get("active")
@@ -3083,7 +3082,7 @@ class Web:
     def handler(self):
         web = self
 
-        class Handler(BaseHTTPRequestHandler):
+        class Handler(httpbody.WholeBody, BaseHTTPRequestHandler):   # an answer before the body was read closes the connection
             protocol_version = "HTTP/1.1"
 
             def log_message(self, *_):
@@ -3932,7 +3931,6 @@ class Web:
                     from modules.web import signin
                     if remote.identify(web.state_dir, self.headers.get("Host"), self.client_address[0],
                                        self.headers) is None:   # who came is unknown: no form for him
-                        self.close_connection = True
                         return self.send(403, self.err(self.not_local("web.srv.err_not_from_page")))
                     return signin.post(web, self)
                 from core import pagepass
@@ -3946,7 +3944,6 @@ class Web:
                         return refuse(self, 401 if self.signin_needed() else 403,
                                       self.not_local("web.srv.err_not_from_page"), close=True)
                     if self.signin_needed():
-                        self.close_connection = True   # the body was not read
                         return self.refuse_signin()
                     return self.send(403, self.err(self.not_local("web.srv.err_not_from_page")))
                 if urlparse(self.path).path == "/api/voice/raw":

@@ -6,6 +6,9 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-24 — Security: update, ported from upstream `icons8/hub`. The page and "Files" keep a connection open for the
+  next request only when the current one was read whole. Nothing changes in how you use the hub, and there is nothing
+  to set. Restart the hub after the update.
 - 2026-12-24 — Codex can work in your own `~/.codex`, as in the terminal: one sign-in, one history, your model,
   `AGENTS.md`, skills and project settings. **A hub that is already installed changes nothing** until you turn it on;
   a new install on Linux and macOS starts this way.
