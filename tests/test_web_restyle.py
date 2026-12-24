@@ -202,6 +202,54 @@ class SameData(PageInChrome):
             self.assertIn("$3.10", now["opencode"], (look, now))
 
 
+    def test_the_model_menu_the_draft_and_the_selection_stay_while_events_arrive(self):
+        """The menu under the field, open on each engine's session, is still open after new limits and a new row;
+        the typed draft and the selected words are where they were."""
+        self.seed_engine_catalogs()
+        patch = mock.patch.object(enginecatalog, "installed", lambda provider: True)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.fleet()
+        models = {"a": "sonnet", "b": "codex/gpt-6.2-sol", "c": "agy/gemini-4-neon", "d": "opencode/deepseek/deepseek-v4-pro"}
+        for name, model in models.items():
+            self.ev("session.model_set", name, model=model, channel="cli", owner=True)
+        self.limits(claude=0.62, codex=0.37, agy=0.2)
+        more = 0
+        for look in ({}, {"look": None}):   # Classic, Clean
+            for name in models:
+                more += 1
+                got = self.page({"go": "about:blank", **look}, {"go": f"http://127.0.0.1:{self.port}/#/s/{name}"},
+                                {"until": "!!document.querySelector('.stat-mod .menu-btn') && !!document.querySelector('.feed-inner [data-key] .b')"
+                                          " && !!document.querySelector('#limbar .limplate')", "ms": 10000}, {"sleep": 800},
+                                {"eval": "(() => { const i = document.querySelector('.composer textarea'); i.value = 'half typed';"
+                                         " i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()"},
+                                {"eval": "(document.querySelector('.stat-mod .menu-btn').click(), 1)"},
+                                {"until": "!!document.querySelector('.stat-mod .menu [role=menuitemcheckbox]')", "ms": 8000},
+                                {"eval": "window.__rows = document.querySelectorAll('#list .srow').length"})
+                self.assertTrue(got[2]["until"] and got[6]["until"], (look, name, got))
+                drawn = {"until": "document.querySelectorAll('#list .srow').length > window.__rows", "ms": 8000}
+                self.more_events(more)
+                got = self.page(drawn, {"eval": "[!!document.querySelector('.stat-mod .menu [role=menuitemcheckbox]'),"
+                                                " document.querySelector('.composer textarea').value]"})
+                self.assertEqual([got[0]["until"], got[1]["eval"]], [True, [True, "half typed"]], (look, name))
+                # selected words: the page waits with the redraw, they stay
+                got = self.page({"key": "Escape"},
+                                {"eval": "(getSelection().selectAllChildren(document.querySelector('.feed-inner [data-key] .b')),"
+                                         " window.__sel = String(getSelection()), !!window.__sel)"})
+                self.assertTrue(got[1]["eval"], (look, name, got))
+                more += 1
+                self.more_events(more)
+                got = self.page({"sleep": 2000}, {"eval": "[String(getSelection()) === window.__sel,"
+                                                          " document.querySelector('.composer textarea').value]"})
+                self.assertEqual(got[-1]["eval"], [True, "half typed"], (look, name))
+
+    def more_events(self, n):
+        """New limits of the engines and one more session in the list."""
+        self.limits(claude=0.62 + n / 100, codex=0.37 + n / 100, agy=0.2 + n / 100)
+        self.ev("session.requested", f"e{n}", session_id=f"s-e{n}", cwd="/w")
+        self.ev("session.started", f"e{n}")
+
+
 def load_tests(loader, standard, pattern):
     """Only its own tests: the page's class comes with the import, and its tests already run in test_web_e2e."""
     suite = unittest.TestSuite()
