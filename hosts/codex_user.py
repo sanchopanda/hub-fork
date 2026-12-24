@@ -113,8 +113,9 @@ def thread_config(config, configured, hook_keys, trust_at=None):
 
 def command_flags(codex, env, cwd, trust_at=None):
     """`-c` for a codex run without a thread config of the hub's (`codex exec`, `codex resume`) in the person's folder,
-    in cwd: their servers and hooks off, the core's hook on. The list comes from one app-server there; unread — an
-    error, not a run with their servers."""
+    in cwd: their servers, hooks and plugins off (codex_set.args: a session's app-server gets those pins, the hub folder's
+    runs have them in its config.toml), the core's hook on. The list comes from one app-server there; unread — an error,
+    not a run with their servers."""
     from hosts import codex_rules
     got = codex_rules._rpc(codex, env, cwd, [("config/read", {"cwd": cwd}), ("hooks/list", {"cwds": [cwd]})], TIMEOUT)
     if got is None:
@@ -123,7 +124,8 @@ def command_flags(codex, env, cwd, trust_at=None):
     events, state = core_hooks(trust_at)
     state.update({k: {"enabled": False} for k in user_hooks(listed(hooks))})
     off = {name: {"enabled": False} for name in servers(config)}
-    return [*process_args(), *hook_flags(events, state), *(["-c", f"mcp_servers={toml(off)}"] if off else [])]
+    return [*process_args(), *codex_set.args(), *hook_flags(events, state),
+            *(["-c", f"mcp_servers={toml(off)}"] if off else [])]
 
 
 # --- what a running session's process reports ---------------------------------------------------------------------

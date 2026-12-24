@@ -16,7 +16,7 @@ import platforms
 
 from core import codexcli, codexmodel, journal, spool
 from core.daemon import Hub
-from hosts import codex_rules
+from hosts import codex_rules, codex_user
 from hosts.codex import CodexHost
 
 FAKE_CODEX = os.path.join(os.path.dirname(__file__), "fakes", "fake_codex.py")
@@ -191,6 +191,18 @@ class Host(Stand):
         self.session()
         self.until(lambda: self.hub.state["sessions"].get("a", {}).get("state") == "failed")
         self.assertEqual(self.asked("thread/start"), [])
+
+    def test_a_run_without_a_thread_config_gets_the_same_things_switched_off(self):
+        """The critic's `codex exec` and `hub take`'s `codex resume`: no config.toml of the hub carries its pins there."""
+        self.start()
+        env = {**os.environ, "CODEX_HOME": self.user, "FAKE_CODEX_REPLIES": self.replies}
+        flags = codex_user.command_flags([sys.executable, FAKE_CODEX], env, self.state)
+        given = [flags[i + 1] for i, f in enumerate(flags) if f == "-c"]
+        self.assertLessEqual({"features.plugins=false", "features.remote_plugin=false", "features.apps=false",
+                              "features.memories=false", "notify=[]"}, set(given))
+        (off,) = [g for g in given if g.startswith("mcp_servers=")]
+        self.assertEqual(off.count("enabled"), len(self.servers))
+        self.assertTrue([g for g in given if g.startswith("hooks.state=") and json.dumps(THEIR_KEY) in g])
 
     def test_the_bus_liaison_gets_no_server_at_all_and_keeps_its_sandbox(self):
         self.start()
