@@ -1496,15 +1496,11 @@ def _apply(st, ev, actions):
             # once (core/mcpwatch)
             if data.get("mcp_failed") and sess["state"] in LIVE:
                 failed = set(data["mcp_failed"])
-                mcpwatch.status(st, ev, {"servers": {m: "failed" if m in failed else "connected"
-                                                     for m in data.get("mcp") or []}}, actions, ctx)
+                mcpwatch.status(st, ev, {"up": data.get("mcp_connected") or [], "servers": {
+                    m: "failed" if m in failed else "connected" for m in data.get("mcp") or []}}, actions, ctx)
                 sess["info"] = {**data, "mcp_auth": data.get("mcp_auth") or []}
-            else:   # connected at start: the next drop again gets an attempt and a word to the hub (tmux has no polling)
-                fix = (sess.get("mcp_watch") or {}).get("fix") or {}
-                for m in set(data.get("mcp") or []) - set(data.get("mcp_auth") or []):
-                    fix.pop(m, None)
-                    if m not in (data.get("mcp_failed") or []):
-                        mcpwatch.came_up(st, m)
+            else:
+                mcpwatch.all_up(st, sess, data)
             _held_outside(st, ev, sess, data)
             if "mcp_auth" in data:   # since when it waits, through restarts (core/mcpwatch.report); old hosts do not say
                 auth = [m for m in data["mcp_auth"] or [] if isinstance(m, str)]
@@ -1529,7 +1525,7 @@ def _apply(st, ev, actions):
             return
         # the server at the address of the session that logged in (another one under the same name keeps waiting)
         fp = (who.get("mcp_waits") or {}).get(server, mcpwatch.fp_of(who, server))
-        mcpwatch.after_login(st, server, fp, actions)
+        mcpwatch.login_over(st, server, fp, actions)
         return
     if kind == "mcp.reconnect_requested":
         # hub mcp reconnect: right now, past the automatic pause (core/mcpwatch); who may — as for hub mcp login
@@ -2061,6 +2057,8 @@ def _apply(st, ev, actions):
         st["sessions"][ev["entity"]]["turn_tools"] = st["sessions"][ev["entity"]].get("turn_tools", 0) + 1
     if kind == "turn.tool_result":   # an MCP tool with an error: the MCP status right now (core/mcpwatch)
         mcpwatch.tool_error(st, ev, data, actions)
+    if kind == "session.mcp_set":   # Claude Code took a new set of MCP servers mid-turn
+        mcpwatch.servers_set(st, ev, data)
     if kind == "session.mcp":
         mcpwatch.status(st, ev, data, actions, ctx)
         if st["sessions"].get(ev.get("entity")):
@@ -2858,8 +2856,7 @@ def _session_event(st, ev, data, actions):
         # "awaiting login" is from the previous start; a fresh MCP status arrives at the start of the turn (05.10: it hung after a restart)
         (sess.get("info") or {}).pop("mcp_auth", None)
         if data.get("source") not in ("clear", "compact"):   # those come inside the same process
-            # a new process: a sign-in begun in the old one is gone with it; one that waited for it to come up starts now
-            mcpwatch.login_gone(st, ev, name, started=actions)
+            mcpwatch.new_process(st, ev, sess, actions)
         if data.get("source") == "clear":   # a new conversation: the old one's length is not this one's (parking, /clear)
             sess.pop("context", None)
             sess.pop("tail_named", None)   # nor its last answer: nothing to repeat from it (a compaction keeps it)
