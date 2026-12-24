@@ -1,15 +1,15 @@
 {
  "channels": {
   "stable": {
-   "version": "1.14.13",
-   "commit": "54ecf1486a308ae0ea7a7f751116437ce0155bc4",
+   "version": "1.14.14",
+   "commit": "55eb8db28570cacfee6fd6ad47952b6737e01267",
    "runtime_min": 1,
-   "notes": "- A busy session catches up with its queue: letters of other sessions that belong to the same work come in one turn, up to 10.\n- Old journal archives can be kept compressed, about 5 times smaller. Off by default: Settings - General - Advanced, or `hub journal compress --apply`.\n- With compression on, run `hub journal decompress --apply` before a rollback to an earlier version.\nRestart the Hub after updating.",
-   "published_at": "2026-12-23T07:44:10Z",
+   "notes": "- Security: the page and \"Files\" now close a connection after a request that was not read whole. Please update and restart the Hub.\n- Codex can work in your own `~/.codex`, as in the terminal: one sign-in and one history. A new install on macOS and Linux starts this way; an installed Hub changes nothing until you turn it on.\nRestart the Hub after updating.",
+   "published_at": "2026-12-24T13:30:07Z",
    "layer": {
-    "url": "/v1/layer/code-1.14.13-open.tar.gz",
-    "sha256": "af647ab18a822d871df970b08cca2c2548b5926ea43ef996a834ee14a1b13868",
-    "size": 17388555
+    "url": "/v1/layer/code-1.14.14-open.tar.gz",
+    "sha256": "a2c3bc3c85f6813fcd625866b145b53ae7e23b647bf97632e8488bd4b882a82e",
+    "size": 17425827
    }
   }
  },
