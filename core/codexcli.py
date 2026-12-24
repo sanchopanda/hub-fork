@@ -26,6 +26,7 @@ import tomllib
 if __name__ == "__main__":
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import platforms  # noqa: E402
 from core import codexslot, i18n, spool  # noqa: E402
 from core.modelrule import MODEL_ID  # noqa: E402 — goes into codex/<id> and thread/start
 
@@ -125,7 +126,7 @@ def _prepare(state_dir, home=None):
     from hosts.codex import CONFIG
     home = home or home_of(state_dir)
     if is_user(state_dir, home):
-        os.makedirs(home, mode=0o700, exist_ok=True)
+        platforms.current.makedirs_private(home)
         return home
     os.makedirs(home, exist_ok=True)
     path = os.path.join(home, "config.toml")

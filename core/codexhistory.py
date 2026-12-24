@@ -13,13 +13,12 @@ that begins with all of its bytes — a rollout only grows.
 import glob
 import json
 import os
-import shutil
-import subprocess
 import sys
 
 if __name__ == "__main__":
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+import platforms  # noqa: E402
 from core import codexcli  # noqa: E402
 
 STORE = "codex-history.json"
@@ -85,13 +84,10 @@ def _state(src, dst):
 
 
 def _copy(src, dst):
-    os.makedirs(os.path.dirname(dst), mode=0o700, exist_ok=True)
+    platforms.current.makedirs_private(os.path.dirname(dst))
     tmp = f"{dst}.{os.getpid()}.tmp"
     try:
-        cloned = sys.platform == "darwin" and subprocess.run(["/bin/cp", "-c", "-p", src, tmp],
-                                                             capture_output=True).returncode == 0
-        if not cloned:
-            shutil.copy2(src, tmp)
+        platforms.current.copy_file(src, tmp)
         os.replace(tmp, dst)
     finally:
         if os.path.exists(tmp):
@@ -203,7 +199,7 @@ def main(argv):
     rows = plan(state_dir, user)
     size = sum(r[2] for r in rows if r[0] in ("new", "newer"))
     print(f"{codexcli.own_home(state_dir)} -> {user}: {count(rows)}; to copy {size / 1e9:.2f} GB"
-          + (" (clones on APFS)" if sys.platform == "darwin" else ""))
+          + " (no extra space where the disk clones files)")
     for state, rel, _ in rows:
         if state == "diverged":
             print("  diverged, left as it is:", rel)

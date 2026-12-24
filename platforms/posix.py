@@ -1014,6 +1014,13 @@ def makedirs_private(path):
     os.makedirs(path, mode=0o700, exist_ok=True)
 
 
+def copy_file(src, dst):
+    """A copy of a file with its times; on macOS an APFS clone — no space until one of the two changes."""
+    if sys.platform == "darwin" and subprocess.run(["/bin/cp", "-c", "-p", src, dst], capture_output=True).returncode == 0:
+        return
+    shutil.copy2(src, dst)
+
+
 def link_dir(src, link):
     """link is a link to the folder src."""
     os.symlink(src, link)

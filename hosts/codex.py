@@ -280,7 +280,7 @@ class CodexHost(StreamHost):
         self.user = codexcli.user_home(state_dir)
         self.home = self.user or codexcli.own_home(state_dir)
         if self.user:
-            os.makedirs(self.home, mode=0o700, exist_ok=True)
+            platforms.current.makedirs_private(self.home)
         else:
             write_config(self.home)
         prepare = codex_rules.prepare_user if self.user else codex_rules.prepare_home

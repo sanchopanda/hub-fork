@@ -576,6 +576,11 @@ def _reopen(path):
         print(f"the folder {path} stays closed to the user's terminal: {e}", flush=True)
 
 
+def copy_file(src, dst):
+    """A copy of a file with its times."""
+    shutil.copy2(src, dst)
+
+
 def link_dir(src, link):
     """link is a link to the folder src. A symbolic link needs a privilege (WinError 1314 without developer mode), so then a
     junction: no privileges, for folders on the same computer it is the same thing. Not through `cmd /c mklink /J`: cmd cuts

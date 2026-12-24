@@ -369,7 +369,9 @@ def _answer(proc, name, tag, msg):
             _call(proc, "mcpServerStatus/list", {"threadId": proc.thread, "cursor": msg["result"]["nextCursor"]},
                   (*tag[:3], tag[3] + rows))
             return facts
-        return facts + _status_answer(proc, name, (*tag[:3], tag[3] + rows), msg)
+        if "error" not in msg:
+            msg = {**msg, "result": {**(msg.get("result") or {}), "data": rows}}
+        return facts + _status_answer(proc, name, tag, msg)
     if kind == "prereload":
         try:
             now = set(codex_user.servers(msg))
@@ -419,6 +421,7 @@ def _status_answer(proc, name, tag, msg):
             return [("session.mcp_login", name, {"attempt": attempt, "server": server, "step": "auth", "ok": False,
                                                  "error": _scrub((msg["error"] or {}).get("message"))})]
         return []
+    rows = rows + _rows(msg)
     words = {r["name"]: _word(r) for r in rows}
     st.statuses.update(words)
     facts = []
