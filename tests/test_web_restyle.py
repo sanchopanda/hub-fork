@@ -204,8 +204,10 @@ class SameData(PageInChrome):
                             {"until": f"document.querySelectorAll('#limbar .limplate').length === 4 && !!document.querySelector('#cutcards .cutcard') && {shown}", "ms": 10000},
                             {"sleep": 800}, {"eval": REDRAW}, {"until": "window.__seen", "ms": 8000}, {"eval": self.PLATES},
                             {"eval": f"window.__was = {self.PLATES}, 1"})
-            self.assertEqual(self.page(IS_CLEAN)[-1]["eval"], clean)
-            self.assertEqual(got[-3].get("until"), {}, (look, got))
+            state = self.page(IS_CLEAN, {"eval": "[typeof window.__seen, performance.now() | 0, document.readyState]"})
+            self.assertEqual(state[0]["eval"], clean)
+            # no result at all: the observer never finished; a page a few seconds old — the document was replaced meanwhile
+            self.assertEqual(got[-3].get("until"), {}, (look, got, state[1]["eval"]))
             before = dict(json.loads(got[-2]["eval"]))
             self.assertEqual([before[p] for p in ("claude", "codex", "agy")], ["62%", "37%", "20%"], (look, before))
             self.assertIn("$4.90", before["opencode"], (look, before))
