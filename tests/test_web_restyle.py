@@ -81,6 +81,10 @@ REDRAW = """(async () => {
   window.__seen = seen;
 })(), 1"""
 
+# Clean for a page of a profile that has already shown Classic: the choice is kept in the browser, so it is taken off first
+CLEAN = {"look": None, "init": "localStorage.removeItem('hub.theme')"}
+IS_CLEAN = {"eval": "document.documentElement.classList.contains('th-clean')"}
+
 
 class SameData(PageInChrome):
     def fleet(self):
@@ -99,7 +103,7 @@ class SameData(PageInChrome):
                         {"until": "document.querySelectorAll('#list .srow').length >= 4 && !!document.querySelector('.feed-inner [data-key]')", "ms": 10000},
                         {"sleep": 800}, {"eval": REDRAW}, {"until": "window.__seen", "ms": 8000})
         self.assertTrue(got[1]["until"], got)
-        self.assertIsInstance(got[-1]["until"], dict, got)
+        self.assertIsInstance(got[-1].get("until"), dict, got)
         return got[-1]["until"]
 
     def test_clean_writes_nothing(self):
@@ -182,21 +186,23 @@ class SameData(PageInChrome):
         self.ev("turn.started", "a", marker=None)
         self.ev("turn.result", "a", text="Quota exceeded for this model group", is_error=True, turns=1)
         self.ev("turn.stopped", "a")
-        for look in ({}, {"look": None}):   # Classic, Clean
+        for look, clean in (({}, False), (CLEAN, True)):
             self.limits(claude=0.62, codex=0.37, agy=0.2)
             self.balance = {"deepseek": {"ok": True, "label": "DeepSeek", "left": 4.9, "currency": "USD"}}
-            got = self.page({"go": "about:blank", **look}, {"go": f"http://127.0.0.1:{self.port}/#/s/b"},
+            got = self.page({"go": "about:blank"}, {"go": f"http://127.0.0.1:{self.port}/#/s/b", **look},
                             {"until": "document.querySelectorAll('#limbar .limplate').length === 4 && !!document.querySelector('#cutcards .cutcard')", "ms": 10000},
                             {"sleep": 800}, {"eval": REDRAW}, {"until": "window.__seen", "ms": 8000}, {"eval": self.PLATES},
                             {"eval": f"window.__was = {self.PLATES}, 1"})
-            self.assertEqual(got[-3]["until"], {}, (look, got))
+            self.assertEqual(self.page(IS_CLEAN)[-1]["eval"], clean)
+            self.assertEqual(got[-3].get("until"), {}, (look, got))
             before = dict(json.loads(got[-2]["eval"]))
             self.assertEqual([before[p] for p in ("claude", "codex", "agy")], ["62%", "37%", "20%"], (look, before))
             self.assertIn("$4.90", before["opencode"], (look, before))
             self.limits(claude=0.71, codex=0.44, agy=0.5)
             self.balance = {"deepseek": {"ok": True, "label": "DeepSeek", "left": 3.1, "currency": "USD"}}
-            after = self.page({"until": f"{self.PLATES} !== window.__was && {self.PLATES}.includes('3.10') && {self.PLATES}.includes('71%')", "ms": 10000},
-                              {"eval": self.PLATES})
+            # every new number: the three readings are three events, the page may draw between them
+            came = " && ".join(f"{self.PLATES}.includes('{x}')" for x in ("71%", "44%", "50%", "3.10"))
+            after = self.page({"until": came, "ms": 10000}, {"eval": self.PLATES})
             now = dict(json.loads(after[-1]["eval"]))
             self.assertEqual([now[p] for p in ("claude", "codex", "agy")], ["71%", "44%", "50%"], (look, now))
             self.assertIn("$3.10", now["opencode"], (look, now))
@@ -215,10 +221,10 @@ class SameData(PageInChrome):
             self.ev("session.model_set", name, model=model, channel="cli", owner=True)
         self.limits(claude=0.62, codex=0.37, agy=0.2)
         more = 0
-        for look in ({}, {"look": None}):   # Classic, Clean
+        for look, clean in (({}, False), (CLEAN, True)):
             for name in models:
                 more += 1
-                got = self.page({"go": "about:blank", **look}, {"go": f"http://127.0.0.1:{self.port}/#/s/{name}"},
+                got = self.page({"go": "about:blank"}, {"go": f"http://127.0.0.1:{self.port}/#/s/{name}", **look},
                                 {"until": "!!document.querySelector('.stat-mod .menu-btn') && !!document.querySelector('.feed-inner [data-key] .b')"
                                           " && !!document.querySelector('#limbar .limplate')", "ms": 10000}, {"sleep": 800},
                                 {"eval": "(() => { const i = document.querySelector('.composer textarea'); i.value = 'half typed';"
@@ -227,6 +233,7 @@ class SameData(PageInChrome):
                                 {"until": "!!document.querySelector('.stat-mod .menu [role=menuitemcheckbox]')", "ms": 8000},
                                 {"eval": "window.__rows = document.querySelectorAll('#list .srow').length"})
                 self.assertTrue(got[2]["until"] and got[6]["until"], (look, name, got))
+                self.assertEqual(self.page(IS_CLEAN)[-1]["eval"], clean, name)
                 drawn = {"until": "document.querySelectorAll('#list .srow').length > window.__rows", "ms": 8000}
                 self.more_events(more)
                 got = self.page(drawn, {"eval": "[!!document.querySelector('.stat-mod .menu [role=menuitemcheckbox]'),"
