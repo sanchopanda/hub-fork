@@ -222,8 +222,8 @@ function dropFeedSelection() {
 // selection used to vanish along with the old nodes (selecting text became almost impossible). The owner's own
 // actions (click, expand a step) are drawn at once — via render(). Held for at most HOLD_MS: a forgotten selection
 // must not freeze the page
-const HOLD_MS = 120000;
-let held = 0;
+const HOLD_MS = window.__hubHoldMs || 120000;   // a test sets a shorter one
+let held = 0, heldTimer = 0;
 function selecting() {
   const a = document.activeElement;
   if (a && (a.tagName === "TEXTAREA" || a.tagName === "INPUT")) return false;   // an input field has its own selection
@@ -280,7 +280,13 @@ export function renderLive() {
   clearTimeout(pressTimer);
   pressTimer = 0;
   pressHeld = false;
-  if (selecting() && (!held || Date.now() - held < HOLD_MS)) { held ||= Date.now(); return; }
+  if (selecting() && (!held || Date.now() - held < HOLD_MS)) {
+    held ||= Date.now();
+    clearTimeout(heldTimer);
+    heldTimer = setTimeout(renderLive, held + HOLD_MS - Date.now() + 10);   // on a quiet hub nothing else would ask again
+    return;
+  }
+  clearTimeout(heldTimer);
   if (scrolling() && (!scrollHeld || Date.now() - scrollHeld < SCROLL_HOLD_MS)) {
     scrollHeld ||= Date.now();
     clearTimeout(scrollTimer);
