@@ -6,7 +6,10 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
-- 2026-12-24 — Fixes ported from upstream `icons8/hub`. Restart the hub after the update.
+- 2026-12-24 — Fixes and speed improvements ported from upstream `icons8/hub` (1.20.1–1.20.2). Restart the hub and reload the page after the update.
+  - The page no longer stalls while sessions work: a node put into the page no longer restyles all of it, and a redraw writes only what changed.
+  - In a low window the counts and limits at the bottom of the side column no longer cover what is above them; the engines' limits on top scroll instead.
+  - In the dark Clean theme the selected half of a switch ("All | Now" and the others) is seen.
   - `hub status`, `hub task list` and `hub task show` read the state once: they answer faster and take less memory.
   - `hub send` from a script with no terminal (launchd, cron, `ssh host hub send` without `-t`) no longer answers an
     open card or form in your name; the message still arrives. Answer from a script with `hub answer`; over ssh use

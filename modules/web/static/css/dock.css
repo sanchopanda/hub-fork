@@ -222,7 +222,7 @@ html:not(.th-clean) .composer.rec:has(> .attach):not(:has(> .to-line, > .reply-b
 .recstrip .t { white-space: nowrap; }
 /* a sentence, not a label: up to two lines on a phone, and it gives way, not the spinner and the cross */
 .recstrip .rec-ask { flex: 1; min-width: 0; font-family: var(--font); white-space: normal; text-wrap: pretty; }
-.recstrip:has(> .rec-ask) > :not(.rec-ask) { flex: none; }
+.recstrip:has(> .rec-ask) > :is(.spin-dot, .spacer, .rec-cancel) { flex: none; }
 @media (max-width: 760px) { .recstrip .rec-ask { font-size: var(--text-xs); } }
 .recstrip .rec-wait { color: var(--muted-foreground); }
 /* "Done": stop and put the words into the field (the × beside it cancels, the red button sends) */
@@ -510,6 +510,8 @@ a.card-ref { text-decoration: underline dotted 1px; text-underline-offset: 3px; 
    never a warning: no colour by level */
 .limbar { display: grid; gap: 5px; padding: 4px var(--space-3) 8px; font-size: var(--text-xs); line-height: 1.25; color: var(--muted-foreground); }
 .limbar[hidden] { display: none; }
+/* in a low column the limits and the cards of a cut give way and scroll, as the sessions do; the foot keeps its height (sidebar.css) */
+.limbar, .cutcards { min-height: 0; overflow-y: auto; }
 .limhead { display: flex; align-items: center; gap: 6px; width: 100%; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; text-align: start; }
 .limhead:hover { color: var(--foreground); }
 .limhead:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }

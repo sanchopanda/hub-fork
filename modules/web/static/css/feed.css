@@ -33,7 +33,11 @@
    to take 97 px: the time and "Reply" each had a line of their own) */
 .row.out > .b:has(> .byline) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--space-2);
   align-items: baseline; width: fit-content; max-width: 100%; }   /* as wide as the message: "Reply" stands at its right edge, not at the feed's */
-.row.out > .b:has(> .byline) > * { grid-column: 1 / -1; }
+/* by a variable of the message, not ":has(> .byline) > *": a :has() rule that ends in "any element" makes the browser restyle
+   the whole page on every node put into it (tests/test_web_restyle.py) */
+.row.out > .b { --out-col: auto; }
+.row.out > .b:has(> .byline) { --out-col: 1 / -1; }
+.row.out > .b > * { grid-column: var(--out-col); }
 .row.out > .b:has(> .byline) > .byline { grid-column: 1; grid-row: 1; margin-bottom: 0; }
 .row.out > .b:has(> .byline) > .meta { grid-column: 2; grid-row: 1; }
 .row.out > .b:has(> .byline) > .reply-btn { grid-column: 3; grid-row: 1; margin-top: 0; }
@@ -348,7 +352,6 @@
 .row.newdiv .nlab { padding: 4px 10px; border-radius: var(--radius-pill, 999px); background: var(--on-light); color: var(--primary-foreground); }   /* solid, like the button's counter */
 .row.newdiv .nsince { font-weight: 400; color: var(--muted-foreground); }
 .row.newdiv::after { content: ""; flex: 1; height: 1px; background: var(--on-light); }
-main:has(> .jumpnew) > * { grid-column: 1; }   /* the feed, the header and the input go in the same column, not to the right of the button */
 main > .btn.jumpnew { grid-row: 4; grid-column: 1; align-self: end; justify-self: center; z-index: 2; position: relative;
   display: inline-flex; align-items: center; gap: var(--space-2); height: 36px; min-height: 0; padding-block: 0; padding-inline: 10px 14px;
   margin: 0 var(--space-6) var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-pill, 999px); background: light-dark(var(--card), var(--muted));
@@ -646,8 +649,6 @@ main > .btn.jumpnew .n { min-width: 1.64em; height: 1.64em; padding: 0 0.45em; b
    height (--fs-h is set by the bar itself). The header is recreated on every event, the bar is not: focus and typed text survive */
 main > .fsearch { grid-row: 4; align-self: start; z-index: 3; position: relative; display: grid; gap: 2px;
   padding: var(--space-2) var(--space-6); background: var(--background); border-bottom: 1px solid var(--border); }
-/* one explicit column: the feed row is occupied by two items (the bar and the feed) — without this the grid created a second column */
-main:has(> .fsearch) > * { grid-column: 1; }
 main:has(> .fsearch) > .feed { margin-top: var(--fs-h, 0px); }
 .fs-row { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
 .fs-row > .icon { flex: none; color: var(--muted-foreground); }

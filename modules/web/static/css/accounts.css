@@ -109,12 +109,13 @@
 .setupbar[data-kind="provider_choice"] .setupbar-row { flex-direction: column; align-items: stretch; }
 .setupbar[data-kind="provider_choice"] .setupbar-acts .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; height: auto; min-height: 32px; }
 @media (max-width: 760px) {
-  /* A new hub has no session to open: put its setup band above the mobile list. */
-  .app[data-view="list"]:has(.setupbar[data-first-run]:not([hidden])) { grid-template-rows: minmax(0, auto) minmax(0, 1fr); }
-  .app[data-view="list"]:has(.setupbar[data-first-run]:not([hidden])) > aside { grid-row: 2; }
-  .app[data-view="list"]:has(.setupbar[data-first-run]:not([hidden])) main { display: contents; }
-  .app[data-view="list"]:has(.setupbar[data-first-run]:not([hidden])) main > :not(.top) { display: none; }
-  .app[data-view="list"]:has(.setupbar[data-first-run]:not([hidden])) main > .top { grid-row: 1; overflow: auto; max-height: 65dvh; }
+  /* A new hub has no session to open: put its setup band above the mobile list. A mark on .app (setup.js), not :has():
+     a :has() rule that ends in "any element" restyles the whole page on every node put into it */
+  .app[data-view="list"][data-first-run] { grid-template-rows: minmax(0, auto) minmax(0, 1fr); }
+  .app[data-view="list"][data-first-run] > aside { grid-row: 2; }
+  .app[data-view="list"][data-first-run] main { display: contents; }
+  .app[data-view="list"][data-first-run] main > :not(.top) { display: none; }
+  .app[data-view="list"][data-first-run] main > .top { grid-row: 1; overflow: auto; max-height: 65dvh; }
 }
 .setupbar-code { flex: 0 1 320px; }
 .setupbar-device { justify-self: start; font-size: var(--text-lg); }

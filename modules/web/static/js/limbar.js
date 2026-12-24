@@ -2,7 +2,8 @@
 // and the age of a stale reading are in the row's tooltip. The data is the core's board (snapshot.provider_limits: what each
 // engine said last, core/limitsboard.py); nothing here warns or acts, it only shows. `plate` keeps the one-line text the model
 // window and the cut card use.
-import { el, time } from "./dom.js";
+import { el, lookSig, time } from "./dom.js";
+import { already } from "./still.js";
 import { clock } from "./clock.js";
 import { S } from "./state.js";
 import { locale, t } from "./i18n.js";
@@ -146,7 +147,7 @@ export function renderLimbar(host) {
     renderLimbar(host);
   });
   host.classList.toggle("folded", shut);
-  host.replaceChildren(head, ...(shut ? [] : plates.map(({ p, pl }) => {
+  const nodes = [head, ...(shut ? [] : plates.map(({ p, pl }) => {
     const b = el("div", "limplate");
     const n = counts.get(p) || 0, count = el("span", "limcount", String(n));
     count.title = t("web.limbar.session_count", { count: n });
@@ -172,5 +173,8 @@ export function renderLimbar(host) {
     if (pl.stale) b.classList.add("stale");
     if (pl.title) b.title = pl.title;
     return b;
-  })));
+  }))];
+  // the strip is built on every snapshot and changes now and then: the same one stays on the page (still.js). The head's
+  // handler reads only what its markup says (folded or not), so a node kept does what a new one would
+  if (!already(host, lookSig() + nodes.map((n) => n.outerHTML).join(""))) host.replaceChildren(...nodes);
 }

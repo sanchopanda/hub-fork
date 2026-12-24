@@ -11,6 +11,7 @@ import path from "node:path";
 const DIR = path.join(import.meta.dirname, "..", "..", "modules", "web", "static", "clean");
 const css = fs.readFileSync(path.join(DIR, "clean.css"), "utf8");
 const js = fs.readFileSync(path.join(DIR, "clean.js"), "utf8");
+const tabs = fs.readFileSync(path.join(DIR, "tabs.js"), "utf8");
 const bare = css.replace(/\/\*[\s\S]*?\*\//g, "");   // comments off: a rule's selector is what stands before its "{"
 const rules = (sel) => [...bare.matchAll(/(^|\n)([^{}\n][^{}]*)\{([^}]*)\}/g)]
   .filter((m) => m[2].split(",").some((s) => s.trim() === sel)).map((m) => m[3]);
@@ -21,9 +22,10 @@ test("the option is off by default and sets a class on <html> only while Clean i
 });
 
 test("the filter tabs keep only their word unless counts are on; the badge is made only with them", () => {
-  const body = js.slice(js.indexOf("const splitTabs"), js.indexOf("\n  };", js.indexOf("const splitTabs")));
+  const body = tabs.slice(tabs.indexOf("const splitTabs"), tabs.indexOf("\n  };", tabs.indexOf("const splitTabs")));
   assert.ok(body.length > 20, "splitTabs is there");
-  assert.match(body, /const counts = !!hub\.option\?\.\("counts"\)/);
+  assert.match(js, /mountTabs\(on, \(\) => !!hub\.option\?\.\("counts"\)\)/);
+  assert.match(body, /const counts = counted\(\);/);
   assert.match(body, /if \(!counts\) \{ b\.replaceChildren\(document\.createTextNode\(m\[1\]\)\); continue; \}/, "the word alone");
   assert.match(body, /if \(badge\) \{ if \(!counts\)/, "a badge made earlier is taken off when the option goes off");
   assert.match(js, /splitTabs\(\);/, "it runs on every sweep");

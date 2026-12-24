@@ -86,6 +86,9 @@ html.glass .side { background: color-mix(in oklch, var(--background) 45%, transp
 
 /* ---- main part ---- */
 main { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto minmax(0, 1fr) auto; min-height: 0; min-width: 0; position: relative; }
+/* one explicit column: the feed's row is shared (the "new" button, the search bar, a phone's banner), and an item with no column
+   of its own would open a second one beside it. For every child at once, not under main:has(…): see .row.out > .b in feed.css */
+main > * { grid-column: 1; }
 /* rows are pinned: a hidden banner doesn't drop out of the grid, otherwise the feed would size to its text and the input
    box would get the remainder of the window and "jump" toward the text */
 main > .top { grid-row: 1; min-width: 0; } .top[hidden] { display: none; } main > .banner { grid-row: 2; } main > .head { grid-row: 3; } main > .feed { grid-row: 4; }

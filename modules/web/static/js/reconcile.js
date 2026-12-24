@@ -15,13 +15,13 @@
 // link (its menu is read from the row at the press, groups.js).
 import { lookSig, unticked } from "./dom.js";
 
-const KEEP = "li[data-s], li[data-m], li[data-f], li[data-q], li[data-sub], li[data-hub], .sgroup-h, .sgroup-hw, .fork-toggle, .g-tools, .rest-all";
+const KEEP = "li[data-s], li[data-m], li[data-f], li[data-q], li[data-sub], li[data-hub], li.g-empty, .sgroup-h, .sgroup-hw, .fork-toggle, .g-tools, .rest-all";
 let look = "";   // the look of the merge in progress (dom.js lookSig)
 
 const keyOf = (n, prev) => {
   if (n.nodeType !== 1) return null;
   const d = n.dataset;
-  if (n.matches("li")) return d.s ? "s:" + d.s : d.m ? "m:" + d.m : d.f ? "f:" + d.f : d.q ? "q:" + d.q : d.sub ? "sub:" + d.sub : d.hub ? "hub:" + d.hub : n.matches(".forks") ? "forks:" + prev : null;
+  if (n.matches("li")) return d.s ? "s:" + d.s : d.m ? "m:" + d.m : d.f ? "f:" + d.f : d.q ? "q:" + d.q : d.sub ? "sub:" + d.sub : d.hub ? "hub:" + d.hub : n.matches(".forks") ? "forks:" + prev : n.matches(".g-empty") ? "empty" : null;
   if (n.matches("section.sgroup")) return d.g ? "g:" + d.g : d.sec ? "sec:" + d.sec : "bare";
   if (n.matches("details.resting")) return "resting";
   if (n.matches("ul")) return "ul";

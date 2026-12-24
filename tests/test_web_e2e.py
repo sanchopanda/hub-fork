@@ -321,7 +321,7 @@ class PageInChrome(test_web.WebTest):
             " links: [...b.querySelectorAll('a.btn')].map((x) => x.getAttribute('href')),"
             " code: !!b.querySelector('input[name=code]'), bar: !!b.querySelector('.su-bar')}; })()")
 
-    def app_band(self, *steps, update=None, waits=None, local=False, screen=None, running=False, look=None, **items):
+    def app_band(self, *steps, update=None, waits=None, local=False, screen=None, running=False, look=None, choice=None, **items):
         """The page of an app hub whose checklist says `items` over APP_OK: [the band after it settles, *steps' results];
         self.ran — the steps the band started, self.given — the codes it sent."""
         self.ran, self.given = [], []
@@ -336,7 +336,8 @@ class PageInChrome(test_web.WebTest):
                 blocking = [i["id"] for i in its if i["id"] in ("claude", "login") and i["state"] not in ("ok", "unknown")]
                 return {"ready": not blocking, "blocking": blocking, "local": local_, "items": its, "auto": [],
                         "app": True, "update": update, "waits": waits or {}, "steps_running": running,
-                        **({} if screen is None else {"screen": screen})}
+                        **({} if screen is None else {"screen": screen}),
+                        **({} if choice is None else {"provider_choice": choice})}
 
             def run(self, step, lang=None):
                 test.ran.append(step)
@@ -352,6 +353,17 @@ class PageInChrome(test_web.WebTest):
                         {"until": "!!document.querySelector('main')", "ms": 10000},
                         {"sleep": 1500}, {"eval": self.BAND}, *steps)
         return [got[4]["eval"], *got[5:]]
+
+    def test_on_a_phone_the_first_choice_band_takes_the_screen_above_the_list(self):
+        choice = {"installed": ["agy"], "candidates": {"agy": [{"id": "x", "version": "1.0", "path": "/x/agy"}]}, "current": {}}
+        see = ("(() => { const band = document.querySelector('.setupbar').getBoundingClientRect(),"
+               " side = document.querySelector('.app > aside').getBoundingClientRect();"
+               " return [document.querySelector('.app').dataset.view, document.querySelector('.app').hasAttribute('data-first-run'),"
+               " [...document.querySelectorAll('main > :not(.top)')].every((e) => getComputedStyle(e).display === 'none'),"
+               " band.height > 0, side.top >= band.bottom - 1]; })()")
+        got = self.app_band({"size": [390, 780]}, {"sleep": 500}, {"eval": see}, choice=choice)
+        self.assertEqual(got[0]["kind"], "provider_choice", got)
+        self.assertEqual(got[-1]["eval"], ["list", True, True, True, True], got)
 
     def test_the_app_band_holds_the_hub_for_claude_code_first(self):
         job = {"step": "claude", "state": "running", "progress": [120_000_000, 230_000_000]}
@@ -27653,6 +27665,26 @@ class CleanTheme(PageInChrome):
         self.assertTrue(got[13]["until"], got[13])
         self.assertIs(got[14]["eval"], False)
         self.assertEqual(got[-1]["errors"], [])
+
+    def test_in_a_low_window_the_foot_of_the_column_keeps_its_height_and_covers_nothing(self):
+        # ported from icons8/hub ad33c3a8: the flex column shrank the foot (Clean sets its min-height, which lets it get smaller
+        # than what it holds) and the counts and limits were drawn over what is above; our column has the engines' limits on top
+        for n in ("a", "b", "c", "d", "e"):
+            self.ev("session.requested", n, session_id=f"s-{n}", cwd="/w", channel="cli", owner=True)
+            self.ev("session.started", n, session_id=f"s-{n}")
+        self.ev("account.limits", None, status="allowed", windows={"five_hour": {"used": 0.7, "resets": time.time() + 3600},
+                                                                  "seven_day": {"used": 0.4, "resets": time.time() + 172800}})
+        see = ("(() => { const foot = document.getElementById('aside-foot'), box = foot.getBoundingClientRect(),"
+               " list = document.getElementById('list').getBoundingClientRect(),"
+               " out = [...foot.querySelectorAll('.counts, .slot-sidebar-footer > *')].filter((n) => n.offsetParent)"
+               " .map((n) => n.getBoundingClientRect()).filter((r) => r.top < box.top - 1 || r.bottom > box.bottom + 1).length;"
+               " return [out, Math.round(list.bottom - box.top) <= 1, box.bottom <= innerHeight + 1, foot.scrollHeight <= foot.clientHeight + 1]; })()")
+        opts = {"hub.opt.core:clean": '{"footcounts":true,"usage":true}', "clean.usage": "open"}
+        for look in ({"look": None}, {}):   # Clean, Classic
+            got = self.page({"go": "about:blank", **look}, {"local": opts}, {"size": [1200, 340]}, self.go(),
+                            {"until": "document.querySelectorAll('#list .srow').length >= 5 && !!document.querySelector('#aside-foot .counts')", "ms": 10000},
+                            {"sleep": 500}, {"eval": see})
+            self.assertEqual(got[-1]["eval"], [0, True, True, True], (look, got))
 
     def test_usage_bars_are_an_option_off_keeps_the_text_line_and_hover_does_not_replace_nodes(self):
         # PR #593: the bars at the bottom of the list are "Settings → Look → Usage bars", off by default; off, the text line

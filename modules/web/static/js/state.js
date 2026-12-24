@@ -152,6 +152,13 @@ function crewAtWork(sessions) {
   return out;
 }
 // the snapshot's session list is replaced by a new array (patch), so compute once per snapshot, not per row and header
+const names = new WeakMap();
+// the session of that name in the snapshot; a walk through the list for each row's parent was a pass over every pair
+export function sessionOf(name) {
+  const all = S.snap?.sessions || [];
+  if (!names.has(all)) names.set(all, new Map(all.map((x) => [x.name, x])));
+  return names.get(all).get(name);
+}
 const crews = new WeakMap();
 // working executors of an idle session — for the "working" badge in the list and header and the line at the bottom of
 // the feed; busy, asleep, or waiting-for-you sessions get an empty list: they have their own marker
@@ -215,8 +222,8 @@ function dropFeedSelection() {
 // selection used to vanish along with the old nodes (selecting text became almost impossible). The owner's own
 // actions (click, expand a step) are drawn at once — via render(). Held for at most HOLD_MS: a forgotten selection
 // must not freeze the page
-const HOLD_MS = 120000;
-let held = 0;
+const HOLD_MS = window.__hubHoldMs || 120000;   // a test sets a shorter one
+let held = 0, heldTimer = 0;
 function selecting() {
   const a = document.activeElement;
   if (a && (a.tagName === "TEXTAREA" || a.tagName === "INPUT")) return false;   // an input field has its own selection
@@ -273,7 +280,13 @@ export function renderLive() {
   clearTimeout(pressTimer);
   pressTimer = 0;
   pressHeld = false;
-  if (selecting() && (!held || Date.now() - held < HOLD_MS)) { held ||= Date.now(); return; }
+  if (selecting() && (!held || Date.now() - held < HOLD_MS)) {
+    held ||= Date.now();
+    clearTimeout(heldTimer);
+    heldTimer = setTimeout(renderLive, held + HOLD_MS - Date.now() + 10);   // on a quiet hub nothing else would ask again
+    return;
+  }
+  clearTimeout(heldTimer);
   if (scrolling() && (!scrollHeld || Date.now() - scrollHeld < SCROLL_HOLD_MS)) {
     scrollHeld ||= Date.now();
     clearTimeout(scrollTimer);

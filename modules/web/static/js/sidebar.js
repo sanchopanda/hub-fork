@@ -1,6 +1,6 @@
 // The session list on the left: working ones on top, sleeping and failed ones in a collapsed group; search with ⌘K.
-import { $, el, icon, elapsed, ago, avatarNode, dayTime, placeNodes, chevron } from "./dom.js";
-import { S, isRunner, resting, crewOf, crewNote, hubLabel, sessionLabel, sessionName } from "./state.js";
+import { $, el, icon, elapsed, ago, avatarNode, dayTime, lookSig, placeNodes, chevron } from "./dom.js";
+import { S, isRunner, resting, crewOf, crewNote, hubLabel, sessionLabel, sessionName, sessionOf } from "./state.js";
 import { askRemove, confirmDlg, go } from "./dialogs.js";
 import { account, post } from "./api.js";
 import { renderLimbar } from "./limbar.js";
@@ -13,6 +13,8 @@ import { hubsDue, hubsGroup } from "./hubs.js";
 import { clearSessionQuery, extNavs, ordered, searchHeld, sessionQuery, slotNodes, subgroups, syncSearch, viewQuery }
   from "./ext.js";
 import { claim, mergeInto, stand } from "./reconcile.js";
+import { already, setAttr } from "./still.js";
+import { attentionPill } from "./waitpill.js";
 import { onWaits, waitsShown } from "./tabs.js";
 import { isOpen, setOpen, foldDefault } from "./fold.js";
 import { matcher, setKeyboards } from "./names.js";
@@ -43,7 +45,7 @@ const isDirection = (s) => !isAgent(s) && (!!s.backlog || (S.snap.directions || 
 const parentOf = (s) => {
   let up = isRunner(s) ? s.raised_by : null, top = null;
   for (let i = 0; up && i < 5; i++) {
-    const p = S.snap.sessions.find((x) => x.name === up);
+    const p = sessionOf(up);
     if (!p || p.kind === "hub") return top;
     if (!isRunner(p)) return up;
     top = up;
@@ -679,22 +681,6 @@ function sessionRow(s, forks = [], under = null, queued = []) {
   return li;
 }
 
-// the pill in the search row, before ☰: a red "Waiting for you · N" — shown when someone is stopped without you, hidden
-// otherwise. A click goes to the first such session. There is no green "To review" pill (unread only) any more: unread
-// is visible as a dot on the row and in "Now"
-function attentionPill() {
-  const p = $("wpill");
-  if (!p) return;
-  const list = S.snap.sessions.filter(waitsOwner), label = t("web.sidebar.pill_waiting");
-  p.hidden = !list.length;
-  if (!list.length) return;
-  p.className = "wpill alarm";
-  p.replaceChildren(el("span", "wl", label), el("span", "ws", "·"), el("b", "wn", String(list.length)));   // a narrow header hides the label, the number stays
-  p.setAttribute("aria-label", `${label}: ${list.length}`);
-  p.onclick = () => go(list[0].name);
-  p.title = `${label}: ${list.map((s) => s.name).join(", ")}`;
-}
-
 // open questions of all sessions: cards and permission requests (pending) plus tool requests that need you.
 // The pill counts sessions, the tab counts what is waiting for an answer
 function openQuestions() {
@@ -889,14 +875,17 @@ function buildList() {
   // groups are in "All"; in "Now" a row's place is decided by its state. While searching the list is a filter, not the groups:
   // the buttons give way to a line saying so
   // (nothing found — that line alone is the whole answer)
-  if (!smart() && (!q || all.length)) nodes.push(q ? el("p", "hint g-tools-note", t("web.groups.search_off")) : tools);
+  // Clean shows them right under the groups, before the sleeping ones (clean.js groupTools): put there at once, or every
+  // redraw would move them to the end and back
+  const sleeping = document.documentElement.classList.contains("th-clean") && !q ? nodes.findIndex((n) => n.matches("details.resting")) : -1;
+  if (!smart() && (!q || all.length)) nodes.splice(sleeping < 0 ? nodes.length : sleeping, 0, q ? el("p", "hint g-tools-note", t("web.groups.search_off")) : tools);
   const keep = list.scrollTop;
   // the group title field moves into the new heading (groups.js) — while a rename is in progress, the list is replaced
   // whole; otherwise rows whose markup didn't change stay the same nodes (reconcile.js: a click isn't lost on a redraw)
   if (renaming) { list.replaceChildren(...nodes); claim(list); } else mergeInto(list, nodes);
   list.scrollTop = keep;
   autoLine();   // a line put in anew (another look, a rename) gets its text back
-  attentionPill();
+  attentionPill(S.snap.sessions.filter(waitsOwner));
   awayStrip();
   queuePausedStrip();
   renderLimbar($("limbar"));   // the four engines' limits, one plate each
@@ -997,13 +986,13 @@ function activeBar(n, a) {
   const clean = document.documentElement.classList.contains("th-clean");
   for (const [b, text, title, k] of [[all, t("web.sidebar.bar_all", { n }), t("web.sidebar.bar_all_title"), n],
     [act, t("web.sidebar.bar_active", { n: a }), t("web.sidebar.bar_active_title"), a]]) {
-    b.textContent = clean ? text : bare(text).replace(/\s*·\s*\d+$/, "");
-    b.title = `${title} · ${isolate(k)}`;
-    if (clean) b.removeAttribute("aria-label");
-    else b.setAttribute("aria-label", bare(text));
+    // __said keeps what the core said: Clean splits it from there (clean/tabs.js) without the core writing it again
+    if (!already(b, lookSig() + text)) b.textContent = b.__said = clean ? text : bare(text).replace(/\s*·\s*\d+$/, "");
+    setAttr(b, "title", `${title} · ${isolate(k)}`);
+    setAttr(b, "aria-label", clean ? null : bare(text));
   }
-  all.setAttribute("aria-pressed", String(!onlyActive));
-  act.setAttribute("aria-pressed", String(onlyActive));
+  setAttr(all, "aria-pressed", String(!onlyActive));
+  setAttr(act, "aria-pressed", String(onlyActive));
 }
 
 // the tooltip of the "away" mark (the strip, and the chip in a session's header on a phone)
@@ -1056,6 +1045,7 @@ function queuePausedStrip() {
   box.replaceChildren(lines);
 }
 
+let countsBox = null;
 // footer: states as words and numbers, with the same sign as in the list (color is not the only signal); zero counts are not shown
 function stateCounts() {
   const sess = S.snap.sessions;
@@ -1074,6 +1064,11 @@ function stateCounts() {
     box.append(item);
   }
   if (!box.childElementCount) box.append(el("span", null, t("web.sidebar.no_sessions")));
+  // the same words: the row on the page stays
+  const key = lookSig() + "\0" + box.outerHTML;
+  if (countsBox?.isConnected && countsBox.__built === key) return countsBox;
+  box.__built = key;
+  countsBox = box;
   return box;
 }
 
