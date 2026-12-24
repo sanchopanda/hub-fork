@@ -6,6 +6,24 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-24 — Codex can work in your own `~/.codex`, as in the terminal: one sign-in, one history, your model,
+  `AGENTS.md`, skills and project settings. **A hub that is already installed changes nothing** until you turn it on;
+  a new install on Linux and macOS starts this way.
+  - How to turn it on: add `"codex": {"home": "user"}` to hub.json and restart the hub. A conversation of the hub's own
+    folder comes along when its session starts, with the same id. To bring all of them at once (so that `codex resume`
+    in a terminal lists them): `python3 core/codexhistory.py <state folder>` shows what it would copy, `--apply` copies.
+    Files are only copied (on macOS without taking space); nothing of yours is overwritten, the hub's folder stays.
+  - What a session of the hub does not take from your folder: MCP servers the hub did not grant (yours and the
+    project's), your user hooks and your `notify` program. The hub writes nothing into your `config.toml`, `hooks.json`
+    or `AGENTS.md`. Hooks of a project you trusted run as in a terminal. A server added to your config while a session
+    works gives the session a new process in the same conversation; the MCP status list may start that server once
+    before that, the model does not see its tools.
+  - The hub does not sign you out: "Sign out" is gone from Settings → Codex, `hub codex logout` refuses. To sign out,
+    run `codex logout` in a terminal.
+  - How to turn it off: remove `codex.home` and restart. The conversations that went on come back to the hub's folder
+    when their sessions start. `python3 core/codexhistory.py <state folder> --rollback --apply` also takes the copied
+    files out of `~/.codex`. Do it before a rollback of the hub to an earlier version.
+  - Not checked on Windows: a new install there keeps the hub's own Codex folder.
 - 2026-12-23 — Old journal archives can be kept compressed: improvement ported from upstream `icons8/hub` (stage 4).
   **Off by default** — until you turn it on, no archive file changes and no new process runs.
   - What it gives: an archive takes about 5 times less space. "Show earlier", `hub show`, `hub show --grep`, spending,
