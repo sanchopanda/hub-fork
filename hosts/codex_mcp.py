@@ -364,7 +364,7 @@ def _answer(proc, name, tag, msg):
     kind = tag[0]
     if kind in ("status", "pre", "poll"):
         rows, others = _own_rows(proc, msg)
-        facts = codex_user.changed(proc, name, others) if others else []
+        facts = codex_user.suspect(proc, others) if others else []
         if "error" not in msg and (msg.get("result") or {}).get("nextCursor"):   # more servers: the next page
             _call(proc, "mcpServerStatus/list", {"threadId": proc.thread, "cursor": msg["result"]["nextCursor"]},
                   (*tag[:3], tag[3] + rows))

@@ -14,13 +14,14 @@ from unittest import mock
 
 import platforms
 
-from core import codexcli, codexmodel, journal, spool
+from core import codexcli, codexmodel, journal, reducer, spool
 from core.daemon import Hub
 from hosts import codex_rules, codex_user
 from hosts.codex import CodexHost
 
 FAKE_CODEX = os.path.join(os.path.dirname(__file__), "fakes", "fake_codex.py")
 THEIR_KEY = "/home/u/.codex/hooks.json:stop:0:0"
+OWNER = {"channel": "cli", "owner": True}
 
 
 def write(path, text):
@@ -99,7 +100,7 @@ class Host(Stand):
                       {"key": THEIR_KEY, "source": "user", "command": "theirs", "trustStatus": "trusted"}]
         self.servers = {"docs": {"command": "theirs", "env": {"TOKEN": "x"}}, "tracker": {"url": "https://x.test/mcp"},
                         "of.project": {"command": "p"}}
-        self.notes = []
+        self.reads = self.status = self.each = None
         self.grant = os.path.join(self.state, "grant.json")
         write(self.grant, json.dumps({"mcpServers": {"docs": {"command": "granted"}, "notes": {"command": "n"}}}))
         self.hub = None
@@ -110,12 +111,17 @@ class Host(Stand):
             self.hub.host.kill_server()
             time.sleep(0.2)
 
-    def start(self):
+    def replies_file(self):
+        read = [{"result": {"config": {"mcp_servers": x}}} for x in self.reads or [self.servers]]
         write(self.replies, json.dumps({
             "hooks/list": {"result": {"data": [{"hooks": self.hooks}]}},
-            "config/read": {"result": {"config": {"mcp_servers": self.servers}}},
+            "config/read": read,
             "turn/interrupt": {"result": {}},
-            "_notes": self.notes}))
+            **({"mcpServerStatus/list": self.status} if self.status else {}),
+            **({"skills/list": self.each} if self.each else {})}))   # asked by every process, after its thread
+
+    def start(self):
+        self.replies_file()
         env = {"FAKE_TURN_S": "0.2", "FAKE_ARGV_DIR": self.argv, "FAKE_CODEX_CALLS": self.calls,
                "FAKE_CODEX_REPLIES": self.replies}
         self.host = CodexHost(self.state, codex=(sys.executable, FAKE_CODEX), env=env, all_sessions=True,
@@ -213,24 +219,74 @@ class Host(Stand):
         self.assertEqual((params["sandbox"], params["config"]["web_search"]), ("workspace-write", "disabled"))
         self.assertEqual(params["config"]["hooks"]["state"][THEIR_KEY], {"enabled": False})
 
-    def test_a_server_that_starts_ungranted_gives_the_session_a_new_process(self):
+    def starts(self, server):
+        """Codex says a server starts, as 0.179.0 does."""
+        proc = self.host.procs["a"]
+        self.host.inbox.put(("a", {"method": "mcpServer/startupStatus/updated",
+                                   "params": {"name": server, "status": "starting"}, "_popen": proc.popen}, time.time()))
+
+    def ticks(self, seconds=1.0):
+        end = time.time() + seconds
+        while time.time() < end:
+            self.hub.tick()
+            time.sleep(0.03)
+
+    def running(self):
         self.start()
         self.session()
         self.until(self.idle)
         self.say("hi")
+        return self.host.procs["a"].popen.pid
+
+    def test_a_server_added_since_the_launch_gives_the_session_a_new_process(self):
+        with_late = {**self.servers, "late": {"command": "l"}}
+        self.reads = [self.servers, with_late]   # config/read of a process: at its launch, then
+        first = self.running()
         thread = self.host.procs["a"].thread
-        first = self.host.procs["a"].popen.pid
-        proc = self.host.procs["a"]
-        self.host.inbox.put(("a", {"method": "mcpServer/startupStatus/updated",
-                                   "params": {"name": "tracker", "status": "starting"}, "_popen": proc.popen}, time.time()))
+        self.servers, self.reads = with_late, None
+        self.replies_file()                      # what the next process reads
+        self.starts("late")
         self.until(lambda: self.host.procs.get("a") and self.host.procs["a"].popen.pid != first and self.idle()
                    and self.asked("thread/resume"))
         (changed,) = self.events("session.mcp_changed")
-        self.assertEqual(changed["data"]["servers"], ["tracker"])
+        self.assertEqual(changed["data"]["servers"], ["late"])
         params = self.asked("thread/resume")[-1]
         self.assertEqual(params["threadId"], thread)
         self.isolated(params)
         self.say("again")
+
+    def test_a_server_that_starts_while_the_list_is_the_same_restarts_nothing(self):
+        """A built-in one, a layer that config/read does not show, a later Codex that ignores the switch-off: a new
+        process would start it too."""
+        first = self.running()
+        for server in ("tracker", "built_in"):
+            self.starts(server)
+        self.until(lambda: len(self.asked("config/read")) >= 3)   # the launch's and one per name
+        self.say("again")
+        self.assertEqual((self.events("session.mcp_changed"), self.host.procs["a"].popen.pid), ([], first))
+
+    def test_the_same_server_does_not_restart_the_session_twice_in_a_row(self):
+        """Every process reads the list without "late" at its launch and with it afterwards, and "late" starts in it."""
+        self.reads = [self.servers, {**self.servers, "late": {"command": "l"}}]
+        self.each = {"result": {"data": []}, "notes": [
+            {"method": "mcpServer/startupStatus/updated", "params": {"name": "late", "status": "starting"}}]}
+        self.start()
+        self.session()
+        self.until(lambda: self.events("session.mcp_changed") and len(self.asked("thread/resume")
+                   + self.asked("thread/start")) >= 2 and len(self.asked("skills/list")) >= 2)
+        self.ticks(1.5)
+        self.assertEqual(len(self.events("session.mcp_changed")), 1)
+        self.assertEqual(len(self.asked("thread/resume") + self.asked("thread/start")), 2)
+        self.say("again")
+
+    def test_an_ungranted_server_in_the_status_restarts_only_on_a_changed_list(self):
+        self.status = {"result": {"data": [{"name": "built_in", "tools": {"x": {}}}]}}
+        self.start()
+        self.session()
+        self.until(lambda: self.idle() and len(self.asked("config/read")) >= 2)
+        self.say("hi")
+        self.assertEqual(self.events("session.mcp_changed"), [])
+        self.assertEqual(len(self.asked("thread/start")), 1)
 
     def test_history_of_the_hubs_folder_comes_along_at_resume(self):
         thread = "019f0000-0000-7000-8000-000000000001"
@@ -243,6 +299,62 @@ class Host(Stand):
         self.assertEqual(self.asked("thread/resume")[0]["threadId"], thread)
         new = os.path.join(self.user, os.path.relpath(old, self.own))
         self.assertEqual(read(new), read(old))
+
+
+class Restart(unittest.TestCase):
+    """session.mcp_changed in the core: the new process comes when nothing is cut by it."""
+
+    def setUp(self):
+        self.st, self.seq, self.actions = reducer.empty(), 0, []
+        self.ev("session.requested", "a", cwd="/w", session_id="s-a", **OWNER)
+        self.ev("session.started", "a")
+        self.st["sessions"]["a"]["has_history"] = True
+        self.actions = []
+
+    def ev(self, type, entity=None, **data):
+        self.seq += 1
+        self.st, acts, why = reducer.reduce(self.st, {"seq": self.seq, "ts": 1000 + self.seq, "type": type,
+                                                      "entity": entity, "data": data})
+        self.actions += acts
+        return why
+
+    def did(self):
+        return [a["do"] for a in self.actions if a["do"] in ("type", "release", "spawn")]
+
+    def typed(self, text="task"):
+        self.ev("message.received", None, to="a", text=text, **OWNER)
+        (mid,) = [k for k, m in self.st["messages"].items() if m["text"] == text]
+        return mid
+
+    def changed(self):
+        self.ev("session.mcp_changed", "a", servers=["late"])
+
+    def test_a_turn_under_way_is_not_cut(self):
+        mid = self.typed()
+        self.ev("turn.started", "a", marker=mid)
+        self.actions = []
+        self.changed()
+        self.assertEqual(self.did(), [])
+        self.ev("turn.result", "a", text="done", subtype="success")
+        self.assertEqual(self.did(), ["release", "spawn"])
+
+    def test_a_line_typed_and_not_yet_a_turn_is_neither_cut_nor_typed_again(self):
+        mid = self.typed()
+        self.actions = []
+        self.changed()
+        self.assertEqual((self.did(), self.st["messages"][mid]["state"]), ([], "typing"))
+        self.ev("turn.started", "a", marker=mid)
+        self.ev("turn.result", "a", text="done", subtype="success")
+        self.assertEqual((self.did(), self.st["messages"][mid]["state"]), (["release", "spawn"], "delivered"))
+
+    def test_background_work_is_not_cut_and_a_message_goes_to_the_new_process(self):
+        self.ev("session.background", "a", tasks=[{"id": "b1", "kind": "bash", "title": "tools/test.py"}])
+        self.actions = []
+        self.changed()
+        self.assertEqual(self.did(), [])
+        mid = self.typed()
+        self.assertEqual(self.did(), ["release", "spawn"])
+        self.assertEqual(self.st["messages"][mid]["state"], "queued")
 
 
 class History(Stand):

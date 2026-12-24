@@ -2074,7 +2074,7 @@ def _apply(st, ev, actions):
     if kind == "session.mcp_changed":  # the codex host in the person's Codex folder: its MCP list changed under the session
         sess = st["sessions"].get(ev.get("entity"))
         if sess and sess["state"] in LIVE:   # a new process reads the list anew and switches it off: the reload path
-            sess["dirty"] = sess["respawn_now"] = sess["relaunch_typed"] = True
+            sess["dirty"] = True   # when free: no turn, typed line or background work is cut for it (_pump)
         return
     if kind == "session.mcp_reconnected":
         mcpwatch.reconnected(st, ev, data, ctx, blocked=_reconnect_ended(st, ev, ev.get("entity"), data.get("server")))

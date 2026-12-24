@@ -216,7 +216,9 @@ class CodexProcess(StreamProcess):
         self.granted = None            # the thread's names of the hub's MCP grants; None — the hub's own folder
         self.alias = {}                # thread name -> grant name (another one when the person has a server of that name)
         self.configured = None         # the folder's and the project's MCP servers at the thread's opening
-        self.foreign = set()           # those reported since (session.mcp_changed)
+        self.foreign = set()           # servers not granted that ran, checked or reported since
+        self.checks = {}               # config/read asked for such a server: request id -> the names
+        self.restarted = set()         # names a new process of this session was asked for (the host's, mcp_restarts)
         self.home_checked = False      # initialize named the folder the host asked for
 
     def call(self, method, params):
@@ -291,6 +293,7 @@ class CodexHost(StreamHost):
         self.prepare_failed = {}         # a folder whose preparation failed -> (when, why)
         self.readying_lock = threading.Lock()
         self.prepare_lock = threading.Lock()   # one preparation at a time: its app-servers share the hub folder's store
+        self.mcp_restarts = {}           # session -> MCP names it was restarted for and no new process listed since
 
     @property
     def codex(self):
@@ -546,6 +549,8 @@ class CodexHost(StreamHost):
             return []
         proc.start_params = {**proc.start_params, "config": config}
         proc.granted, proc.configured = set(proc.alias), set(configured)
+        proc.restarted = self.mcp_restarts.setdefault(name, set())
+        proc.restarted.difference_update(configured)   # listed now: switched off by name, the restart did its work
         self._open_thread(proc)
         return []
 

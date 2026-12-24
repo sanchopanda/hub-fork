@@ -12,12 +12,18 @@ only what the hub gives it. Everything goes on the command line (`-c`) and into 
 
 What Codex 0.179.0 and 0.180.0 do (probes with a fake Responses API, 2026-12-24): servers start when a thread opens,
 not with the process; `-c` cannot name a server the launch folder does not have (the thread's config can); a reload
-reads the files again and starts a server added since — the list is read anew before a reload, and a server that
-starts though not granted ends the process's life: the core raises the session anew, in the same conversation
-(session.mcp_changed). A server added in the instant of a launch is the accepted gap.
+reads the files again and starts a server added since — the list is read anew before a reload. A server added in the
+instant of a launch is the accepted gap.
 
-Seam of the codex host: notice(proc, name, method, params). proc.granted — the thread's names of the hub's grants (None:
-not a process of the person's folder), proc.alias — thread name -> the grant's name."""
+A server that runs though not granted: config/read is asked again. The list differs from the one at the thread's
+opening — the core raises the session anew, in the same conversation (session.mcp_changed), when it is free. The list
+is the same (a built-in server, a layer config/read does not show, a Codex that ignores the switch-off) — a new process
+would start it too: a line in the hub's log, the session goes on; Codex has no request that stops one server. A name a
+new process did not take into its list does not restart the session a second time (proc.restarted).
+
+Seam of the codex host: notice(proc, name, method, params) and response(proc, name, method, params, msg).
+proc.granted — the thread's names of the hub's grants (None: not a process of the person's folder), proc.alias —
+thread name -> the grant's name."""
 import json
 import sys
 
@@ -129,25 +135,56 @@ def command_flags(codex, env, cwd, trust_at=None):
 
 
 # --- what a running session's process reports ---------------------------------------------------------------------
+def _say(name, text):
+    print(f"codex: {name}: {text}", file=sys.stderr, flush=True)
+
+
 def notice(proc, name, method, params):
-    """A server the hub did not grant starts: the line in the journal and a new process (core: session.mcp_changed)."""
+    """A server the hub did not grant starts: the list is read anew (suspect)."""
     if method != "mcpServer/startupStatus/updated" or getattr(proc, "granted", None) is None:
         return []
     server = params.get("name")
     if params.get("status") != "starting" or not isinstance(server, str) or server in proc.granted:
         return []
-    return changed(proc, name, [server])
+    return suspect(proc, [server])
+
+
+def suspect(proc, names):
+    """Servers that run though not granted: config/read decides what comes of it (response). Once per name and
+    process."""
+    new = sorted(set(names) - proc.foreign)
+    if new and proc.configured is not None:
+        proc.foreign.update(new)
+        proc.checks[proc.call("config/read", {"cwd": proc.start_params["cwd"]})] = new
+    return []
+
+
+def response(proc, name, method, params, msg):
+    names = getattr(proc, "checks", {}).pop(msg.get("id"), None)
+    if names is None:
+        return None
+    runs = f"MCP not granted runs ({', '.join(names)})"
+    try:
+        now = set(servers(msg))
+    except RuntimeError as e:
+        _say(name, f"{runs}; {e}; the session goes on")
+        return []
+    if now == proc.configured:
+        _say(name, f"{runs}; the Codex folder's MCP list is as at the launch, a new process would start it too, and "
+                   "Codex stops no single server: the session goes on")
+    elif set(names) <= proc.restarted:
+        _say(name, f"{runs}; a new process was given for it already and it runs again: the session goes on")
+    else:
+        proc.restarted.update(names)
+        return changed(proc, name, names)
+    return []
 
 
 def changed(proc, name, names):
-    """The fact once per name and process."""
-    new = sorted(set(names) - proc.foreign)
-    if not new:
-        return []
-    proc.foreign.update(new)
-    print(f"codex: {name}: MCP of the Codex folder changed ({', '.join(new)}) — the session gets a new process",
-          file=sys.stderr, flush=True)
-    return [("session.mcp_changed", name, {"servers": new})]
+    """The folder's MCP list changed (names): the core raises the session anew once it is free."""
+    proc.foreign.update(names)
+    _say(name, f"MCP of the Codex folder changed ({', '.join(names)}) — the session gets a new process when free")
+    return [("session.mcp_changed", name, {"servers": sorted(names)})]
 
 
 def shown(proc, server):

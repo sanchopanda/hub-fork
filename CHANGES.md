@@ -16,8 +16,10 @@ attaches to each session's next message only what it has not seen yet; the page 
   - What a session of the hub does not take from your folder: MCP servers the hub did not grant (yours and the
     project's), your user hooks and your `notify` program. The hub writes nothing into your `config.toml`, `hooks.json`
     or `AGENTS.md`. Hooks of a project you trusted run as in a terminal. A server added to your config while a session
-    works gives the session a new process in the same conversation; the MCP status list may start that server once
-    before that, the model does not see its tools.
+    works gives the session a new process in the same conversation — after the current turn, and after its background
+    work unless a message waits; the MCP status list may start that server once before that, the model does not see its
+    tools. A server that starts although your config's list is the same (Codex cannot stop one server) restarts
+    nothing: the hub writes a line in its log and the session goes on.
   - The hub does not sign you out: "Sign out" is gone from Settings → Codex, `hub codex logout` refuses. To sign out,
     run `codex logout` in a terminal.
   - How to turn it off: remove `codex.home` and restart. The conversations that went on come back to the hub's folder
