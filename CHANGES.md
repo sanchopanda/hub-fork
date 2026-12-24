@@ -11,6 +11,8 @@ attaches to each session's next message only what it has not seen yet; the page 
   update.
 - 2026-12-24 — In a low window the counts and limits at the bottom of the side column no longer cover what is above
   them; the engines' limits on top scroll instead (ported from upstream `icons8/hub`). Reload the page after the update.
+- 2026-12-24 — In the dark Clean theme the selected half of a switch ("All | Now" and the others) is seen (ported from
+  upstream `icons8/hub`). Reload the page after the update.
 - 2026-12-24 — Security: update, ported from upstream `icons8/hub`. The page and "Files" keep a connection open for the
   next request only when the current one was read whole. Nothing changes in how you use the hub, and there is nothing
   to set. Restart the hub after the update.
