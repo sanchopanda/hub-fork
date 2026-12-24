@@ -321,7 +321,7 @@ class PageInChrome(test_web.WebTest):
             " links: [...b.querySelectorAll('a.btn')].map((x) => x.getAttribute('href')),"
             " code: !!b.querySelector('input[name=code]'), bar: !!b.querySelector('.su-bar')}; })()")
 
-    def app_band(self, *steps, update=None, waits=None, local=False, screen=None, running=False, look=None, **items):
+    def app_band(self, *steps, update=None, waits=None, local=False, screen=None, running=False, look=None, choice=None, **items):
         """The page of an app hub whose checklist says `items` over APP_OK: [the band after it settles, *steps' results];
         self.ran — the steps the band started, self.given — the codes it sent."""
         self.ran, self.given = [], []
@@ -336,7 +336,8 @@ class PageInChrome(test_web.WebTest):
                 blocking = [i["id"] for i in its if i["id"] in ("claude", "login") and i["state"] not in ("ok", "unknown")]
                 return {"ready": not blocking, "blocking": blocking, "local": local_, "items": its, "auto": [],
                         "app": True, "update": update, "waits": waits or {}, "steps_running": running,
-                        **({} if screen is None else {"screen": screen})}
+                        **({} if screen is None else {"screen": screen}),
+                        **({} if choice is None else {"provider_choice": choice})}
 
             def run(self, step, lang=None):
                 test.ran.append(step)
@@ -352,6 +353,17 @@ class PageInChrome(test_web.WebTest):
                         {"until": "!!document.querySelector('main')", "ms": 10000},
                         {"sleep": 1500}, {"eval": self.BAND}, *steps)
         return [got[4]["eval"], *got[5:]]
+
+    def test_on_a_phone_the_first_choice_band_takes_the_screen_above_the_list(self):
+        choice = {"installed": ["agy"], "candidates": {"agy": [{"id": "x", "version": "1.0", "path": "/x/agy"}]}, "current": {}}
+        see = ("(() => { const band = document.querySelector('.setupbar').getBoundingClientRect(),"
+               " side = document.querySelector('.app > aside').getBoundingClientRect();"
+               " return [document.querySelector('.app').dataset.view, document.querySelector('.app').hasAttribute('data-first-run'),"
+               " [...document.querySelectorAll('main > :not(.top)')].every((e) => getComputedStyle(e).display === 'none'),"
+               " band.height > 0, side.top >= band.bottom - 1]; })()")
+        got = self.app_band({"size": [390, 780]}, {"sleep": 500}, {"eval": see}, choice=choice)
+        self.assertEqual(got[0]["kind"], "provider_choice", got)
+        self.assertEqual(got[-1]["eval"], ["list", True, True, True, True], got)
 
     def test_the_app_band_holds_the_hub_for_claude_code_first(self):
         job = {"step": "claude", "state": "running", "progress": [120_000_000, 230_000_000]}

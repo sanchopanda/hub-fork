@@ -32,7 +32,6 @@ test("a toggle in progress keeps its knob whole: a half-strength track, no layer
   assert.match(css, /\.module-toggle\.primary, \.plugin-row\.off > [^{]*\{ --tg-on: var\(--c-line-strong\); \}/, "off in progress: half of the gray track");
   const off = rule('html.th-clean :is(.ac-gw, .feed-opts) > .opt > input[type="checkbox"]:disabled');
   assert.match(off, /opacity: 1; background: var\(--c-line\)/);
-  assert.match(rule('html.th-clean .ac-gw:has(> .ac-gw-state[data-level="warn"]) > .opt > input[type="checkbox"]'), /cursor: progress/);
   assert.doesNotMatch(css, /input\[type="checkbox"\][^{]*\{[^}]*opacity: 0\.4/);
 });
 

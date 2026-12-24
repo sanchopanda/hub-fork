@@ -457,7 +457,8 @@ function act(a) {
 function paintBand() {
   const band = st ? appBand(st, S.snap || {}) : null;
   setupBar.hidden = !band;
-  setupBar.toggleAttribute("data-first-run", !!(st?.provider_choice || (st?.selected_provider && !st.ready)));
+  // on .app: on a phone the band of a new hub takes the list's screen (accounts.css)
+  document.getElementById("app")?.toggleAttribute("data-first-run", !!(band && (st.provider_choice || (st.selected_provider && !st.ready))));
   if (!band) { bandPainted = ""; return; }
   if (setupBar.parentElement) setupBar.parentElement.hidden = false;
   // this tab's own press: its step's button waits, a refusal of the server is said in the band
