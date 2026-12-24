@@ -121,6 +121,30 @@ class SameData(PageInChrome):
         after = self.page({"until": f"{chip} !== __was[0] && {foot} !== __was[1]", "ms": 8000}, {"eval": f"[{chip}, {foot}]"})
         self.assertTrue(after[0]["until"], (got[2], after))
 
+    def test_a_selection_survives_a_plugin_that_connects(self):
+        """A plugin's code arrives when it arrives: the redraw it asks for is not the owner's, a selection stays."""
+        path = os.path.join(self.state, "plug-slow")
+        os.makedirs(path)
+        with open(os.path.join(path, "hub-plugin.json"), "w") as f:
+            json.dump({"name": "slow", "description": "d", "why": "w", "web": "main.js", "hub": "^1.0"}, f)
+        with open(os.path.join(path, "main.js"), "w") as f:   # the code comes late, the selection is made meanwhile
+            f.write("await new Promise((r) => setTimeout(r, 2500));\n"
+                    "export default function register(hub) { window.__plugged = 1; }\n")
+        cfg = os.path.join(self.state, "hub.json")
+        with open(cfg, "w") as f:
+            json.dump({"extensions": {"slow": {"path": path, "web": "main.js"}}}, f)
+        env = mock.patch.dict(os.environ, {"HUB_CONFIG": cfg})
+        env.start()
+        self.addCleanup(env.stop)
+        self.fleet()
+        select = "(getSelection().selectAllChildren(document.querySelector('.feed-inner [data-key] .b')), String(getSelection()))"
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a"},
+                        {"until": "!!document.querySelector('.feed-inner [data-key] .b')", "ms": 10000}, {"sleep": 300},
+                        {"eval": select}, {"eval": "window.__plugged || 0"},
+                        {"until": "window.__plugged", "ms": 10000}, {"sleep": 500}, {"eval": "String(getSelection()) !== ''"})
+        self.assertTrue(got[3]["eval"], got)
+        self.assertEqual([got[4]["eval"], got[-1]["eval"]], [0, True], got)
+
     # ---- the fork's own blocks: the limits of the four engines and the card of a limit cut --------------------------------
     PLATES = ("JSON.stringify([...document.querySelectorAll('#limbar .limplate')].map((e) => [e.dataset.provider,"
               " e.querySelector('.limp')?.textContent || e.querySelector('.limbal')?.textContent || ''])"

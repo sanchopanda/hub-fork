@@ -1361,7 +1361,8 @@ for (const kind of ["fullscreenchange", "webkitfullscreenchange", "webkitendfull
 
 function renderMain0() {
   const main = $("main");
-  loadExtensions().then((fresh) => { if (fresh) render(); });   // a new plugin — its item, slots and view (on Flow too)
+  // a new plugin — its item, slots and view (on Flow too). Not an action of the owner: a selection made meanwhile stays (state.js)
+  loadExtensions().then((fresh) => { if (fresh) renderLive(); });
   // "Settings": the cursor is in a tab's field (plugin search, a plugin's section) — do not rebuild, or the field loses focus
   if (S.selected === ":settings" && main.dataset.for === ":settings" && document.activeElement?.closest?.("main .feed")
       && ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
