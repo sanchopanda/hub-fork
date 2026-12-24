@@ -506,6 +506,8 @@ a.card-ref { text-decoration: underline dotted 1px; text-underline-offset: 3px; 
    never a warning: no colour by level */
 .limbar { display: grid; gap: 5px; padding: 4px var(--space-3) 8px; font-size: var(--text-xs); line-height: 1.25; color: var(--muted-foreground); }
 .limbar[hidden] { display: none; }
+/* in a low column the limits and the cards of a cut give way and scroll, as the sessions do; the foot keeps its height (sidebar.css) */
+.limbar, .cutcards { min-height: 0; overflow-y: auto; }
 .limhead { display: flex; align-items: center; gap: 6px; width: 100%; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; text-align: start; }
 .limhead:hover { color: var(--foreground); }
 .limhead:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }

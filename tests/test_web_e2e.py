@@ -27472,6 +27472,26 @@ class CleanTheme(PageInChrome):
         self.assertIs(got[14]["eval"], False)
         self.assertEqual(got[-1]["errors"], [])
 
+    def test_in_a_low_window_the_foot_of_the_column_keeps_its_height_and_covers_nothing(self):
+        # ported from icons8/hub ad33c3a8: the flex column shrank the foot (Clean sets its min-height, which lets it get smaller
+        # than what it holds) and the counts and limits were drawn over what is above; our column has the engines' limits on top
+        for n in ("a", "b", "c", "d", "e"):
+            self.ev("session.requested", n, session_id=f"s-{n}", cwd="/w", channel="cli", owner=True)
+            self.ev("session.started", n, session_id=f"s-{n}")
+        self.ev("account.limits", None, status="allowed", windows={"five_hour": {"used": 0.7, "resets": time.time() + 3600},
+                                                                  "seven_day": {"used": 0.4, "resets": time.time() + 172800}})
+        see = ("(() => { const foot = document.getElementById('aside-foot'), box = foot.getBoundingClientRect(),"
+               " list = document.getElementById('list').getBoundingClientRect(),"
+               " out = [...foot.querySelectorAll('.counts, .slot-sidebar-footer > *')].filter((n) => n.offsetParent)"
+               " .map((n) => n.getBoundingClientRect()).filter((r) => r.top < box.top - 1 || r.bottom > box.bottom + 1).length;"
+               " return [out, Math.round(list.bottom - box.top) <= 1, box.bottom <= innerHeight + 1, foot.scrollHeight <= foot.clientHeight + 1]; })()")
+        opts = {"hub.opt.core:clean": '{"footcounts":true,"usage":true}', "clean.usage": "open"}
+        for look in ({"look": None}, {}):   # Clean, Classic
+            got = self.page({"go": "about:blank", **look}, {"local": opts}, {"size": [1200, 340]}, self.go(),
+                            {"until": "document.querySelectorAll('#list .srow').length >= 5 && !!document.querySelector('#aside-foot .counts')", "ms": 10000},
+                            {"sleep": 500}, {"eval": see})
+            self.assertEqual(got[-1]["eval"], [0, True, True, True], (look, got))
+
     def test_usage_bars_are_an_option_off_keeps_the_text_line_and_hover_does_not_replace_nodes(self):
         # PR #593: the bars at the bottom of the list are "Settings → Look → Usage bars", off by default; off, the text line
         # "5 h 40% · week 22%" is as it was. On, a hover shows the caption on the node that is already there (a rebuild under
