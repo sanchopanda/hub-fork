@@ -11,6 +11,8 @@ attaches to each session's next message only what it has not seen yet; the page 
   - `hub send` from a script with no terminal (launchd, cron, `ssh host hub send` without `-t`) no longer answers an
     open card or form in your name; the message still arrives. Answer from a script with `hub answer`; over ssh use
     `ssh -t`. Schedule jobs, sessions and model changes from scripts work as before.
+  - A page plugin whose file did not come (the hub restarting, the connection lost) is asked for again; before, it was
+    missing until you reloaded the page.
 - 2026-12-24 — Security: update, ported from upstream `icons8/hub`. The page and "Files" keep a connection open for the
   next request only when the current one was read whole. Nothing changes in how you use the hub, and there is nothing
   to set. Restart the hub after the update.

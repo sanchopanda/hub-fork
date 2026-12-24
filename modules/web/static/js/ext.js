@@ -124,11 +124,12 @@
 import { el, icon, kit } from "./dom.js";
 import { inputBox } from "./inputbox.js";
 import { dictateButton, dictable, fieldMic } from "./dictate.js";
-import { S, render, msgOf } from "./state.js";
+import { S, render, renderLive, msgOf } from "./state.js";
 import { applyUnread, post, receiptOf, say, sendMessage } from "./api.js";
 import { addCommand } from "./commands.js";
 import { lang, locale, t } from "./i18n.js";
 import { clock } from "./clock.js";
+import { codeAgain, load, watchSheet } from "./extretry.js";
 import { isOpen, setOpen } from "./fold.js";
 import { messageOf } from "./feed.js";
 import { cardAt } from "./markdown.js";
@@ -432,6 +433,7 @@ function attachStyle(name, href, opts) {
     l = document.createElement("link");
     l.rel = "stylesheet"; l.href = href; l.dataset.plugin = name;
     document.head.append(l);
+    keepSheet(l, true);
   }
   if (opts && typeof opts.on === "boolean") setSheet(l, opts.on);
 }
@@ -473,39 +475,80 @@ export function registerBuiltIn(name, base, register) {
 // has not restarted since the update is not asked to — two copies of Clean would change the page twice
 const IN_CORE = new Set(["kalimullin:clean", "clean"]);
 
+// a plugin's record in the current snapshot, null — removed or turned off (a snapshot with no list yet says nothing)
+const recordOf = (name) => (S.snap.extensions || []).find((e) => e.name === name) || null;
+const goneNow = (name) => !!S.snap?.extensions && !recordOf(name);
+const baseOf = (e) => e.base || `/ext/${e.name}/`;   // a core module plugin (1.21) — from the module's folder
+// a plugin's <link> that did not come is asked for again (extretry.js), not while the plugin is removed: it may return
+const keepSheet = (l, fresh) => watchSheet(l, { fresh, idle: () => goneNow(l.dataset.plugin),
+  failed: (err) => problem(l.dataset.plugin, t("web.ext.load_failed"), err) });
+
 let loading = 0;
-export const extLoading = () => loading > 0 || !S.snap;   // plugins are still loading — too early to show "No such view"
+const waiting = new Set();   // plugins whose code did not come and is asked for again
+export const extLoading = () => loading > 0 || waiting.size > 0 || !S.snap;   // plugins are still loading — too early to show "No such view"
 
 export async function loadExtensions() {
   // A render during an import must not start a second registration pass. Only the active call returns fresh and
   // requests a redraw; that redraw picks up extensions announced while it was waiting.
   if (loading) return false;
   const todo = (S.snap.extensions || []).filter((e) => !loaded.has(e.name) && !IN_CORE.has(e.name));
+  if (!todo.length) return false;
   // every plugin's code is asked for at once, not after the previous one has registered: one after another, the last
   // of twenty was fetched only after the nineteen before it had run. A preload only fetches; the code still runs one
   // plugin after another
-  for (const e of todo) preload(`${e.base || `/ext/${e.name}/`}${e.main}`);
+  for (const e of todo) preload(`${baseOf(e)}${e.main}`);
+  document.querySelectorAll("link[rel=stylesheet][data-plugin]").forEach((l) => keepSheet(l));   // the server's own, in <head>
   let fresh = false;
   for (const e of todo) {
     if (loaded.has(e.name)) continue;
     loaded.add(e.name);
     fresh = true;
     loading += 1;
-    try {
-      const base = e.base || `/ext/${e.name}/`;   // a core module plugin (1.21) — from the module's folder
-      // the "css" files (1.37): the server already put them into the page it served; a plugin that came while the page
-      // was open (or a page served by a server from before the field) takes them here, before its code runs
-      for (const f of Array.isArray(e.css) ? e.css : []) if (typeof f === "string") attachStyle(e.name, `${base}${f}`);
-      const mod = await import(`${base}${e.main}`);
-      const out = (mod.default || mod.register)(api(e.name, base));
-      // the sheets settle once register() is done — after its promise for an async one (its asks after an await count),
-      // without holding the plugins after it; an async register() that threw is a failed load like a sync one (shown in
-      // "Settings" → "Plugins", not a rejection nobody heard) and keeps its record as it was
-      Promise.resolve(out).then(() => settleSheets(e.name), (err) => problem(e.name, t("web.ext.load_failed"), err));
-    } catch (err) { problem(e.name, t("web.ext.load_failed"), err); }
+    // the "css" files (1.37): the server already put them into the page it served; a plugin that came while the page
+    // was open (or a page served by a server from before the field) takes them here, before its code runs
+    for (const f of Array.isArray(e.css) ? e.css : []) if (typeof f === "string") attachStyle(e.name, `${baseOf(e)}${f}`);
+    const got = await load(`${baseOf(e)}${e.main}`);
+    if (got.mod) start(e.name, baseOf(e), got.mod);
+    else if (got.own) problem(e.name, t("web.ext.load_failed"), got.err);
+    else later(e, got.err);
     loading -= 1;
   }
   return fresh;
+}
+
+function start(name, base, mod) {
+  try {
+    const out = (mod.default || mod.register)(api(name, base));
+    // the sheets settle once register() is done — after its promise for an async one (its asks after an await count),
+    // without holding the plugins after it; an async register() that threw is a failed load like a sync one (shown in
+    // "Settings" → "Plugins", not a rejection nobody heard) and keeps its record as it was
+    Promise.resolve(out).then(() => settleSheets(name), (err) => problem(name, t("web.ext.load_failed"), err));
+  } catch (err) { problem(name, t("web.ext.load_failed"), err); }
+}
+
+// the code did not come: asked for again beside the other plugins; "Plugins" says so until it comes. Removed meanwhile — not started, and loaded anew if it returns
+function later(e, err) {
+  let last = e;
+  const what = t("web.ext.load_failed"), said = `${what}: ${err.message}`;
+  const unsay = () => {
+    const rest = (problems.get(e.name) || []).filter((x) => x !== said);
+    if (rest.length) problems.set(e.name, rest); else problems.delete(e.name);
+  };
+  waiting.add(e.name);
+  problem(e.name, what, err);
+  codeAgain(e.name, err, {
+    record: () => {
+      if (goneNow(e.name)) return null;
+      last = (S.snap?.extensions && recordOf(e.name)) || last;
+      return { base: baseOf(last), main: last.main };
+    },
+    came: (mod) => { unsay(); start(e.name, baseOf(last), mod); },
+    failed: (why) => { unsay(); problem(e.name, what, why); },
+  }).finally(() => {
+    waiting.delete(e.name);
+    if (goneNow(e.name)) { unsay(); loaded.delete(e.name); }
+    renderLive();   // not the owner's action: a selection in the feed stays
+  });
 }
 
 function preload(href) {
