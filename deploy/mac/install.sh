@@ -92,6 +92,7 @@ cfg = {
     "hub_tools": ["core:hub-coordinator"] + (["hub@hub-skills"] if os.path.isdir(sets) else []),
     "mcp": {}, "connectors": False, "timezone": "Europe/Berlin", "setting_sources": "project,local",
     "projects": {},   # a session without a project works in its own folder (core/workspace.py), not a shared one
+    "codex": {"home": "user"},   # Codex sessions work in ~/.codex: one sign-in and history with the terminal
     "browser": {"mcp": ["/opt/homebrew/bin/npx", "-y", "chrome-devtools-mcp@latest"],
                 "env": {"PATH": "/opt/homebrew/bin:$PATH"}},
     "browsers": {"mac": {"kind": "local", "port": 9223, "headless": False, "risk": ["owner-data"],

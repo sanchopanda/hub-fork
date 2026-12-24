@@ -114,6 +114,7 @@ cfg = {
     "sets": [], "base": ["core:hub-base"], "hub_tools": ["core:hub-coordinator"],
     "mcp": {}, "connectors": False, "timezone": zone, "setting_sources": "project,local",
     "projects": {},   # a session without a project works in its own folder (core/workspace.py), not a shared one
+    "codex": {"home": "user"},   # Codex sessions work in ~/.codex: one sign-in and history with the terminal
 }
 if not any(os.path.exists(os.path.join(state, name)) for name in ("journal.jsonl", "state.json")):
     cfg["setup_provider"] = "pending"

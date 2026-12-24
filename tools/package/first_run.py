@@ -53,6 +53,7 @@ def config(state, root=ROOT, mcp=None, ffmpeg=None):
         "projects": {"sandbox": {"path": os.path.join(state, "sandbox"), "about": "a sandbox: try the hub and sessions"}},
         "browser": {"mcp": mcp or [os.path.join(root, "bin", "chrome-devtools-mcp")]},
         "voice": {"ffmpeg": ffmpeg or os.path.join(root, "bin", "ffmpeg")},
+        "codex": {"home": "user"},   # Codex sessions work in ~/.codex: one sign-in and history with the terminal
     }
     if not any(os.path.exists(os.path.join(state, name)) for name in ("journal.jsonl", "state.json")):
         cfg["setup_provider"] = "pending"
