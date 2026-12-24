@@ -7423,6 +7423,7 @@
  "web.voice.https_only": "La voix exige une page sécurisée : ouvrez le hub en https (ou sur localhost) — le navigateur ne donne pas accès au micro en http simple",
  "web.voice.kept": "La page s’est rechargée avant la transcription de ce message vocal. L’enregistrement est conservé",
  "web.voice.mic_allowed_hold": "Microphone autorisé. Appuyez à nouveau et maintenez pour enregistrer",
+ "web.voice.mic_answer": "Répondez à la question du système ou du navigateur concernant le micro",
  "web.voice.mic_busy": "Le micro n'a pas démarré : une autre app (un appel) l'utilise, ou le système ne le donne pas au navigateur. Terminez l'appel et vérifiez l'accès du navigateur au micro dans les réglages du système (sur Mac : Réglages Système → Confidentialité et sécurité → Micro).",
  "web.voice.mic_denied": "Le navigateur n’a pas donné accès au microphone : autorisez-le pour cette page",
  "web.voice.mic_none": "Aucun micro trouvé : branchez-en un ou choisissez une entrée dans les réglages audio du système",

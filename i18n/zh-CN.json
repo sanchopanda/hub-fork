@@ -7262,6 +7262,7 @@
  "web.voice.https_only": "语音需要安全页面：请通过 https（或在 localhost 上）打开 Hub — 浏览器在普通 http 下不提供麦克风",
  "web.voice.kept": "语音消息转写完成前页面已重新加载。录音已保留",
  "web.voice.mic_allowed_hold": "已允许使用麦克风。请再次按住以录音",
+ "web.voice.mic_answer": "请回应系统或浏览器关于麦克风的询问",
  "web.voice.mic_busy": "麦克风未能启动：另一个应用（如通话）正在占用，或系统未将其提供给浏览器。请结束通话，并在系统设置中检查浏览器的麦克风权限（Mac 上：系统设置 → 隐私与安全性 → 麦克风）。",
  "web.voice.mic_denied": "浏览器未提供麦克风：请允许此页面使用麦克风",
  "web.voice.mic_none": "未找到麦克风：请连接一个麦克风，或在系统声音设置中选择输入设备",

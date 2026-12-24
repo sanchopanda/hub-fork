@@ -142,17 +142,17 @@ export function dictateButton(field, opts = {}, fail = (what, err) => console.wa
     // opts.errorShown(text): the line the error was shown in is gone, so the button forgets it; opts.idleHide(): hidden
     // while idle (not while it records, opens or recognizes: then it is the only way to stop)
     if (error && opts.errorShown && !opts.errorShown(error)) error = "";
-    const m = mode(), sig = m + "|" + error;
+    const m = mode(), asking = R.V.asking, sig = m + "|" + error + "|" + asking;
     b.style.display = opts.idleHide?.() && m !== "rec" && m !== "hold" && m !== "busy" && m !== "opening" ? "none" : "";
     if (sig === shown) return;
     shown = sig;
     b.hidden = m === "off";
-    b.disabled = m === "busy" || m === "other";
+    b.disabled = m === "busy" || (m === "other" && !asking);   // the wait for an answer about the microphone: any button ends it
     // beside the message field it is not the page's microphone (.mic: themes and tests address that one), a quiet round button
     const idle = opts.bind === false ? "quiet" : "mic";
     b.className = "btn round dictate " + (m === "rec" || m === "hold" ? "stop" : m === "err" ? idle + " err" : idle) + (b.dataset.mini ? " mini" : "");
     b.replaceChildren(m === "busy" || m === "opening" ? el("span", "spin-dot") : icon(m === "rec" ? "stop" : "mic"));
-    const label = m === "err" ? error : t(LABEL[m] || "web.voice.dictate");
+    const label = m === "err" ? error : asking ? t("web.voice.cancel") : t(LABEL[m] || "web.voice.dictate");
     b.setAttribute("aria-label", label);
     // Space is advertised only where it starts recording (space: false — the button only)
     b.title = m === "mic" ? t(me.spaceStarts ? "web.voice.dictate_title" : "web.voice.dictate_title_button") : label;
@@ -164,7 +164,7 @@ export function dictateButton(field, opts = {}, fail = (what, err) => console.wa
     e.preventDefault();
     const m = mode();
     if (m === "rec" || m === "hold") return R.stop();
-    if (m === "opening") return R.cancel();
+    if (m === "opening" || (m === "other" && R.V.asking)) return R.cancel();
     if (m !== "mic" && m !== "err") return;
     R.setCurrent(me);
     R.pressStart("pointer");
@@ -176,7 +176,7 @@ export function dictateButton(field, opts = {}, fail = (what, err) => console.wa
     if (e.detail !== 0) return;
     const m = mode();
     if (m === "rec" || m === "hold") return R.stop();
-    if (m === "opening") return R.cancel();
+    if (m === "opening" || (m === "other" && R.V.asking)) return R.cancel();
     if (m !== "mic" && m !== "err") return;
     R.setCurrent(me);
     R.pressStart("pointer");

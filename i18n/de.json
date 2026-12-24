@@ -7382,6 +7382,7 @@
  "web.voice.https_only": "Sprache braucht eine sichere Seite: Öffnen Sie den Hub über https (oder auf localhost) – über einfaches http gibt der Browser kein Mikrofon frei",
  "web.voice.kept": "Die Seite wurde neu geladen, bevor diese Sprachnachricht erkannt war. Die Aufnahme ist gespeichert",
  "web.voice.mic_allowed_hold": "Mikrofon erlaubt. Halten Sie erneut gedrückt, um aufzunehmen",
+ "web.voice.mic_answer": "Beantworten Sie die Frage des Systems oder Browsers zum Mikrofon",
  "web.voice.mic_busy": "Das Mikrofon ließ sich nicht starten: Eine andere App (ein Anruf) belegt es, oder das System gibt es nicht an den Browser frei. Beenden Sie den Anruf und prüfen Sie den Mikrofonzugriff des Browsers in den Systemeinstellungen (auf dem Mac: Systemeinstellungen → Datenschutz & Sicherheit → Mikrofon).",
  "web.voice.mic_denied": "Der Browser hat das Mikrofon nicht freigegeben: Erlauben Sie dieser Seite den Zugriff darauf",
  "web.voice.mic_none": "Kein Mikrofon gefunden: Schließen Sie eines an oder wählen Sie einen Eingang in den Toneinstellungen des Systems",

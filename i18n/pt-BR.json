@@ -7401,6 +7401,7 @@
  "web.voice.https_only": "A voz exige uma página segura: abra o hub por https (ou em localhost) — o navegador não libera o microfone em http simples",
  "web.voice.kept": "A página recarregou antes de transcrever esta mensagem de voz. A gravação foi guardada",
  "web.voice.mic_allowed_hold": "Microfone permitido. Mantenha pressionado novamente para gravar",
+ "web.voice.mic_answer": "Responda à pergunta do sistema ou do navegador sobre o microfone",
  "web.voice.mic_busy": "O microfone não iniciou: outro app (uma chamada) está usando ele, ou o sistema não o libera para o navegador. Encerre a chamada e verifique o acesso do navegador ao microfone nas configurações do sistema (no Mac: Ajustes do Sistema → Privacidade e Segurança → Microfone).",
  "web.voice.mic_denied": "O navegador não deu acesso ao microfone: permita o acesso a ele para esta página",
  "web.voice.mic_none": "Nenhum microfone encontrado: conecte um ou escolha uma entrada nas configurações de som do sistema",

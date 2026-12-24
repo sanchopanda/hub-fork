@@ -7382,6 +7382,7 @@
  "web.voice.https_only": "Ses için güvenli bir sayfa gerekir: hub'ı https üzerinden (ya da localhost'ta) açın — tarayıcı düz http'de mikrofon vermez",
  "web.voice.kept": "Bu sesli mesaj yazıya dökülmeden sayfa yeniden yüklendi. Kayıt saklandı",
  "web.voice.mic_allowed_hold": "Mikrofona izin verildi. Kaydetmek için yeniden basılı tutun",
+ "web.voice.mic_answer": "Sistemin veya tarayıcının mikrofonla ilgili sorusunu yanıtlayın",
  "web.voice.mic_busy": "Mikrofon başlatılamadı: başka bir uygulama (ör. bir arama) onu kullanıyor ya da sistem tarayıcıya erişim vermiyor. Aramayı sonlandırın ve sistem ayarlarında tarayıcının mikrofon erişimini kontrol edin (Mac'te: Sistem Ayarları → Gizlilik ve Güvenlik → Mikrofon).",
  "web.voice.mic_denied": "Tarayıcı mikrofonu vermedi: bu sayfa için erişime izin verin",
  "web.voice.mic_none": "Mikrofon bulunamadı: bir mikrofon bağlayın ya da sistem ses ayarlarından bir giriş seçin",

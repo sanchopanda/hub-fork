@@ -220,6 +220,10 @@ html:not(.th-clean) .composer.rec:has(> .attach):not(:has(> .to-line, > .reply-b
 .recstrip { display: flex; align-items: center; gap: var(--space-2); flex: 1; font: var(--text-sm) var(--font-mono); }
 .recstrip .spacer { flex: 1; }
 .recstrip .t { white-space: nowrap; }
+/* a sentence, not a label: up to two lines on a phone, and it gives way, not the spinner and the cross */
+.recstrip .rec-ask { flex: 1; min-width: 0; font-family: var(--font); white-space: normal; text-wrap: pretty; }
+.recstrip:has(> .rec-ask) > :not(.rec-ask) { flex: none; }
+@media (max-width: 760px) { .recstrip .rec-ask { font-size: var(--text-xs); } }
 .recstrip .rec-wait { color: var(--muted-foreground); }
 /* "Done": stop and put the words into the field (the × beside it cancels, the red button sends) */
 .recstrip .rec-done { flex: none; gap: var(--space-1); }

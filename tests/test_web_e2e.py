@@ -4938,8 +4938,10 @@ class PageInChrome(test_web.WebTest):
                             {"eval": stub}, {"eval": press},
                             # 1. the press is accepted at once: a "Turning on the microphone…" bar, not silence
                             {"until": f"{bar}.includes('Turning on the microphone')", "ms": 1500},
-                            # 2. the microphone never opened: this is said in words, and the field came back
-                            {"until": "document.querySelector('.error-text').textContent", "ms": 9000},
+                            # 2. the microphone never opened: "Cancel" of the wait says it in words, and the field came back
+                            {"until": f"{bar}.includes('Answer the system')", "ms": 9000},
+                            {"eval": "document.querySelector('.recstrip .rec-cancel').click(), 1"},
+                            {"until": "document.querySelector('.error-text').textContent", "ms": 3000},
                             {"eval": f"!document.querySelector('form.composer.rec') && !!document.querySelector('{mic}')"},
                             # 3. the next press did not get stuck: the microphone answered and recording goes; Esc cancels
                             {"eval": live}, {"eval": press},
@@ -4947,10 +4949,103 @@ class PageInChrome(test_web.WebTest):
                             {"eval": "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})), 1"},
                             {"until": "!document.querySelector('form.composer.rec')", "ms": 3000})
         self.assertTrue(got[4]["until"])
-        self.assertIn("The microphone did not turn on", got[5]["until"])
-        self.assertTrue(got[6]["eval"])
-        self.assertTrue(got[9]["until"])
+        self.assertTrue(got[5]["until"])
+        self.assertIn("The microphone did not turn on", got[7]["until"])
+        self.assertTrue(got[8]["eval"])
         self.assertTrue(got[11]["until"])
+        self.assertTrue(got[13]["until"])
+
+    # the microphone the test answers for: window.__open() / __refuse() settle the oldest request, __gum counts the requests,
+    # __stopped the streams switched off; the Permissions API says "granted" at once, as the Hub app does before macOS has
+    # asked. quick: the page's 5 s of silence pass in 0.4 s
+    @staticmethod
+    def asked_mic_stub(quick=False):
+        return ("(() => { navigator.permissions.query = () => Promise.resolve({state: 'granted'}); "
+                "window.__gum = 0; window.__stopped = 0; const wait = []; "
+                "navigator.mediaDevices.getUserMedia = () => new Promise((ok, fail) => { window.__gum++; wait.push([ok, fail]); }); "
+                "window.__open = () => { const s = new AudioContext({sinkId: {type: 'none'}}).createMediaStreamDestination().stream; "
+                "s.getTracks().forEach((t) => { const f = t.stop.bind(t); t.stop = () => { window.__stopped++; f(); }; }); wait.shift()[0](s); return 1; }; "
+                "window.__refuse = () => { wait.shift()[1](new DOMException('Permission denied by system', 'NotAllowedError')); return 1; }; "
+                + ("const st = window.setTimeout; window.setTimeout = (f, ms, ...a) => st(f, ms === 5000 ? 400 : ms, ...a); " if quick else "")
+                + "return 1; })()")
+
+    MIC_PRESS = ("document.querySelector('form.composer .btn.round.mic').dispatchEvent(new PointerEvent('pointerdown', {button: 0, bubbles: true})), "
+                 "document.dispatchEvent(new PointerEvent('pointerup', {bubbles: true})), 1")
+    MIC_STRIP = "((document.querySelector('.recstrip') || {}).innerText || '')"
+    MIC_ERR = "((document.querySelector('form.composer > .error-text') || {}).textContent || '')"
+
+    def asked_mic_page(self, *steps, quick=False):
+        from unittest import mock
+        self.ev("session.requested", "a", session_id="s-a", cwd="/w")
+        self.ev("session.started", "a", session_id="s-a")
+        self.ev("session.requested", "b", session_id="s-b", cwd="/w")
+        self.ev("session.started", "b", session_id="s-b")
+        with mock.patch.dict(os.environ, {"VOICE_CMD": "true"}):
+            got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a"}, {"until": f"!!document.querySelector('{self.MIC}')", "ms": 8000},
+                            {"eval": self.asked_mic_stub(quick)}, *steps)
+        for step, res in zip(steps, got[3:]):
+            if "until" in step:
+                self.assertTrue(res["until"], step)
+        return [r["eval"] for s, r in zip(steps, got[3:]) if "eval" in s and s.get("keep")]
+
+    def test_a_slow_answer_to_the_microphone_question_is_waited_for(self):
+        # a first press on a clean macOS: the system asks for the microphone, the person reads for longer than 5 s. The page
+        # said in red that the microphone did not turn on, and the stream that came after "Allow" was closed without a word
+        space = lambda kind: f"(document.dispatchEvent(new KeyboardEvent('{kind}', {{code: 'Space', key: ' ', bubbles: true, cancelable: true}})), 1)"
+        waiting, allowed = self.asked_mic_page(
+            {"eval": f"document.querySelector('{self.MIC}').dispatchEvent(new PointerEvent('pointerdown', {{button: 0, bubbles: true}})), 1"},
+            {"sleep": 6500}, {"eval": "document.dispatchEvent(new PointerEvent('pointerup', {bubbles: true})), 1"},   # held, let go in the wait
+            {"eval": space("keydown")}, {"sleep": 600}, {"eval": space("keyup")},   # another press on top of the wait
+            {"eval": f"[{self.MIC_STRIP}, {self.MIC_ERR}, window.__gum]", "keep": 1},
+            {"eval": "window.__open()"}, {"until": "!document.querySelector('form.composer.rec')", "ms": 3000}, {"sleep": 300},
+            {"eval": f"[{self.MIC_ERR}, window.__stopped, window.__gum, !!document.querySelector('[data-rec-clock]')]", "keep": 1})
+        self.assertIn("Answer the system's or browser's question about the microphone", waiting[0])
+        self.assertEqual(waiting[1:], ["", 1])   # nothing red, one request
+        self.assertEqual(allowed, ["Microphone allowed. Press and hold again to record", 1, 1, False])   # not recorded blind
+
+    def test_the_wait_for_the_microphone_can_be_refused_cancelled_and_tried_again(self):
+        asks = {"until": f"{self.MIC_STRIP}.includes('Answer the system')", "ms": 3000}
+        idle = {"until": f"!document.querySelector('form.composer.rec') && !!document.querySelector('{self.MIC}')", "ms": 3000}
+        cancel = {"eval": "document.querySelector('.recstrip .rec-cancel').click(), 1"}
+        esc = {"eval": "document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})), 1"}
+        press, see = {"eval": self.MIC_PRESS}, {"eval": f"[{self.MIC_ERR}, window.__gum, window.__stopped]", "keep": 1}
+        refused, cancelled, late, joined, stuck = self.asked_mic_page(
+            # "Don't allow" after a long look at the question
+            press, asks, {"eval": "window.__refuse()"}, idle, see,
+            # no answer at all: "Cancel" gives the advice; the next press asks anew; the abandoned stream is closed when it comes
+            press, asks, cancel, idle, {"sleep": 200}, see,
+            press, asks, esc, idle, {"eval": "window.__open(), window.__open()"}, {"sleep": 300}, see,
+            # a quick cancel and a new press while the browser still thinks: the same request, and its stream records
+            press, {"until": "!!document.querySelector('.recstrip .rec-cancel')", "ms": 1000}, cancel, {"sleep": 100}, press, {"eval": "window.__open()"},
+            {"until": "!!document.querySelector('[data-rec-clock]')", "ms": 3000}, see, esc, idle,
+            # this page was handed a stream: silence means a stuck microphone, said by itself
+            press, {"until": f"{self.MIC_ERR}.includes('did not turn on')", "ms": 3000}, idle, see, quick=True)
+        self.assertIn("the system does not give it to the browser", refused[0])
+        self.assertIn("which microphone is chosen", cancelled[0])
+        self.assertEqual(cancelled[1:], [2, 0])
+        self.assertEqual(late[1:], [3, 2])
+        self.assertEqual(joined, ["", 4, 2])
+        self.assertEqual(stuck[1:], [5, 3])
+
+    def test_the_wait_for_the_microphone_is_left_from_another_session(self):
+        # the wait has no end of its own: from another session's page its strip is gone, and a phone has no Esc
+        out = "form.composer .bar > .btn.round[aria-label=Cancel]:not(.dictate)"
+        # it does not hold a restart of the hub (only a recording does), and typed text there keeps its "send": then the
+        # dictation microphone beside it ends the wait
+        mode = ("[document.querySelector('form.composer .bar > .btn.round.send') !== null, "
+                "document.querySelector('form.composer .btn.round.dictate').disabled]")
+        text = lambda v: f"(() => {{ const t = document.querySelector('#msg'); t.value = '{v}'; t.dispatchEvent(new Event('input', {{bubbles: true}})); return 1; }})()"
+        holds = ("(() => { window.__holds = []; const f = window.fetch; window.fetch = (u, o) => { if (u === '/api/hold') "
+                 "window.__holds.push(JSON.parse(o.body).holds.length); return f(u, o); }; return 1; })()")
+        typed, held = self.asked_mic_page({"eval": holds}, {"eval": self.MIC_PRESS}, {"until": f"{self.MIC_STRIP}.includes('Answer the system')", "ms": 3000},
+                            {"eval": "(location.hash = '#/s/b', 1)"}, {"until": f"!!document.querySelector('{out}')", "ms": 5000},
+                            {"eval": text("hi")}, {"eval": mode, "keep": 1}, {"eval": text("")}, {"sleep": 4500},
+                            {"eval": "window.__holds.at(-1) || 0", "keep": 1},
+                            {"eval": f"document.querySelector('{out}').click(), 1"},
+                            {"until": f"!!document.querySelector('{self.MIC}') && !document.querySelector('{self.MIC}').disabled", "ms": 3000},
+                            {"eval": self.MIC_PRESS}, {"until": "window.__gum === 2", "ms": 1000}, quick=True)
+        self.assertEqual(typed, [True, False])
+        self.assertEqual(held, 0)
 
     def test_a_refused_mic_names_the_real_cause(self):
         # owner report: "the microphone does not turn on, though the browser has the permission". Every getUserMedia
@@ -4975,15 +5070,18 @@ class PageInChrome(test_web.WebTest):
                                      # the device chosen in the browser (an iPhone over Continuity) never answers
                                      ("", "", "granted")]:
             why = f"['{name}', '{message}']" if name else "null"
+            # silence: the page waits for the person until it is told to stop
+            stop = [] if name else [{"until": "!!document.querySelector('.recstrip .rec-ask')", "ms": 9000},
+                                    {"eval": "document.querySelector('.recstrip .rec-cancel').click(), 1"}]
             steps += [{"eval": f"window.__why = {why}; window.__perm.state = '{state}'; "
                                "document.querySelector('.error-text') && (document.querySelector('.error-text').textContent = ''); 1"},
-                      {"eval": press},
+                      {"eval": press}, *stop,
                       {"until": f"!document.querySelector('form.composer.rec') && document.querySelector('.error-text') && {err}",
                        "ms": 9000}]
         with mock.patch.dict(os.environ, {"VOICE_CMD": "true"}):
             got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a"}, {"until": f"!!document.querySelector('{mic}')"},
                             {"eval": stub}, *steps)
-        system, busy, none, denied, stuck = (got[2 + 3 * i + 3]["until"] for i in range(5))
+        system, busy, none, denied, stuck = (got[i]["until"] for i in (5, 8, 11, 14, 19))
         # the page is allowed: the cause is the system, not the page permission
         self.assertIn("Privacy & Security → Microphone", system)
         self.assertNotIn("for this page", system)
@@ -23355,6 +23453,58 @@ class PageInChrome(test_web.WebTest):
     @staticmethod
     def dz_space(kind):
         return f"(document.dispatchEvent(new KeyboardEvent('{kind}', {{code: 'Space', key: ' ', bubbles: true, cancelable: true}})), 1)"
+
+    def test_dictation_waits_calmly_for_the_answer_about_the_microphone(self):
+        # a dictated field has no recording strip and its own line is for failures: the calm words are in the page's banner,
+        # the plugin's onError hears nothing until there is an outcome. Space is held in the empty field, then a click
+        self.dictate_page("['one', {onError: (t) => window.__errs.push(t)}], ['two', {}]")
+        ban = "((document.querySelector('#banner.on') || {}).textContent || '')"
+        asks = {"until": f"{ban}.includes('Answer the system')", "ms": 3000}
+        idle = {"until": "document.querySelector('#one-mic .spin-dot') === null", "ms": 3000}
+        see = {"eval": f"[JSON.stringify(window.__errs), {ban}, window.__gum, window.__stopped, document.querySelector('#one-mic').className]"}
+        # the page's own words (the connection was lost and came back) take the banner for a while: the calm ones return
+        lost = "import('/static/js/api.js').then((m) => { m.banner('no connection', true); m.banner(''); }), 1"
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/x/dz"}, {"errors": 1500},
+                        {"until": "!!document.querySelector('#one-mic') && !document.querySelector('#one-mic').hidden", "ms": 8000},
+                        {"eval": self.asked_mic_stub(quick=True)},
+                        {"eval": "(document.querySelector('#one').focus(), 1)"}, {"eval": self.dz_space("keydown")}, asks, {"eval": lost}, {"sleep": 900}, see,
+                        {"eval": self.dz_space("keyup")}, {"eval": self.dz_click("#one-mic")}, idle, {"sleep": 200}, see,   # a click ends the wait
+                        {"eval": self.dz_click("#one-mic")}, asks, {"eval": self.dz_click("#two-mic")}, idle, {"sleep": 200}, see,   # so does any other microphone
+                        {"eval": self.dz_click("#one-mic")}, asks, {"eval": "(window.__open(), window.__open(), window.__open())"},
+                        idle, {"sleep": 300}, see)
+        for i in (6, 12, 16, 18, 22, 24):
+            self.assertTrue(got[i]["until"], i)
+        waiting, cancelled, other, allowed = (got[i]["eval"] for i in (9, 14, 20, 26))
+        self.assertEqual(waiting[0], "[]")
+        self.assertIn("Answer the system", waiting[1])
+        self.assertEqual(waiting[2:4], [1, 0])
+        self.assertNotIn("err", waiting[4].split())
+        self.assertEqual((len(json.loads(cancelled[0])), cancelled[1]), (1, ""))
+        self.assertIn("did not turn on", json.loads(cancelled[0])[0])
+        self.assertEqual((len(json.loads(other[0])), other[1], other[2]), (2, "", 2))
+        self.assertEqual(json.loads(allowed[0])[2:], ["Microphone allowed. Press and hold again to record"])
+        self.assertEqual(allowed[1:4], ["", 3, 3])   # the banner is gone, every stream is closed, nothing records
+        self.assertNotIn("stop", allowed[4].split())
+
+    def test_dictation_says_the_wait_in_its_own_line_when_the_banner_cannot(self):
+        # the banner is covered (a phone's side panel, a dialog) or holds "No connection": the words go to the field's own
+        # line, and the connection status is not wiped
+        self.dictate_page("['one', {onError: (t) => window.__errs.push(t)}]")
+        ban = "((document.querySelector('#banner.on') || {}).textContent || '')"
+        cover = "(() => { const d = document.createElement('div'); d.id = 'cover'; d.style.cssText = 'position:fixed;inset:0;z-index:9999'; document.body.append(d); return 1; })()"
+        held = "import('/static/js/api.js').then((m) => { document.querySelector('#cover').remove(); m.banner('kept words', true); return 1; })"
+        see = {"eval": f"[window.__errs.at(-1), {ban}]"}
+        said = {"until": "(window.__errs.at(-1) || '').startsWith('Answer the system')", "ms": 3000}
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/x/dz"}, {"errors": 1500},
+                        {"until": "!!document.querySelector('#one-mic') && !document.querySelector('#one-mic').hidden", "ms": 8000},
+                        {"eval": self.asked_mic_stub(quick=True)}, {"eval": cover},
+                        {"eval": self.dz_click("#one-mic")}, said, see, {"eval": self.dz_click("#one-mic")}, {"sleep": 200},
+                        {"eval": held}, {"eval": self.dz_click("#one-mic")}, said, see, {"eval": self.dz_click("#one-mic")}, {"sleep": 200}, see)
+        self.assertTrue(got[6]["until"] and got[12]["until"], got)
+        self.assertEqual(got[7]["eval"][1], "")
+        self.assertEqual(got[13]["eval"][1], "kept words")
+        self.assertIn("did not turn on", got[16]["eval"][0])
+        self.assertEqual(got[16]["eval"][1], "kept words")
 
     def test_plugin_input_record_starts_a_voice_message_from_the_plugins_click(self):
         # a plugin's own button ("Comment" on a card) starts recording in its hub.input field (capability inputRecord): the same start

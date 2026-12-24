@@ -4,7 +4,7 @@ import { S, renderLive, keepMsgs } from "./state.js";
 import { staleVersion } from "./updates.js";
 import { adopt, retryFailed, sync } from "./timeline.js";
 import { t, bare } from "./i18n.js";
-import { recording } from "./voice.js";
+import { capturing } from "./voice.js";
 import { failedOnce, showWait } from "./backoff.js";
 import { applyPatch } from "./stream-delta.js";
 import { shareTextScale } from "./textscale.js";
@@ -29,6 +29,18 @@ export function banner(text, stay = false) {
   clearTimeout(bannerTimer);
   if (text && !stay) bannerTimer = setTimeout(() => { if (b.textContent === text) bannerGone(); }, 10000);
 }
+// words that stay until calmGone(): false — nobody would see them (main is hidden or something lies over the banner: a phone's
+// session list or side panel, a dialog) or the banner holds the page's own ("no connection", "updated")
+export function calm(text) {
+  if (bannerStays) return false;
+  const b = $("banner");
+  banner(text, true);
+  const r = b.getBoundingClientRect();
+  if (b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))) return true;
+  bannerGone();
+  return false;
+}
+export const calmGone = (text) => { if ($("banner").textContent === text) bannerGone(); };
 
 // the hub's words from a plugin (hub.banner, Plugin API 1.30): a single line, at most 300 characters, text only — it
 // fades after 10 s, a click closes it; a banner held by the page itself ("no connection", "updated") is not covered;
@@ -130,7 +142,7 @@ export const caughtUp = () => !behind;
 function letGo() {
   hiding = null;
   if (!document.hidden || leads() || idle) return;
-  if (recording() || awaiting) return hide();   // later, when it is done
+  if (capturing() || awaiting) return hide();   // later, when it is done
   clearTimeout(wait.timer);
   wait.timer = null;
   es?.close();
@@ -339,7 +351,7 @@ export async function awaitDecision(session, client_id) {
 const TAB = Math.random().toString(36).slice(2, 12);
 let heldSent = "", heldAt = 0;
 function pageHolds() {
-  const out = recording() ? ["voice"] : [];
+  const out = capturing() ? ["voice"] : [];
   const mark = document.documentElement.getAttribute("data-hub-hold");
   if (mark !== null) out.push(mark || "plugin");
   return out;

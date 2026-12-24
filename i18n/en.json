@@ -7551,6 +7551,7 @@
  "web.voice.https_only": "Voice needs a secure page: open the hub over https (or on localhost) — the browser gives no microphone on plain http",
  "web.voice.kept": "The page reloaded before this voice message was transcribed. The recording is kept",
  "web.voice.mic_allowed_hold": "Microphone allowed. Press and hold again to record",
+ "web.voice.mic_answer": "Answer the system's or browser's question about the microphone",
  "web.voice.mic_busy": "The microphone did not start: another app (a call) holds it, or the system does not give it to the browser. End the call and check the browser's microphone access in the system settings (on a Mac: System Settings → Privacy & Security → Microphone).",
  "web.voice.mic_denied": "The browser did not give the microphone: allow access to it for this page",
  "web.voice.mic_none": "No microphone found: connect one or choose an input in the system sound settings",
