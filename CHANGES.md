@@ -16,6 +16,8 @@ attaches to each session's next message only what it has not seen yet; the page 
   - One MCP refusal is said once: an id of the request in the service's answer no longer makes it new. A refusal for
     good ("application has been deactivated") is no longer retried every 10 minutes. `hub mcp reconnect`, a sign-in, a
     restart of the session, another engine or a new server address try again.
+  - The Claude model menu names a row by the list (`opus` — "Opus 5.6"). A session still running the older model says
+    so under that row until a restart. Sessions of Codex, Antigravity and OpenCode get no such line.
 - 2026-12-24 — Security: update, ported from upstream `icons8/hub`. The page and "Files" keep a connection open for the
   next request only when the current one was read whole. Nothing changes in how you use the hub, and there is nothing
   to set. Restart the hub after the update.

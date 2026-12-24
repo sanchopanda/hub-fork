@@ -5630,6 +5630,7 @@
  "web.dock.model_aria": "Модель сессии: {model}",
  "web.dock.model_change": "Сменить модель: сессия поднимется заново с прежним разговором",
  "web.dock.model_provider_default": "{provider} · модель по умолчанию",
+ "web.dock.model_until_restart": "сейчас на {model} до перезапуска",
  "web.dock.model_default": "По умолчанию",
  "web.dock.model_executor_note": "Хаб сам подбирает исполнителям модель и effort под задачу. Ручная смена модели перебьёт этот выбор",
  "web.dock.open_in_files": "{path} — открыть в «Файлах»",

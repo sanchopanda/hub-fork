@@ -5494,6 +5494,7 @@
  "web.dock.model_aria": "Session model: {model}",
  "web.dock.model_change": "Change the model: the session restarts with the same conversation",
  "web.dock.model_provider_default": "{provider} · default model",
+ "web.dock.model_until_restart": "now on {model} until a restart",
  "web.dock.model_default": "Default",
  "web.dock.model_executor_note": "The hub picks the model and effort for executors itself for each task. A manual change overrides that choice",
  "web.dock.open_in_files": "{path} - open in Files",

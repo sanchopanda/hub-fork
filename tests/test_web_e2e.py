@@ -11860,11 +11860,55 @@ class PageInChrome(test_web.WebTest):
                       {"shot": os.path.join(shots, "claude-models.png"), "width": 1300, "height": 800})
         menu = [json.loads(got[6 + 7 * i]["eval"]) for i in range(3)]
         self.assertEqual([got[3 + 7 * i]["eval"] for i in range(3)], ["Opus 9.0", "Sonnet 9", "Mythos 2.1"])
-        self.assertEqual(menu[0], [["Opus 9.0", "true"], ["Sonnet 9", "false"], ["Mythos 2.1", "false"]])
+        self.assertEqual(menu[0], [["Opus 9.1", "true"], ["Sonnet 9", "false"], ["Mythos 2.1", "false"]])   # named by the list
         self.assertEqual(menu[1], [["Opus 9.1", "false"], ["Sonnet 9", "true"], ["Mythos 2.1", "false"]])
         self.assertEqual(menu[2], [["Opus 9.1", "false"], ["Sonnet 9", "false"], ["Mythos 2.1", "true"]])
         self.assertEqual(json.loads(got[-1]["eval"]), [["low", "true"], ["high", "false"]])
         self.assertEqual([e for e in self.spooled() if e["type"].startswith("session.")], [])   # nothing was chosen for the owner
+
+    def test_an_alias_row_is_named_by_the_list_and_a_session_on_its_old_model_says_so(self):
+        # Claude Code updated: opus stands for 5.6 now, a process started before still runs 5.5 until a restart. The row
+        # is named by the list, and a line under it says what the process runs. No such line on an up to date session,
+        # on one with no process, on Codex, agy and OpenCode, nor on one whose last run was on another engine
+        import time as _time
+        levels = ["low", "medium", "high"]
+        os.makedirs(os.path.join(self.state, "cache"), exist_ok=True)
+        with open(os.path.join(self.state, "cache", "engine-models-claude.json"), "w", encoding="utf-8") as f:
+            json.dump({"ts": _time.time(), "key": "", "models": [{"id": "sonnet", "label": "Sonnet 5.6", "efforts": levels},
+                                                                  {"id": "opus", "label": "Opus 5.6", "efforts": levels}]}, f)
+        self.ev("codex.host", None, on=True, whole=False, channel="core", owner=False)
+        cases = [("a", "opus", {"model": "claude-opus-5-5"}), ("b", "sonnet", {"model": "claude-sonnet-5-5[1m]"}),
+                 ("c", "default", {"model": "claude-opus-5-5"}), ("d", "opus", {"model": "claude-opus-5-6"}),
+                 ("e", "opus", {"model": "claude-opus-5-5"}), ("f", "opus", {"model": "gpt-6.2-sol", "host": "codex"}),
+                 ("g", "codex/gpt-6.2-sol", {"model": "gpt-6.2-sol", "host": "codex"}),
+                 ("h", "agy/gemini-4-neon", {"model": "claude-sonnet-4-6", "host": "agy"}),
+                 ("i", "opencode/big-pickle", {"model": "opencode/big-pickle", "host": "opencode"})]
+        for name, model, info in cases:
+            self.ev("session.requested", name, session_id="s-" + name, cwd="/w", channel="cli", owner=True)
+            if model != "default":
+                self.assertIsNone(self.ev("session.model_set", name, model=model, channel="cli", owner=True))
+            self.ev("session.started", name, session_id="s-" + name)
+            self.ev("session.info", name, **info)
+        self.ev("session.ended", "e")   # no process: its next start takes what opus stands for now
+        said = ("JSON.stringify([[...document.querySelectorAll('.stat-mod .menu [role=menuitemcheckbox][aria-checked=true]:not(.mod-eff)')]"
+                ".map((x) => x.textContent.trim()), [...document.querySelectorAll('.stat-mod .menu-text')]"
+                ".map((x) => x.textContent).filter((x) => x.includes('until a restart'))])")
+        steps = []
+        for name, _, _ in cases:
+            steps += [{"go": f"http://127.0.0.1:{self.port}/#/s/{name}"},
+                      {"until": "document.querySelector('.stat-mod .menu-btn')", "ms": 8000}, {"sleep": 600},
+                      {"eval": "document.querySelector('.stat-mod .menu-btn .mod-long').textContent"},
+                      {"eval": "(document.querySelector('.stat-mod .menu-btn').click(), 1)"}, {"sleep": 300},
+                      {"eval": said}, {"key": "Escape"}, {"sleep": 200}]
+        got = self.page(*steps)
+        n = len(steps) // len(cases)
+        saw = {name: (got[i * n + 3]["eval"], *json.loads(got[i * n + 6]["eval"])) for i, (name, _, _) in enumerate(cases)}
+        self.assertEqual(saw["a"], ("Opus 5.5", ["Opus 5.6"], ["now on Opus 5.5 until a restart"]))   # the button: what runs
+        self.assertEqual(saw["b"], ("Sonnet 5.5 (1M)", ["Sonnet 5.6"], ["now on Sonnet 5.5 (1M) until a restart"]))
+        self.assertEqual(saw["c"], ("Opus 5.5", ["Opus 5.6"], ["now on Opus 5.5 until a restart"]))
+        self.assertEqual(saw["d"], ("Opus 5.6", ["Opus 5.6"], []))
+        self.assertEqual(saw["e"][1:], (["Opus 5.6"], []))
+        self.assertEqual({k: saw[k][2] for k in "fghi"}, {k: [] for k in "fghi"}, saw)
 
     def test_the_model_window_chooses_provider_model_and_level(self):
         # the window from the model menu: four providers, the provider's models, only the levels it has; Apply sends the
