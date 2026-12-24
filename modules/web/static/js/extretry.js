@@ -43,16 +43,19 @@ export async function load(url) {
   return { err };
 }
 
-// the code of a plugin whose first load failed with `err`: by its own address first. A browser may remember a failed module for
-// the life of the page, a file imported by main.js too, so every second try takes another address for the whole folder, not for
-// main.js alone: "./" in it, its slash escaped (else the browser drops it), is the same folder for the hub, and "./lib.js"
-// imported from there follows (not a file outside the folder: "../../static/…" and "/static/…" come by the plugin's own address)
-const folders = new Map();   // plugin -> how many such addresses were used: one that comes back does not meet a remembered one
+// the code of a plugin whose first load failed with `err`. A browser may remember a failed module for the life of the page,
+// a file imported by main.js too, so every try that did not load is followed by an address not used before, of two kinds in
+// turn. "main.js?again=N": the same folder to the browser, so "../../static/…" imported from main.js still leads out of it.
+// "./" in the address, its slash escaped (else the browser drops it): the same folder for the hub, another one for the
+// browser, so a remembered "./lib.js" is asked for anew (not with a file outside the folder: one level deeper to the browser)
+const made = new Map();   // plugin -> how many such addresses were made: one that comes back does not meet a remembered one
 export function codeAgain(name, err, { record, came, failed }) {
-  let other = false;
-  const folder = () => (other ? `${".%2F".repeat(folders.get(name))}/` : "");
-  const url = () => `${record().base}${folder()}${record().main}`;
-  const next = () => { other = !other; if (other) folders.set(name, (folders.get(name) || 0) + 1); };
+  const next = () => made.set(name, (made.get(name) || 0) + 1);
+  next();
+  const url = () => {
+    const n = made.get(name), { base, main } = record();
+    return n % 2 ? `${base}${main}?again=${n}` : `${base}${".%2F".repeat(n / 2)}/${main}`;
+  };
   return untilServed({ url, gone: () => !record(), refuse: () => failed(err),
     take: async () => {
       const got = await load(url());

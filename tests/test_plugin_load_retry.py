@@ -88,6 +88,9 @@ class PluginRetry(PageInChrome):
                         {"until": "!!window.__problems", "ms": 3000}, {"eval": "[window.__problems.length, window.__clock]"})
         self.assertTrue(got[0]["until"], self.asked)
         self.assertEqual(got[4]["eval"], [0, "function"])
+        # another address in the same folder is tried too: a browser that remembers the failed main.js would otherwise have
+        # only addresses one level deeper, where "../../static/…" leads to nothing (a newer browser asks again, this shows it)
+        self.assertTrue(any(raw.startswith("/ext/late/main.js?") for _, raw in self.asked), self.asked)
 
     def test_a_sheet_of_a_running_plugin_comes_back_after_the_plugin_was_away(self):
         self.plugin(self.code(), css=["a.css"], a_css=":root { --column: 333px; }")
