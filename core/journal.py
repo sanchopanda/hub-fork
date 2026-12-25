@@ -350,10 +350,12 @@ def events_at(state_dir, seqs, accepted=False):
 
 def closing_of(state_dir, seq, request_id):
     """How question seq (request_id) was closed, from the journal: the accepted permission.answered or
-    question.dismissed of that request, or the question.withdrawn of qN; none — None. The state keeps only the last
-    cards of a session, the journal everything. A fact the core rejected closes nothing: its rejection is the line
-    right after it (reducer.verdicts), read in the same pass."""
-    needles = [(request_id.encode(), (b'"permission.answered"', b'"question.dismissed"'))] if request_id else []
+    question.dismissed of that request, the secret.saved of a secret card (core/secretcard.py), or the
+    question.withdrawn of qN; none — None. The state keeps only the last cards of a session, the journal everything. A
+    fact the core rejected closes nothing: its rejection is the line right after it (reducer.verdicts), read in the same
+    pass."""
+    needles = [(request_id.encode(), (b'"permission.answered"', b'"question.dismissed"', b'"secret.saved"'))] \
+        if request_id else []
     needles.append((f'"id":"q{seq}"'.encode(), (b'"question.withdrawn"',)))
     found = None   # the candidate waits for the next line, which may be in the next file: is it the rejection?
     for path in [*(p for p in archives(state_dir) if archive_last(p) >= seq), os.path.join(state_dir, "journal.jsonl")]:
@@ -374,6 +376,7 @@ def closing_of(state_dir, seq, request_id):
                     data = ev.get("data") or {} if isinstance(ev, dict) else {}
                     if isinstance(ev, dict) and ev.get("seq", 0) > seq and (
                             ev.get("type") in ("permission.answered", "question.dismissed") and data.get("request_id") == request_id
+                            or ev.get("type") == "secret.saved" and data.get("card") == request_id and request_id
                             or ev.get("type") == "question.withdrawn" and data.get("id") == f"q{seq}"):
                         found = ev
         except OSError:

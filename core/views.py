@@ -10,7 +10,7 @@ import time
 import unicodedata
 import uuid
 from core import appwatch, budget, coretext, corewrite, deputies, deputyroute, executors, flow, forms, hubrun, i18n, journal, minihub, modprompt, reducer, schedule, tools
-from core import cutgroup, enginecatalog, engines, langdata, limitresume, limitsboard, machines, mcpwatch, owner, parking, questions, refusals, snapcut, specmode, system
+from core import cutgroup, enginecatalog, engines, langdata, limitresume, limitsboard, machines, mcpwatch, owner, parking, questions, refusals, secretcard, snapcut, specmode, system
 # getattr: a process of v1.4.0 ("Files" during the update's self-check) imports this file with its own core.machines
 # in memory, without these names (tests/test_old_page_server)
 ENDED = getattr(machines, "ENDED", ("done", "archived"))
@@ -1423,6 +1423,10 @@ def _items(st, ev):
         text = i18n.t("core.views.secret.filled", item=item, origin=str(data.get("origin") or "")) \
             if kind == "secret.filled" else i18n.t("core.views.secret.used", item=item, program=str(data.get("program") or ""))
         return [(name, {**base, "kind": "sys", "text": text})]
+    if kind == "secret.asked" and name in st["sessions"]:   # the card "a secret from the owner" (core/secretcard.py)
+        return [(name, {**base, "kind": "ask", **secretcard.asked_row(st, ev)})]
+    if kind == "secret.saved" and name in st["sessions"] and data.get("card"):
+        return [(name, {**base, "kind": "sys", "text": i18n.t("core.views.secret.card", item=str(data.get("item") or ""))})]
     if kind == "secret.saved" and name in st["sessions"]:
         # `hub secret add` (spec d2441132): the session put a value into the vault or changed one — the owner sees it,
         # and from which file; the previous value stays for "Return" on the Secrets tab
@@ -1847,6 +1851,10 @@ def entry(state_dir, ref, reader=None, tz=None, now=None):
     if not ev:
         return []
     when = _clock(ev["ts"], tz, year=True)
+    if kind == "q" and ev["type"] == "secret.asked":   # a secret card (core/secretcard.py): the question it put up
+        ev = {**ev, "type": "permission.requested",
+              "data": secretcard.asked_row(_with_removed(reader) or {}, ev)}
+        data = ev["data"]
     if kind == "q" and ev["type"].startswith("core.bus_") and isinstance((data.get("card") or {}).get("input"), dict):
         # a question card of the bus (busstate._card); a contact's card (core.bus_join, core.bus_link_used) is no question
         ev = _bus_card(ev, _with_removed(reader))

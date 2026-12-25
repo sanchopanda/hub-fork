@@ -8,7 +8,7 @@ if it is still needed. The card itself stays in the session's asks, as before.
 A pure function of the state and the time: no clock, no I/O, so a replay of the journal decides the same."""
 import hashlib
 
-from core import budget, busstate, owner
+from core import budget, busstate, owner, secretcard
 
 STEP = 2      # sessions at a time, then PAUSE: a hub with a pile of old cards is not woken in one blow (a tick is ~0.3 s)
 PAUSE = 60    # seconds after the last raise (the newest revived mark of any session)
@@ -30,9 +30,10 @@ def stale(sess, now, delegations):
     revived, seen, out = sess.get("revived") or {}, set(), []
     for ask in sess.get("asks") or []:
         # a hub-bus card (busstate.is_card) is the core's question, not the session's own:
-        # asked again with a form it would lose the way the owner's "Send" goes. The task is checked before the
+        # asked again with a form it would lose the way the owner's "Send" goes. A secret card (core/secretcard) is
+        # raised: its row says to ask again with `hub secret ask`. The task is checked before the
         # question: a closed task's card does not hide the same question still open on another task
-        if owner.waits_return(ask) or busstate.is_card(ask) \
+        if owner.waits_return(ask) or busstate.is_card(ask) and not secretcard.is_card(ask) \
                 or not owner.ASK_TTL <= now - owner.ask_since(ask) < MAX_AGE \
                 or (delegations.get(ask.get("delegation") or "") or {}).get("state") in OVER:
             continue

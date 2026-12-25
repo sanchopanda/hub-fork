@@ -11,8 +11,8 @@ import re
 import traceback
 
 from core import (projects, cutgroup, appcode, appwatch, askexpired, backbone, board, budget, busstate, catalog, chain, chats, codeedits, configwatch, coretext, corewrite, delegations, deputies, deputyroute, engines, executors, gitaccess, guards, hubrun, identity, journal, layout,
-                  langdata, i18n, lessons, liaison, forms, limitresume, limitsboard, mcpwatch, minihub, modelrule, modprompt, modrun, modstate, news, owner, parking, pathmap, profcap, questions, redact, refusals, restart, schedule, specmode, switch, system,
-                  tools)
+                  langdata, i18n, lessons, liaison, forms, limitresume, limitsboard, mcpwatch, minihub, modelrule, modprompt, modrun, modstate, news, owner, parking, pathmap, profcap, questions, redact, refusals, restart, schedule, secretcard, specmode, switch,
+                  system, tools)
 from core.coretext import T
 from core.guards import checker
 from core.machines import (CLOSING, COMMAND_CONFIRM_SECONDS, CONFIRM_SECONDS, DELEGATION, ENDED, FACTS, GAVE_UP,
@@ -1614,6 +1614,10 @@ def _apply(st, ev, actions):
             same = old and old.get("up") == data.get("up")   # a first status without up starts the count (no KeyError)
             browsers[ev.get("entity")] = {**data, "since": old.get("since", ev["ts"]) if same else ev["ts"]}
         return
+    if kind == "secret.asked":   # a card "a secret from the owner" (core/secretcard.py)
+        return secretcard.asked(st, ev, data)
+    if kind == "secret.saved":   # the owner's value is in the vault: its card closes (a feed line besides, core/views)
+        return secretcard.saved(st, ev, data)
     if kind in ("secret.requested", "secret.filled", "secret.failed", "secret.used", "secret.copied", "secret.removed",
                 "secret.denied"):
         # "Secrets" (modules/secrets): the last hand-out of each secret for its tab — names, never values. A hand-out is
@@ -5890,7 +5894,8 @@ def _ask_expired(st, ev, data):
         return
     tz = st["owner"]["tz"]
     rows = [STALE_LINE.format(id=a["id"], at=owner._local(a["since"], tz).strftime("%d.%m %H:%M"),
-                              question=owner.question_text(a)[:askexpired.TEXT]) for a, _ in cards]
+                              question=secretcard.stale_row(a) or owner.question_text(a)[:askexpired.TEXT])
+            for a, _ in cards]
     lines = _lines(rows)
     new_message(st, f"m{ev['seq']}", sess["name"],
                 ASK_EXPIRED.format(hours=owner.ASK_TTL // 3600, lines=lines),
@@ -6158,12 +6163,15 @@ OWNERS_OWN = {"hub": T("core.reducer.own_hub", "the hub's own question"),
               "liaison": T("core.reducer.own_liaison", "the liaison's: out of the hub only by the owner's card"),
               "bus": T("core.reducer.own_bus", "a card of the hub bus"),
               "budget": T("core.reducer.own_budget", "the budget card: money"),
-              "urgent": T("core.reducer.own_urgent", "marked 🚨")}
+              "urgent": T("core.reducer.own_urgent", "marked 🚨"),
+              "secret": T("core.reducer.own_secret", "a secret card: only the owner types the value")}
 TRAIL_HUB_ANSWER = T("core.msg.trail_hub_answer", "the hub answered {id} for the owner: {answers}")
 
 
 def _owners_own(st, sess, ask):
     """Why card ask of sess is the owner's whatever the hub thinks (OWNERS_OWN), or None."""
+    if secretcard.is_card(ask):
+        return OWNERS_OWN["secret"]
     if sess.get("kind") == "hub":
         return OWNERS_OWN["hub"]
     if liaison.is_liaison(st, sess["name"]):

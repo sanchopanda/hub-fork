@@ -25,7 +25,7 @@ decision about trust — only in showing and in finding a contact by a person's 
 import re
 import unicodedata
 
-from core import coretext, forms, langdata
+from core import coretext, forms, langdata, secretcard
 from core.coretext import T
 
 # version 2: the classes of a box (named in its signed head, known before decryption). A known contact's messages are
@@ -2783,6 +2783,9 @@ def card_answered(st, ev, data, sess, actions, behavior=None):
     labels = ask["hubbus"].get("labels") or {}
     # files he attached on the page come under the label as a list of paths (owner.answer_words): still that press
     pick = next((k for k, v in labels.items() if isinstance(said, str) and v == owner.answer_words(said)), None)
+    if secretcard.is_card(ask):   # a session's card "a secret from the owner": not of the bus
+        secretcard.answered(st, ev, data, sess, ask, pick)
+        return True
     bus = _bus(st)
     tag = ask["request_id"][len(CARD_TAG):]
     what = ask["hubbus"].get("kind")
