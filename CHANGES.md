@@ -10,6 +10,7 @@ attaches to each session's next message only what it has not seen yet; the page 
   <name> --why "…"`, and you see a card with a login field (optional), a "Password or key" field, "Save" and "Won't give
   it". The value goes straight into the hub's vault: not into the chat, the journal or the session. In Telegram the card
   says where to type it and never takes it as a message. Restart the hub and reload the page after the update.
+  Before a rollback to an earlier version, close an open card with "Won't give it" and type no value into it there.
 - 2026-12-24 — Fixes and speed improvements ported from upstream `icons8/hub` (1.20.1–1.20.2). Restart the hub and reload the page after the update.
   - The page no longer stalls while sessions work: a node put into the page no longer restyles all of it, and a redraw writes only what changed.
   - A text selection stays when a page plugin connects, and an update the selection held back appears as soon as you
