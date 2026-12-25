@@ -9,6 +9,7 @@ import { fieldMic } from "./dictate.js";
 import { fileFaceEl, openAskBox, reportFrame } from "./askbox.js";
 import { addFiles, chipNodes, droppedFiles, pickFiles } from "./attachments.js";
 import { boxes } from "./boxes.js";
+import { secretField } from "./secretcard.js";
 
 function reasonInput() {
   const why = el("input");
@@ -318,9 +319,12 @@ export function askCard(s, req) {
   reply.setAttribute("aria-pressed", "false");
   reply.append(icon("reply"));
   reply.addEventListener("click", () => f.__aim?.());
-  head.append(el("h3", null, asker === s.name ? t("web.cards.ask_head") : t("web.cards.ask_head_of", { name: sessionName(asker) })), reply, close);
-  f.append(head);
   const qs = req.input.questions || [];
+  // a card answered by its options and its own field only (a secret, secretcard.js): no words, no files, no "more context"
+  const buttonsOnly = qs.length > 0 && qs.every((q) => q.options_only === true);
+  head.append(el("h3", null, asker === s.name ? t("web.cards.ask_head") : t("web.cards.ask_head_of", { name: sessionName(asker) })),
+    ...(buttonsOnly ? [] : [reply]), close);
+  f.append(head);
   // a single question with a single choice — tapping an option is the answer, with no radio circle and no "Answer"
   // button; several questions, or one question with multiple choices — pick and then "Answer" (otherwise the last tap
   // used to submit the whole card and there was no way to change one's mind about an upper question)
@@ -341,6 +345,7 @@ export function askCard(s, req) {
     if (qs.length > 1) legend.append(el("div", "q-of", t("web.cards.q_of", { n: i + 1, total: qs.length })));
     legend.append(rich(readable(q.question), s));
     fs.append(legend);
+    if (q.secret) fs.append(secretField(f, asker, req, q.secret));
     const shown = [];   // the options that have a preview, for the big view
     (q.options || []).forEach((o, oi) => {
       const lab = el("label", instant ? "opt pick" : "opt"), r = el("input"), txt = el("span");
@@ -367,6 +372,7 @@ export function askCard(s, req) {
       } else lab.append(r, txt);
       fs.append(lab);
     });
+    if (buttonsOnly) { f.append(fs); return; }
     // a custom answer is multiline: Enter answers, Shift+Enter inserts a line break; the field grows with the text
     const other = el("textarea", "other");
     other.rows = 1;
@@ -432,7 +438,7 @@ export function askCard(s, req) {
   // a standard reply to any card: the session will answer in detail — screenshots, spec, diagrams
   const more = el("button", "btn more", t("web.cards.more_context"));
   more.type = "button";
-  btns.append(ok, more);
+  btns.append(ok, ...(buttonsOnly ? [] : [more]));
   f.append(err, btns);
   // the line with the answer shows the button label in the page language, not the words meant for the session (MORE_CONTEXT)
   const said = (answers) => [...new Set(Object.values(answers).map((a) => {
@@ -494,7 +500,7 @@ export function askCard(s, req) {
     const answers = {}, marks = {};
     qs.forEach((q, i) => {
       // the "[Image #N]" marks a paste leaves in the field are not words: with a chosen option and no other text, the option is the answer
-      const typed = f.elements["other" + i].value.trim(), own = typed.replace(/\[Image #\d+\]/g, "").trim() ? typed : "";
+      const typed = f.elements["other" + i]?.value.trim() || "", own = typed.replace(/\[Image #\d+\]/g, "").trim() ? typed : "";
       const labels = checked(i).map((x) => x.value);
       answers[q.question] = withFiles(own || labels.join(", "), filesOf(i));
       marks[q.question] = own ? null : labels;
@@ -514,7 +520,7 @@ export function askCard(s, req) {
     f.__box?.close();
   };
   f.__comment = (text, lost) => {
-    if (f.dataset.frozen || f.dataset.sending) return false;
+    if (buttonsOnly || f.dataset.frozen || f.dataset.sending) return false;
     const own = qs.map((q, i) => f.elements["other" + i].value.trim());
     const labels = qs.map((q, i) => checked(i).map((x) => x.value));
     const picks = qs.map((q, i) => own[i] || labels[i].join(", "));

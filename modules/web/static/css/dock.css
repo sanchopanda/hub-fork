@@ -43,6 +43,20 @@
 .card textarea.other { width: 100%; min-height: 32px; max-height: 40vh; resize: none; font: inherit; color: inherit; line-height: 1.4;
   padding: 6px var(--space-3); border: 1px solid var(--input); border-radius: var(--radius); background: var(--background); }
 .card input[type=text] { padding: 6px var(--space-3); border: 1px solid var(--input); border-radius: var(--radius); background: var(--background); }
+/* a secret card's own fields (secretcard.js): a column of labels beside a column of fields, one column on a phone */
+.secret-field { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: var(--space-2) var(--space-3); margin-bottom: var(--space-2); }
+.secret-field > * { grid-column: 1 / -1; }
+.secret-field .sc-row { display: contents; }
+.secret-field .sc-row > * { grid-column: auto; }
+.secret-field > .btn { justify-self: start; }
+html:not(.th-clean) .secret-field .btn.primary:disabled { opacity: 0.5; }   /* Classic keeps a disabled primary blue */
+.secret-field .sc-label { color: var(--muted-foreground); font-size: var(--text-sm); }
+.secret-field input:is([type=password], [type=text]) { box-sizing: border-box; width: 100%; min-width: 0; font: inherit; color: inherit; padding: 6px var(--space-3); border: 1px solid var(--input); border-radius: var(--radius); background: var(--background); }
+.secret-field .sc-value-row { display: flex; gap: var(--space-2); align-items: center; min-width: 0; }
+.secret-field input.sc-value { flex: 1; width: 0; }
+.secret-field :is(.sc-note, .sc-remote) { margin: 0; color: var(--muted-foreground); font-size: var(--text-sm); }
+.secret-field .sc-note:empty, .secret-field .error-text:empty { display: none; }
+@media (max-width: 520px) { .secret-field { grid-template-columns: minmax(0, 1fr); row-gap: var(--space-1); } }
 /* the choice circle sits at the first line of an option, not centered on a two-line one (radio buttons align with
    the option's first line) */
 .opt { display: flex; gap: var(--space-2); align-items: flex-start; padding: 6px var(--space-2); border-radius: var(--radius); border: 1px solid var(--border); background: var(--card); cursor: pointer; }

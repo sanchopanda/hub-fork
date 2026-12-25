@@ -57,7 +57,9 @@ const cardCache = new Map();
 // the card goes away as before
 const frozen = new Map();   // card key -> node, until "Close" or "To the input field"
 function typed(card) {
-  return [...card.querySelectorAll("textarea, input[type=text]")].map((x) => x.value.trim())
+  // never a secret's value or login (secretcard.js): a frozen card's words can be moved to the message field
+  return [...card.querySelectorAll("textarea, input[type=text]")].filter((x) => !x.closest(".secret-field"))
+    .map((x) => x.value.trim())
     .concat([...card.querySelectorAll(".dictate-note[data-said]")].map((x) => x.dataset.said))   // dictated, not inserted
     .filter(Boolean).join("\n\n");
 }
