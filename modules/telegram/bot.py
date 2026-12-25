@@ -2739,6 +2739,8 @@ class Bot:
                 # a reply to a reminder — as to the card itself: "own option" of the answer (a question) or a message to the session
                 route = ({"ask": key, "q": 0, "session": q[1]} if ask and ask.get("questions")
                          else {"session": q[1]})
+                if q[0].startswith(f"q:{q[1]}:secret:"):   # a secret card's reminder: a reply may carry the value
+                    route["secret"] = True
                 # a paragraph per question of the card; a file:// address does not open on the phone: its name only
                 body = re.sub(r"\[([^\]]+)\]\(file://[^)]*\)", r"`\1`", owner.reminder_md(st, q[0]) or coretext.human(q[3]))
                 self.send(i18n.t("telegram.reminder_head", session=q[1]) + "\n\n" + body, reply_to=(ask or {}).get("msg"),

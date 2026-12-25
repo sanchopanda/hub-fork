@@ -76,6 +76,17 @@ class SecretCardTelegram(unittest.TestCase):
         self.assertNotIn(VALUE, json.dumps(refusals))
         self.assertNotIn(VALUE.encode(), self.on_disk())
 
+    def test_a_reply_to_the_card_s_reminder_is_not_recorded_either(self):
+        seq = self.ask()
+        self.j.append("timer.fired", f"q:maps:secret:maps:{seq}", {"n": 1})
+        self.bot.tick()
+        mid, _ = max((int(m), r) for m, r in self.bot.st["routes"].items())
+        self.assertIn("Reminder", self.fake.sent()[-1]["text"])
+        self.fake.updates = [self.t.msg(VALUE, 500, reply_to=mid)]
+        self.bot.poll(timeout=0)
+        self.assertEqual(self.t.spooled(), [])
+        self.assertNotIn(VALUE.encode(), self.on_disk())
+
     def test_a_reply_the_bot_fails_on_is_still_not_recorded(self):
         self.ask()
         card = int(self.card_id())
