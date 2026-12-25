@@ -12,6 +12,8 @@ attaches to each session's next message only what it has not seen yet; the page 
   says where to type it and never takes it as a message. Restart the hub and reload the page after the update.
 - 2026-12-24 — Fixes and speed improvements ported from upstream `icons8/hub` (1.20.1–1.20.2). Restart the hub and reload the page after the update.
   - The page no longer stalls while sessions work: a node put into the page no longer restyles all of it, and a redraw writes only what changed.
+  - A text selection stays when a page plugin connects, and an update the selection held back appears as soon as you
+    let it go, without waiting for the next event.
   - In a low window the counts and limits at the bottom of the side column no longer cover what is above them; the engines' limits on top scroll instead.
   - In the dark Clean theme the selected half of a switch ("All | Now" and the others) is seen.
   - `hub status`, `hub task list` and `hub task show` read the state once: they answer faster and take less memory.
