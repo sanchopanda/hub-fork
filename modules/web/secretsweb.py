@@ -12,6 +12,8 @@ import json
 from modules.secrets import vault
 
 VALUES_VIA = ("local", "tailnet")   # an allowlist: a provider added later carries no values until it is named here
+BROKEN = ("cli.secrets.lost", "cli.secrets.key_store", "cli.secrets.no_lib", "cli.secrets.vault_broken",
+          "cli.secrets.key_inside")   # the vault itself fails: 502, not the request's fault
 
 
 
@@ -42,8 +44,10 @@ def status(web, handler):
     except vault.Error:
         state, shown = "broken", {}
     last = last_uses(web)
+    from modules.web import secretcardweb
     out = {"state": state, "via": path, "values": path in VALUES_VIA, "on": engine.enabled(web.config()),
-           "items": [{**m, **({"last": last[n]} if n in last else {})} for n, m in sorted(shown.items())]}
+           "items": [{**m, **({"last": last[n]} if n in last else {})} for n, m in sorted(shown.items())],
+           "cards_done": secretcardweb.kept(shown)}   # cards whose value is in: the page finishes them (no value)
     try:   # the hubs of this account without a page password (spec d2344898 §2.0): the tab names them
         from core import pagepass
         from modules.web import instancesweb
@@ -110,9 +114,7 @@ def act(web, handler, body):
         if what == "install":
             return install(web)
     except vault.Error as e:
-        return (502 if e.key in ("cli.secrets.lost", "cli.secrets.key_store", "cli.secrets.no_lib",
-                                 "cli.secrets.vault_broken", "cli.secrets.key_inside") else 400), \
-            json.dumps(_err(web, e), ensure_ascii=False)
+        return 502 if e.key in BROKEN else 400, json.dumps(_err(web, e), ensure_ascii=False)
     except OSError as e:   # the disk (full, rights): the reason's kind, never a value
         return 502, json.dumps({"error": web.t("cli.secrets.disk", error=type(e).__name__)}, ensure_ascii=False)
     return 404, json.dumps({"error": web.t("web.srv.no_action")}, ensure_ascii=False)

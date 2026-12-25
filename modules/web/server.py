@@ -3983,6 +3983,9 @@ class Web:
                     return web.setup_bundle(self)
                 if self.path == "/api/secrets/fill":   # `hub secret fill` (modules/secrets): the value goes into the agents' Chrome
                     return self.send(*web.secret_fill(body))
+                if self.path == "/api/secrets/card":   # the value of a session's secret card (modules/web/secretcardweb.py)
+                    from modules.web import secretcardweb
+                    return self.send(*secretcardweb.card(web, self, body))
                 if self.path.startswith("/api/secrets/"):   # Settings -> Secrets: the owner's vault (modules/web/secretsweb.py)
                     from modules.web import secretsweb
                     return self.send(*secretsweb.act(web, self, body))
