@@ -40,7 +40,7 @@ import traceback
 import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-from core import busstate, catalog, chain, coretext, cutgroup, delegations, engines, forms, i18n, identity, minihub, net, news, owner, reducer, shown, specmode, spool, tools, views  # noqa: E402
+from core import busstate, catalog, chain, coretext, cutgroup, delegations, engines, forms, i18n, identity, minihub, net, news, owner, reducer, secretcard, shown, specmode, spool, tools, views  # noqa: E402
 from core.daemon import default_state_dir  # noqa: E402
 from core.hold import Hold  # noqa: E402
 from modules.jira import links as jira  # noqa: E402
@@ -1436,6 +1436,8 @@ class Bot:
             self.speaker = None
 
     def lost_words(self, m, err, who):
+        if self.replies_to_secret(m):
+            return self.refuse_secret(m)
         text = (m.get("text") or m.get("caption") or "").strip() or "(message without text)"
         if hubs.secret(text):   # a link of the hub bus is a secret: never to the hub as words, he pastes it again
             self.hubs.send(hubs.esc(i18n.t("telegram.bus.lost", error=type(err).__name__)), reply_to=m.get("message_id"))
@@ -1479,6 +1481,8 @@ class Bot:
             if not member:
                 self.api.call("sendMessage", chat_id=m["chat"]["id"], text=i18n.t("telegram.start_hello"), **self.thread_of(m))
             return
+        if self.replies_to_secret(m):   # before anything: no command, no transcription, no download, no message
+            return self.refuse_secret(m)
         cmd, _, arg = text.partition(" ")
         cmd = cmd.split("@")[0].lower()
         if self.group() is not None and (cmd in COMMANDS or cmd == "/here") and not (m.get("photo") or m.get("document")):
@@ -2686,6 +2690,12 @@ class Bot:
             if card is None:
                 return
             kind, name, data = "permission.requested", card[0], card[1]
+        if kind in ("secret.asked", "secret.saved"):   # a secret's card (core/secretcard.py): a button and a place to type
+            self.close_saved_secrets(st)
+            card = self.secret_ask(st, ev["seq"]) if kind == "secret.asked" else None
+            if card is None:
+                return
+            kind, name, data = "permission.requested", card[0], card[1]
         if kind == "permission.requested" and name in st["sessions"]:
             if data.get("auto") == "allow" and ev.get("src") == "host":   # the core allowed it itself (permissions.auto_allow)
                 return
@@ -3007,6 +3017,36 @@ class Bot:
                                    "interactive": True}
         return None
 
+    @staticmethod
+    def secret_ask(st, seq):
+        """(session, form data) of the secret card the fact secret.asked at `seq` put up, or None."""
+        for sname, sess in st["sessions"].items():
+            for a in sess.get("asks") or []:
+                if a.get("id") == f"q{seq}" and secretcard.is_card(a):
+                    return sname, {"request_id": a["request_id"], "tool": "AskUserQuestion", "input": a.get("input") or {},
+                                   "interactive": True}
+        return None
+
+    def close_saved_secrets(self, st):
+        """The secret cards the core closed by a value put in (on the card, or the same name saved another way) lose
+        their button, with the key's name as the answer; other closings are sweep_asks's."""
+        for ask in list(self.st["asks"].values()):
+            rid = str(ask.get("request_id") or "")
+            if ask.get("done") or not rid.startswith("secret:"):
+                continue
+            sess = st["sessions"].get(ask["session"]) or {}
+            rec = next((r for r in sess.get("answered") or [] if r.get("request_id") == rid and r.get("secret")), None)
+            if rec is not None:
+                self.close_ask(ask["session"], {"request_id": rid, "behavior": "allow",
+                                               "answers": {"": "🔑 " + str(rec.get("item") or "")}})
+
+    def refuse_secret(self, m):
+        """A reply to a secret's card: whatever it carries may be the value — nothing of it is kept, read or downloaded."""
+        self.send(i18n.t("telegram.secret_not_here"), reply_to=m["message_id"])
+
+    def replies_to_secret(self, m):
+        return bool((self.st["routes"].get(str((m.get("reply_to_message") or {}).get("message_id"))) or {}).get("secret"))
+
     def on_ask(self, name, data):
         rid, tool, inp = data.get("request_id"), data.get("tool"), data.get("input") or {}
         ask_id = self.token()
@@ -3016,7 +3056,9 @@ class Bot:
         if tool == "AskUserQuestion":
             qs = inp.get("questions") or []
             ask = self.st["asks"][ask_id] = {"session": name, "request_id": rid, "questions": [q.get("question", "") for q in qs],
-                                             "answers": {}, "msgs": [], "labels": {}, "multi": {}, "picked": {}}
+                                             "answers": {}, "msgs": [], "labels": {}, "multi": {}, "picked": {},
+                                             # a card of buttons only (a secret): no "more context", no own answer
+                                             "buttons_only": bool(qs) and all(q.get("options_only") is True for q in qs)}
             # paths to plans and specs in the question and options — links into "Files"; the same linker as send()
             # uses, so the edit with the descriptions keeps the links the first message had (a path in `code` too)
             cwd = (self.reader.state["sessions"].get(name) or {}).get("cwd")
@@ -3028,19 +3070,25 @@ class Bot:
                     ask["multi"][str(qi)], ask["picked"][str(qi)] = True, []
                 rows = self.ask_rows(ask_id, qi, ask)
                 described = [o for o in q.get("options") or [] if o.get("description")]
-                ids = self.send(q.get("question", "") + ("\n\n<i>" + i18n.t("telegram.ask_multi_hint") + "</i>"
-                                                         if q.get("multiSelect") else ""),
+                said, route = q.get("question", ""), {"ask": ask_id, "q": qi, "session": name}
+                if q.get("secret"):   # its value is typed on the hub page only: a link to the card when there is an address
+                    web, card = self.web_url(), self.core_ask(name, rid) or {}
+                    said += "\n\n" + (i18n.t("telegram.secret_link", url=f"{web}/#/s/{urllib.parse.quote(name, safe='')}/{card.get('id')}")
+                                      if web else i18n.t("telegram.secret_no_link", name=name))
+                    route["secret"] = True
+                ids = self.send(said + ("\n\n<i>" + i18n.t("telegram.ask_multi_hint") + "</i>" if q.get("multiSelect") else ""),
                                 head=i18n.t("telegram.asks", name=f"<b>{html.escape(name)}</b>"), buttons=rows,
-                                route={"ask": ask_id, "q": qi, "session": name}, cwd=cwd)
+                                route=route, cwd=cwd)
                 ask.setdefault("qmsg", {})[str(qi)] = ids[-1] if ids else None
                 ask["msgs"] += ids
                 if described and ids:
                     def card(link):
                         opts = "\n".join(f"• <b>{fmt._inline(o.get('label', ''))}</b> — {link(fmt._inline(o['description']))}"
                                          for o in described)
-                        return (i18n.t("telegram.asks", name=f"<b>{html.escape(name)}</b>") + f"\n{link(fmt._inline(q.get('question', '')))}\n\n{opts}\n\n"
-                                + ("<i>" + i18n.t("telegram.ask_multi_hint") + " </i>" if q.get("multiSelect") else "")
-                                + "<i>" + i18n.t("telegram.ask_own") + "</i>")
+                        return (i18n.t("telegram.asks", name=f"<b>{html.escape(name)}</b>") + f"\n{link(fmt._inline(said))}\n\n{opts}"
+                                + ("" if ask["buttons_only"] else "\n\n"
+                                   + ("<i>" + i18n.t("telegram.ask_multi_hint") + " </i>" if q.get("multiSelect") else "")
+                                   + "<i>" + i18n.t("telegram.ask_own") + "</i>"))
                     text = card(self.linker(cwd, name))
                     if not self.fits(text):   # the titles of cards and tasks made it too long: the paths only, as before they were added
                         text = card(lambda h: fmt.link_text(fmt.link_paths(h, files, cwd, session=name), files, cwd, session=name) if cwd else h)
@@ -3101,7 +3149,7 @@ class Bot:
         """Question buttons: an option is the answer; with multiSelect — the mark ☐/☑ and "Done"."""
         labels = ask["labels"][str(qi)]
         # "Need more context" — at every question, answers at once
-        more = [] if owner.more_forms() & set(labels) else [[{"text": i18n.t("core.owner.more_context"), "callback_data": self.key(
+        more = [] if owner.more_forms() & set(labels) or ask.get("buttons_only") else [[{"text": i18n.t("core.owner.more_context"), "callback_data": self.key(
             {"do": "answer", "ask": ask_id, "q": qi, "label": i18n.t("core.owner.more_context")})}]]
         if str(qi) not in ask["multi"]:
             return [[{"text": lb[:BUTTON_LABEL], "callback_data": self.key({"do": "answer", "ask": ask_id, "q": qi, "label": lb, "i": i})}]
