@@ -878,8 +878,11 @@ hub secret list
 hub secret add <name> --from-file <file|-> [--key KEY] [--login-key KEY | --login TEXT] [--note "…"]
 hub secret fill <name> [password|username]
 hub secret exec --env VAR=<name>[:login] … -- <command> [args]
-: add a secret from a file, put one into a form field or a command
-  The owner keeps passwords and API keys in Settings → Secrets; you never see a value. The owner asks for an access:
+hub secret ask <name> --why "<what for, one line>"
+: ask the owner for a secret, add one from a file, put one into a form field or a command
+  The owner keeps passwords and API keys in Settings → Secrets; you never see a value. One that is not there and that
+  you need — `ask`: a card in your feed (the page, Telegram) where the owner types it; go on or end your turn, the core
+  writes you the answer. The owner asks for an access:
   give the link `list` prints, `[<name>](#/settings/secrets/<name>)` — it opens the card, they copy it there. `add` takes one from a file
   the owner pointed you to or a command gave you in this task (.env, an export; `-` — stdin) straight into the vault:
   never open, cat or grep that file. Without --key, a file of several keys answers with their names only. An existing
@@ -893,9 +896,12 @@ hub secret exec --env VAR=<name>[:login] … -- <command> [args]
 --login TEXT  the login as text (it stays in your conversation; a login to hide — --login-key)
 --note "…"  what it is for
 --env VAR=<name>  the variable and the secret; `:login` gives its login instead of the password
+--why "…"  `ask`: what the value is for, one line the owner reads on the card
 @ session, hub, terminal
+$ hub secret ask gitlab-token --why "open a merge request in maps"
 $ hub secret add gitlab-token --from-file /home/x/maps/.env --key GITLAB_TOKEN
 $ hub secret exec --env GITLAB_TOKEN=gitlab-token -- glab api user
+! `ask` is a session's command; an executor of a mini-hub asks its lead in words instead
 ! do not open the file to find the key: `add` without --key names the keys, not the values
 ! do not search the disk for tokens: add only what the owner pointed you to or a command gave you in this task
 ! `add` and `fill` need the hub's page over the network: a Codex sandbox without network answers "the page does not answer"

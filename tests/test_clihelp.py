@@ -38,7 +38,7 @@ ELSEWHERE = {
     "chats": [("core/chatscli.py", ("main",))],
     "question": [("core/deputycli.py", ("route",))],
     "market": [("modules/market/market.py", ("main",))],
-    "secret": [("modules/secrets/cli.py", ("main", "parse", "parse_add"))],
+    "secret": [("modules/secrets/cli.py", ("main", "parse", "parse_add")), ("modules/secrets/askcli.py", ("parse",))],
     "remote": [("modules/cloudflare/cli.py", ("parser", "main")), ("modules/cloudflare/setup.py", ("parser", "main"))],
     "setup": [("core/ownclaude.py", ("main",))],
     "support-bundle": [("core/supportbundle.py", ("main",))],

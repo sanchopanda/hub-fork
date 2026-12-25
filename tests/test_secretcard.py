@@ -4,12 +4,18 @@ no value anywhere — and the session gets the core's message; "Won't give it", 
 one name, a save after a "No", a save of the same name another way, the liaison and a mini-hub's executor, the hub and a
 deputy in away, a card gone stale."""
 import tests  # noqa: F401 — do not see the machine's settings
+import contextlib
+import io
 import json
+import os
 import tempfile
 import unittest
+from unittest import mock
 
-from core import askexpired, busstate, owner, reducer, secretcard, views
+from core import askexpired, busstate, journal, owner, reducer, secretcard, views
+from modules.secrets import askcli, cli, vault
 from tests.test_minihub import OWNER, Delegating, by
+from tests.test_secrets import Folders, fake_keychain, needs_lib
 
 VALUE = "zq" + "9" * 30   # a made-up value: it must show up nowhere in the fold
 WEB = {"channel": "web", "owner": True}
@@ -292,6 +298,112 @@ class OwnersOwn(Card):
         cards = [x for x in self.st["sessions"]["notes"]["asks"] if secretcard.is_card(x)]
         self.assertEqual([c["id"] for c in cards], [f"q{self.seq}"])
         self.assertNotIn(old_key, self.st["owner"]["reminders"])
+
+
+@needs_lib
+class VaultCard(Folders):
+    """The vault's side of a card: a write only over the value it was asked about; the card remembered in `by`."""
+
+    CARD = "secret:maps:7"
+
+    def setUp(self):
+        super().setUp()
+        fake_keychain(self)
+
+    def test_a_write_is_only_for_the_state_the_card_was_asked_about(self):
+        self.assertEqual(vault.rev(self.state, "x-1"), "")
+        vault.save(self.state, "x-1", password="first-1", expect="-")
+        seen = vault.rev(self.state, "x-1")
+        self.assertRegex(seen, r"^[0-9a-f]{8}$")
+        with self.assertRaises(vault.Error) as e:
+            vault.save(self.state, "x-1", password="other-1", expect="-")   # the name appeared meanwhile
+        self.assertEqual(e.exception.key, "cli.secrets.changed_meanwhile")
+        vault.save(self.state, "x-1", password="second-1")
+        with self.assertRaises(vault.Error):
+            vault.save(self.state, "x-1", password="third-1", expect=seen)   # the value changed meanwhile
+        self.assertEqual(vault.value(self.state, "x-1", "password"), "second-1")
+        with self.assertRaises(vault.Error):
+            vault.save(self.state, "y-1", password="value-1", expect=seen)   # the secret is gone meanwhile
+
+    def test_the_card_is_remembered_also_when_the_value_is_the_same(self):
+        vault.save(self.state, "x-1", password="first-1", login="a@example.com", by={"who": "maps"})
+        changed = vault.save(self.state, "x-1", password="first-1", by={"who": "", "card": self.CARD},
+                             expect=vault.rev(self.state, "x-1"))
+        self.assertEqual(changed, [])
+        it = vault.items(self.state)["x-1"]
+        self.assertEqual((it["by"]["card"], it["by"]["who"]), (self.CARD, ""))
+        self.assertEqual(vault.value(self.state, "x-1", "username"), "a@example.com")   # no login given: kept
+        self.assertNotIn("card", vault._by({"who": "", "card": "not a card id"}))
+
+
+class Command(unittest.TestCase):
+    """`hub secret ask` (modules/secrets/askcli.py): a session's fact with the vault's metadata, never a value."""
+
+    def setUp(self):
+        self.state = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, self.state, True)
+        self.spool = os.path.join(self.state, "spool")
+
+    def run_ask(self, argv, session="maps", rev="", status="ok", on=True):
+        out = io.StringIO()
+        held = {argv[0]: {}} if rev and argv else {}
+        with mock.patch.object(vault, "status", lambda s: status), mock.patch.object(vault, "rev", lambda s, n: rev), \
+                mock.patch.object(vault, "items", lambda s: held), mock.patch.object(askcli, "WAIT", 0), \
+                contextlib.redirect_stdout(out):
+            code = cli.main(["ask", *argv], {"secrets": {"enabled": on}}, session, None, state=self.state)
+        return code, out.getvalue()
+
+    def facts(self):
+        if not os.path.isdir(self.spool):
+            return []
+        out = []
+        for n in sorted(os.listdir(self.spool)):
+            with open(os.path.join(self.spool, n), encoding="utf-8") as f:
+                out.append(json.load(f))
+        return out
+
+    def test_the_fact_names_the_request_and_what_is_there(self):
+        code, out = self.run_ask(["gitlab-token", "--why", "open a MR"], rev="0a1b2c3d")
+        self.assertEqual(code, 0)
+        self.assertIn("the core has not answered yet", out)
+        (f,) = self.facts()
+        self.assertEqual((f["type"], f["entity"], f["src"]), ("secret.asked", "maps", "session"))
+        d = f["data"]
+        self.assertEqual((d["item"], d["why"], d["exists"], d["rev"]), ("gitlab-token", "open a MR", True, "0a1b2c3d"))
+        self.assertEqual((d["channel"], d["owner"], d["sender"]), ("session", False, "maps"))
+        self.assertTrue(d["req"])
+        self.assertEqual(set(d), {"item", "why", "exists", "rev", "channel", "owner", "sender", "req"})
+
+    def test_refusals_before_any_fact(self):
+        self.assertEqual(self.run_ask(["x-1"])[0], 2)                               # no --why
+        self.assertEqual(self.run_ask(["x-1", "--why", " "])[0], 2)
+        self.assertEqual(self.run_ask(["no/slash", "--why", "w"])[0], 2)
+        for flag in (["--site", "https://a.example.com"], ["--commands"], ["--login"]):
+            self.assertEqual(self.run_ask(["x-1", "--why", "w", *flag])[0], 2, flag)   # no such limits here
+        code, out = self.run_ask(["x-1", "--why", "w"], session=None)               # the terminal, a plugin
+        self.assertEqual(code, 2)
+        self.assertIn("Settings → Secrets", out)
+        self.assertEqual(self.run_ask(["x-1", "--why", "w"], on=False)[0], 2)
+        for status in ("lost", "no_lib", "key_inside"):
+            code, out = self.run_ask(["x-1", "--why", "w"], status=status)
+            self.assertEqual(code, 2)
+            self.assertIn(status, out)
+        self.assertEqual(self.facts(), [])
+
+    def test_a_key_store_the_session_cannot_read_does_not_stop_the_card(self):
+        # the page's process writes the value and says if it cannot; a sandboxed session may not reach the key store
+        self.assertEqual(self.run_ask(["x-1", "--why", "w"], status="broken")[0], 0)
+        self.assertEqual(len(self.facts()), 1)
+
+    def test_it_prints_the_card_or_the_refusal_of_the_core(self):
+        with mock.patch.object(journal, "decided", lambda *a, **k: (41, None)):
+            code, out = self.run_ask(["x-1", "--why", "w"])
+        self.assertEqual(code, 0)
+        self.assertIn("q41", out)
+        with mock.patch.object(journal, "decided", lambda *a, **k: (42, "card q7 for x-1 is already open")):
+            code, out = self.run_ask(["x-1", "--why", "w"])
+        self.assertEqual(code, 2)
+        self.assertIn("card q7 for x-1 is already open", out)
 
 
 class OldJournal(unittest.TestCase):

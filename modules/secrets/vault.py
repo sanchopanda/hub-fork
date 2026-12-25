@@ -15,6 +15,7 @@ value sealed with AES-256-GCM of the `cryptography` library (core/cryptolib.py) 
   HISTORY values before it stay sealed in `history` for the owner to return (`restore`) — `value()` never reads them."""
 import base64
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -23,6 +24,7 @@ import threading
 import urllib.parse
 
 import platforms
+from core.secretcard import CARD
 
 V = 1
 FOLDER = "secrets"
@@ -123,7 +125,8 @@ def _cut(text, most):
 
 def _by(by):
     """Who set a value and when: {"who"} ("" — the owner on the page, ":terminal", a session's name), "ts", and "source"
-    (a file, "stdin") with its "key", or "restored" (the owner returned this version). Anything else — the owner."""
+    (a file, "stdin") with its "key", "restored" (the owner returned this version), or "card" (the request id of the
+    session's card it was typed into, core/secretcard.py). Anything else — the owner."""
     if not (isinstance(by, dict) and isinstance(by.get("who"), str) and WHO.match(by["who"])):
         return {"who": ""}
     out = {"who": by["who"]}
@@ -135,6 +138,8 @@ def _by(by):
         out["ts"] = by["ts"]
     if isinstance(by.get("restored"), str) and re.fullmatch(r"[0-9a-f]{8}", by["restored"]):
         out["restored"] = by["restored"]
+    if isinstance(by.get("card"), str) and CARD.match(by["card"]):
+        out["card"] = by["card"]
     return out
 
 
@@ -284,13 +289,25 @@ def check_value(text, what="password"):
     return text
 
 
+def rev(state_dir, name):
+    """The version of a secret's sealed value, 8 hex of its box ("" — no such secret or no value): a card asked to
+    replace it writes only over the value it was asked about."""
+    return _rev(load(state_dir)["items"].get(name))
+
+
+def _rev(it):
+    box = it.get("box") if isinstance(it, dict) else None
+    return hashlib.sha256(box.encode()).hexdigest()[:8] if isinstance(box, str) and box else ""
+
+
 def save(state_dir, name, password=None, login=None, sites=None, commands=None, note=None, now=None, by=None,
-         replaced=None):
+         replaced=None, expect=None):
     """Add or change a secret; None = leave as it is (a new one needs a password). login "" removes the login. by —
-    who changes it (_by; None — the owner on the page). A changed value or login puts the previous one into the
-    history. `sites` and `commands` of an earlier release are kept as given and limit nothing. replaced — a dict
-    filled with who set the value this one replaced and when ({"who", "changed"}), read under the same lock. Returns
-    the names of the changed parts (for the fact `secret.saved`), never the values."""
+    who changes it (_by; None — the owner on the page); a by with a card is recorded even when nothing changes. A changed
+    value or login puts the previous one into the history. `sites` and `commands` of an earlier release are kept as given
+    and limit nothing. replaced — a dict filled with who set the value this one replaced and when ({"who", "changed"}),
+    read under the same lock. expect — the state this write is for, checked under the same lock: "-" no secret of this
+    name, otherwise its rev(). Returns the names of the changed parts (for the fact `secret.saved`), never the values."""
     if not (isinstance(name, str) and NAME.match(name)):
         raise Error("cli.secrets.bad_name")
     if password is not None:
@@ -314,6 +331,8 @@ def save(state_dir, name, password=None, login=None, sites=None, commands=None, 
         data = load(state_dir)
         old = data["items"].get(name)
         old = old if isinstance(old, dict) else None
+        if expect is not None and (old is not None if expect == "-" else old is None or _rev(old) != expect):
+            raise Error("cli.secrets.changed_meanwhile")
         if old is None and password is None:
             raise Error("cli.secrets.bad_value", min=VALUE_MIN, max=VALUE_MAX)
         changed = []
@@ -351,10 +370,12 @@ def save(state_dir, name, password=None, login=None, sites=None, commands=None, 
             if replaced is not None:
                 replaced.update(who=it["history"][0]["by"]["who"], changed=it["history"][0]["changed"])
         stamp = _stamp(now)
-        if value:   # who set the value: a note or a switch changed later does not make it theirs
+        carded = "card" in _by(by)   # a card's save: remembered, so its repeat writes nothing (secretcardweb)
+        if value or carded:   # who set the value: a note or a switch changed later does not make it theirs
             it["by"] = {**_by(by), "ts": stamp}
-        if changed:
-            it["changed"] = stamp
+        if changed or carded:
+            if changed:
+                it["changed"] = stamp
             data["items"][name] = it
             data["v"] = V
             _write(state_dir, data)

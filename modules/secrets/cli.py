@@ -2,7 +2,8 @@
 `hub secret fill <name> [password|username]` — put one into the form field where the session's cursor is (the page
 process does it: modules/secrets/engine.py); `hub secret exec --env VAR=<name>[:login] … -- <command> [args]` — run a
 command with the value in its environment, its output with the value masked; `hub secret add <name> --from-file
-<file|-> [--key KEY] …` — put a value from a file the session was pointed to (or stdin) into the vault (spec d2441132).
+<file|-> [--key KEY] …` — put a value from a file the session was pointed to (or stdin) into the vault (spec d2441132);
+`hub secret ask <name> --why "…"` — a card in the session's feed where the owner types the value (askcli.py).
 
 The session gets the value in no answer: `fill` sends only the name to the page process; `exec` reads the vault in this
 process (the value must reach the command anyway) and masks it in what the command prints. The mask is against printing
@@ -86,7 +87,7 @@ def row(m):
 def main(argv, cfg, session, send, state=None, put=None, run=None):
     from modules.secrets import vault
     cmd = argv[0] if argv else ""
-    if cmd in ("list", "fill", "exec", "add") and not engine.enabled(cfg):
+    if cmd in ("list", "fill", "exec", "add", "ask") and not engine.enabled(cfg):
         print(i18n.t("cli.secrets.off"))
         return 0 if cmd == "list" else 2
     if cmd == "list":
@@ -105,6 +106,9 @@ def main(argv, cfg, session, send, state=None, put=None, run=None):
         return run_with(argv[1:], state, session, put or (lambda *a, **k: None), run)
     if cmd == "add":
         return add(argv[1:], session, send)
+    if cmd == "ask":   # the owner types the value into a card of the session's feed (core/secretcard.py)
+        from modules.secrets import askcli
+        return askcli.main(argv[1:], session, state)
     print(i18n.t("cli.secrets.usage"))
     return 2
 
