@@ -77,14 +77,17 @@ class QuietPage(PageInChrome):
         got = self.page(self.go(True), {"until": "main.dataset.for === 'maps-x' && !!" + tick, "ms": 15000},
                         {"sleep": 1500}, {"eval": WATCH}, {"eval": f"{tick}.textContent"}, {"eval": TREE}, {"sleep": 4200},
                         {"eval": "[window.__spy.sweeps, window.__spy.listReads, window.__tree]"},
-                        {"eval": f"[{tick}.textContent, {tick}.previousElementSibling?.className]"})
+                        {"until": f"!{tick}.textContent.startsWith(' · ') && [{tick}.textContent, {tick}.previousElementSibling?.className]",
+                         "ms": 3000})
         self.assertTrue(got[1]["until"], got)
         # four ticks, no snapshot: no sweep, the list's scroll not read, the stopwatch's text nodes stay (no tree change)
         self.assertEqual(got[7]["eval"], [0, 0, 0], got)
-        # the stopwatch still goes, and Clean still draws its "·" as a mark of its own
-        self.assertNotEqual(got[8]["eval"][0], got[4]["eval"], got)
-        self.assertFalse(got[8]["eval"][0].startswith(" · "), got)
-        self.assertEqual(got[8]["eval"][1], "clean-sep", got)
+        # the stopwatch still goes, and Clean still draws its "·" as a mark of its own. A tick writes the " · " and Clean cuts
+        # it by the next frame, so the text is read once it is cut: a read between the two sees what is never painted
+        read = got[8]["until"]
+        self.assertTrue(read, got)
+        self.assertNotEqual(read[0], got[4]["eval"], got)
+        self.assertEqual(read[1], "clean-sep", got)
 
     def test_snapshots_do_not_rebuild_the_status_line_or_force_a_style_pass_from_the_input_box(self):
         for clean in (False, True):
