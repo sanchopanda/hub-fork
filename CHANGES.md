@@ -6,6 +6,10 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-25 — A card for a password or a key, right in the session's chat: a session that lacks one runs `hub secret ask
+  <name> --why "…"`, and you see a card with a login field (optional), a "Password or key" field, "Save" and "Won't give
+  it". The value goes straight into the hub's vault: not into the chat, the journal or the session. In Telegram the card
+  says where to type it and never takes it as a message. Restart the hub and reload the page after the update.
 - 2026-12-24 — Fixes and speed improvements ported from upstream `icons8/hub` (1.20.1–1.20.2). Restart the hub and reload the page after the update.
   - The page no longer stalls while sessions work: a node put into the page no longer restyles all of it, and a redraw writes only what changed.
   - In a low window the counts and limits at the bottom of the side column no longer cover what is above them; the engines' limits on top scroll instead.
@@ -200,6 +204,9 @@ attaches to each session's next message only what it has not seen yet; the page 
 - 2026-12-07 — started from icons8/hub v1.13.0 (de97a60).
 
 ### For sessions
+- A password or a key you need and `hub secret list` lacks: `hub secret ask <name> --why "<what for>"` puts a card with a
+  value field on the owner's screen; you get a message when it is in (then `hub secret fill`/`exec`, `<name>:login`) or
+  declined (do not ask again in this task). Do not ask with a form or in words. An executor of a mini-hub asks its lead.
 - An executor's model comes from the owner's setting for its kind of work (`--work normal|risky`), not from yours. Yours is
   taken when the setting is empty or names another provider. Name the kind honestly and do not pass `--model`/`--effort`
   without the owner's word: the core refuses it, on `hub route` too. `hub task run --help` shows the pairs set here.

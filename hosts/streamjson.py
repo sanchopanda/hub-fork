@@ -412,13 +412,15 @@ CONTACTS = ("The owner's address book is `hub contacts`. Your work showed you th
 
 # "Secrets" (spec d2345345, owner's acceptance of §9): only on a hub whose vault holds a secret — the others pay no
 # tokens for it. A session uses a value without seeing it and never asks the owner to paste one into the chat.
-# evals/prompts/secrets-rule.json; `hub secret add` (spec d2441132): a file the owner points to goes in unopened
+# evals/prompts/secrets-rule.json; `hub secret add` (spec d2441132): a file the owner points to goes in unopened; one not
+# there — `hub secret ask`, the owner's card with a value field (core/secretcard.py), evals/prompts/secrets-ask.json
 SECRETS = ("Passwords and API keys the owner keeps in the hub: `hub secret list` names them. Use one without seeing it — "
            "`hub secret fill <name>` puts it into the password field where your browser's cursor is, `hub secret exec "
            "--env VAR=<name> -- <command>` gives it to a command in its environment. Never ask the owner for such a "
-           "value, never print or write it anywhere; one that is not there — ask them to add it in Settings → Secrets; "
-           "when they point you to a file with it (.env, an export), add it yourself without opening the file: `hub "
-           "secret add <name> --from-file <file> --key <KEY>`.")
+           "value, never print or write it anywhere; one that is not there — `hub secret ask <name> --why \"…\"`, a card "
+           "where the owner types it (declined — do not ask again in this task); when they point you to a file with it "
+           "(.env, an export), add it yourself without opening the file: `hub secret add <name> --from-file <file> "
+           "--key <KEY>`.")
 
 # for all sessions (owner decision 2026-11-30, q2885347, the audit of how sessions use the core): in bypassPermissions
 # Claude Code itself suggests "sed, heredocs, or short scripts instead of the dedicated Read, Edit, or Write tools", and
@@ -476,7 +478,7 @@ CARDS_TEMPLATE = ("A card to the owner (AskUserQuestion) is only about their dec
          "irreversible, a repo gate) and about a step only they can do (a password sign-in{in_list}, Touch ID, a code "
          "from their phone, a CAPTCHA). That step is one card with the exact steps, "
          "never a line in a result or a message: the first line says what you need and why, then the steps. For a "
-         "password the first option is {password_options}. While the card hangs, results do not mention the "
+         "password {password_options}. While the card hangs, results do not mention the "
          "step at all (not as a backlog line, not as \"waiting for sign-in\"): the card is the reminder; carry on with "
          "whatever does not need it. A request for such a step you already made as text: send the card now and drop "
          "that line. "
@@ -520,9 +522,9 @@ CARDS_TEMPLATE = ("A card to the owner (AskUserQuestion) is only about their dec
 # the password options depend on the vault: with the Secrets module off a session must not be sent to Settings → Secrets or
 # `hub secret list` (the feature's switch, Host.secrets_on: the first password is added into an empty vault, so the
 # SECRETS part's own condition, a secret kept, is not the one here)
-_PASSWORD_WITH_SECRETS = ("\"I'll add it to Secrets\" (Settings → Secrets; then you carry on yourself with `hub secret "
-                          "fill`), the second is \"I'll sign in myself\"")
-_PASSWORD_WITHOUT_SECRETS = "\"I'll sign in myself\""
+_PASSWORD_WITH_SECRETS = ("not a form of yours: `hub secret ask <name> --why \"…\"` puts up a card with a value field, "
+                          "and you get only the name (a form only for \"I'll sign in myself\")")
+_PASSWORD_WITHOUT_SECRETS = "the first option is \"I'll sign in myself\""
 CARDS = CARDS_TEMPLATE.format(in_list=" with no entry in `hub secret list`", password_options=_PASSWORD_WITH_SECRETS)
 CARDS_NO_SECRETS = CARDS_TEMPLATE.format(in_list="", password_options=_PASSWORD_WITHOUT_SECRETS)
 

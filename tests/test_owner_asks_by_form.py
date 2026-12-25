@@ -121,17 +121,18 @@ class CardRuleInTheSystemPrompt(Base):
         self.assertTrue(cards.startswith("A card to the owner (AskUserQuestion) is only about their decision"))
         self.assertIn("and about a step only they can do (a password sign-in with no entry in `hub secret list`", cards)
         self.assertIn("never a line in a result or a message", cards)
-        self.assertIn("the first option is \"I'll add it to Secrets\"", cards)
-        self.assertIn("the second is \"I'll sign in myself\"", cards)
+        # a password goes in by the owner's secret card (core/secretcard.py), not by a form of the session's
+        self.assertIn("For a password not a form of yours: `hub secret ask <name> --why \"…\"` puts up a card with a value field", cards)
+        self.assertIn("(a form only for \"I'll sign in myself\")", cards)
         self.assertIn("results do not mention the step at all", cards)
         self.assertIn("send the card now and drop that line", cards)
         # the rule that the card is about the owner's decision goes on right after it (the text before it is unchanged)
         self.assertIn("drop that line. How to do it, in what order and when", cards)
 
     def test_with_the_secrets_kept_the_text_is_as_it_was_byte_for_byte(self):
-        # the text of 2026-11-18 (agent-dev evals: Secrets first for a password 9/9) is not touched by the template
+        # the text of 2026-11-18 (agent-dev evals) with the password path of `hub secret ask` (evals/prompts/secrets-ask.json)
         self.assertEqual(hashlib.sha256(streamjson.CARDS.encode("utf-8")).hexdigest(),
-                         "eeb12a727d242945b374063243cee803dfb103c1af9eeada54e09dde552499e0")
+                         "0e2f2c25b24ac0a7489425e223860f834bc250213ea24bc30da6b2deb0b74d2d")
 
     def test_with_the_secrets_module_off_the_card_has_no_secrets_option(self):
         # 2026-11-18: a hub whose SECRETS part is not in the prompt must not send a session to Settings → Secrets or to
@@ -143,8 +144,8 @@ class CardRuleInTheSystemPrompt(Base):
         self.assertIn("For a password the first option is \"I'll sign in myself\". While the card hangs", cards)
         # the rest is the same text, word for word: only the two password places differ
         self.assertEqual(cards, streamjson.CARDS.replace(" with no entry in `hub secret list`", "").replace(
-            "\"I'll add it to Secrets\" (Settings → Secrets; then you carry on yourself with `hub secret fill`), the "
-            "second is \"I'll sign in myself\"", "\"I'll sign in myself\""))
+            "not a form of yours: `hub secret ask <name> --why \"…\"` puts up a card with a value field, and you get only "
+            "the name (a form only for \"I'll sign in myself\")", "the first option is \"I'll sign in myself\""))
 
     def test_what_they_want_is_theirs_to_decide(self):
         # 2026-11-07: a short message with an unclear WHAT is a card for the owner, not a technical choice to decide alone
