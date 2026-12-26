@@ -862,7 +862,8 @@ def save_state(state_dir, state):
             "state": {k: v for k, v in state.items() if not k.startswith("_")}}
     target = os.path.join(state_dir, STATE_FILE)
     with open(target + ".tmp", "w", encoding="utf-8") as f:
-        json.dump(snap, f, ensure_ascii=False, separators=(",", ":"))
+        # dumps, not dump: hubd stands still while it writes, and dump goes piece by piece (1.0 s of a 59 MB state, not 0.5)
+        f.write(json.dumps(snap, ensure_ascii=False, separators=(",", ":")))
     try:
         platforms.current.replace(target + ".tmp", target)
     except OSError:   # the whole state (and what `hub journal scrub` has just cleaned) is not left behind in .tmp
