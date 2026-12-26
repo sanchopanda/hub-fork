@@ -1,15 +1,15 @@
 {
  "channels": {
   "stable": {
-   "version": "1.14.14",
-   "commit": "55eb8db28570cacfee6fd6ad47952b6737e01267",
+   "version": "1.14.15",
+   "commit": "76ccf9153b96bf8de7db25c845362309629c2668",
    "runtime_min": 1,
-   "notes": "- Security: the page and \"Files\" now close a connection after a request that was not read whole. Please update and restart the Hub.\n- Codex can work in your own `~/.codex`, as in the terminal: one sign-in and one history. A new install on macOS and Linux starts this way; an installed Hub changes nothing until you turn it on.\nRestart the Hub after updating.",
-   "published_at": "2026-12-24T13:30:07Z",
+   "notes": "- A card for a password or a key, in the session's chat (`hub secret ask <name> --why \"…\"`): the value goes straight into the Hub's vault, not into the chat.\n- Fixes and speed improvements ported from upstream `icons8/hub` 1.20.1–1.20.2: the page no longer stalls while sessions work, and more.\n- Before a rollback to an earlier version, close an open secret card with \"Won't give it\" and type no value into it.\nRestart the Hub and reload the page after updating.",
+   "published_at": "2026-12-26T15:00:26Z",
    "layer": {
-    "url": "/v1/layer/code-1.14.14-open.tar.gz",
-    "sha256": "a2c3bc3c85f6813fcd625866b145b53ae7e23b647bf97632e8488bd4b882a82e",
-    "size": 17425827
+    "url": "/v1/layer/code-1.14.15-open.tar.gz",
+    "sha256": "e2a244fec2c53bf06145c64ba97b48fce28682329ebc2d29ababffa6e96b0508",
+    "size": 17493979
    }
   }
  },
