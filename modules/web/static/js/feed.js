@@ -689,7 +689,7 @@ export function foldTall(feed) {
     const key = wrap.dataset.cut;
     cuts.set(key, cut);
     delete wrap.dataset.cut;
-    if (!cut) continue;
+    if (!cut) { wrap.replaceWith(...box.childNodes); continue; }   // whole: as the next build makes it (clamped)
     if (!S.openSteps.has(key)) box.style.maxHeight = cut + "px";
     wrap.lastElementChild.hidden = false;
   }

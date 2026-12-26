@@ -19,7 +19,7 @@ import { fadeIn, keepsSnapshots } from "./panefade.js";
 import { jumpDown } from "./jumpdown.js";
 import { lending } from "./lent.js";
 import { mergeFeed, stamp } from "./feedmerge.js";
-import { standIn } from "./keptturns.js";
+import { again, standIn } from "./keptturns.js";
 import { ahead, collect, hasRows } from "./ahead.js";
 import { boardChoices, boardFrame, boardOpen, boardSwitch, markOpen } from "./boards.js";
 import { extView, extToolbar, extHide, extLoading, focusSearch, loadExtensions, registerBuiltIn, routeOf, slotNodes } from "./ext.js";
@@ -804,7 +804,7 @@ const jumper = jumpDown(() => {
   }
   // the highlight is put on the row on the page: the next snapshot draws it anew (mergeFeed does not keep it), as the
   // build draws "arrive" only while it lasts
-  if (last) { jump.arrive = last.dataset.key; jump.arriveAt = Date.now(); last.classList.add("arrive"); last.__built = null; }
+  if (last) { jump.arrive = last.dataset.key; jump.arriveAt = Date.now(); last.classList.add("arrive"); last.__built = null; again(last, 1200); }
   if (m) m.ack = m.count;
   syncNew(f, name);
 });

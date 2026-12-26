@@ -8,6 +8,14 @@ import { lookSig } from "./dom.js";
 import { liveFeed } from "./lent.js";
 import { S, msgOf } from "./state.js";
 
+// What a row is made of besides its entries, by the code of its builders (feed.js KINDS, markdown.js, who.js, busthread.js):
+// - the view: "Brief" and its boxes, short paths, the theme, the day — world ("Files" is this host on files_port of the snapshot);
+// - the snapshot: every part but ASIDE (reactions, cards, features, Jira, the models' names) — world; sessions and linked hubs —
+//   person, contact; a message's delivery record — factsOf;
+// - the files the session touched — freshFiles; the folds the page measures (foldTall) are written into the rows on the page;
+// - what comes later (a path, a picture, a title, a diagram, a helper's steps) — again, or a redraw of its own (renderLive);
+// - what the owner opens, picks and jumps to — his redraws build everything; the clocks tick by themselves.
+// tests/test_web_page_memory.py test_a_kept_turn_says_what_a_whole_build_would goes through them: a new one is added to both.
 // The parts of the snapshot no row is made of; of sessions and linked hubs — what rows show of them (person, contact), of messages — each turn's own.
 // Any other part, one a later core adds too, builds the feed anew when it changes. The second line: the engines' limits and
 // balances, the queue and the schedule's counters — the list and the panels draw them, and they change while sessions work.
@@ -51,6 +59,8 @@ function freshFiles() {
   return names;
 }
 
+// any words of an entry: its text, a caption, a quote, the questions of a card, the request a thread's answer came to
+const names = (part, files) => { const all = JSON.stringify(part); return files.some((n) => all.includes(JSON.stringify(n).slice(1, -1))); };
 const entries = (part) => part.flatMap((x) => (x.kind === "group" ? x.items : [x]));
 // what the rows of a turn are made of; an entry made for one redraw (a hidden message, a thread joined with its answer) — by
 // what it was made of
@@ -93,7 +103,7 @@ export function byTurns(list, begins, running, make) {
   return parts.flatMap((part, i) => {
     const first = !i, last = i === parts.length - 1, key = `${part[0].kind}:${part[0].seq}`, before = first ? null : parts[i - 1].at(-1).kind, facts = [before, ...factsOf(part)];
     const old = keep && live ? was.get(key) : null;
-    const named = files.length && entries(part).some((it) => typeof it.text === "string" && files.some((n) => it.text.includes(n)));
+    const named = files.length && names(part, files);
     if (old && !old.loose && !named && old.first === first && old.last === last && (!last || old.running === running)
         && same(old.facts, facts) && old.nodes.every((n) => n.parentNode === live && !due.has(n))) { turns.set(key, old); return old.nodes; }
     loose = entries(part).some(onItsWay);

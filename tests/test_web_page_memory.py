@@ -3,6 +3,7 @@ redraw makes is garbage until the browser collects it: a tab of a big hub left o
 redraw makes nothing nobody sees, and what the page keeps does not grow with the hub's size."""
 import base64
 import os
+import time
 import unittest
 
 import tests  # noqa: F401
@@ -70,6 +71,156 @@ class PageMemory(PageInChrome):
             self.page({"sleep": 700})
 
     CLOCK = "{ const now = Date.now.bind(Date); Date.now = () => now() + (window.__shift || 0); }"
+
+    # The rows on the page against a whole build of the same data: attributes in one order, without the clocks, that tick by themselves
+    ROWS = ("window.__rowsNow = () => { const say = (n) => n.nodeType === 3 ? n.nodeValue : n.nodeType !== 1 ? '' : n.matches('.ago, .elapsed') ? '<t>'"
+            " : '<' + n.tagName + [...n.attributes].filter((a) => !/^(data-clean.*|title)$/.test(a.name) && !(a.name === 'style' && !a.value) && !(a.name === 'class' && !a.value))"
+            ".map((a) => ' ' + a.name + '=' + a.value).sort().join('') + '>' + [...n.childNodes].map(say).join('') + '</>';"
+            " return [...document.querySelectorAll('.feed-inner > .row[data-key]')].map(say); };")
+
+    def same_as_whole(self, what, sender="b"):
+        """After a change, with another session's event on top: the rows say what a whole build of the feed says."""
+        self.ev("turn.tool", sender, id=f"other-{what}", name="Bash", input={"command": "x"})
+        got = self.page({"sleep": 900}, {"eval": "(window.__kept = window.__rowsNow(), window.st.render(), window.__whole = window.__rowsNow(), 1)"},
+                        {"eval": "(() => { const a = window.__kept, b = window.__whole; if (a.length !== b.length) return [a.length, b.length]; const i = a.findIndex((x, k) => x !== b[k]);"
+                                 " if (i < 0) return null; let k = 0; while (a[i][k] === b[i][k]) k++; return [i, a[i].slice(Math.max(0, k - 80), k + 160), b[i].slice(Math.max(0, k - 80), k + 160)]; })()"})
+        with self.subTest(what):
+            self.assertIsNone(got[-1].get("eval"), what)
+
+    def watched(self, *first, init=""):
+        """The page on session a with the whole-build comparison ready."""
+        self.page({"local": {"hub.feed": "full"}}, {"go": f"http://127.0.0.1:{self.port}/#/s/a", "init": init + self.CLOCK + self.ROWS}, *first,
+                  {"eval": "import('/static/js/state.js').then((m) => { window.st = m; }), 1"}, {"until": "!!window.st"}, {"sleep": 1500})
+
+    def test_a_kept_turn_says_what_a_whole_build_would(self):
+        work = os.path.join(self.state, "work")
+        os.makedirs(os.path.join(work, "docs"))
+        for name in ("late.md", "seen.md"):
+            with open(os.path.join(work, "docs", name), "w", encoding="utf-8") as f:
+                f.write("# A file")
+        # /api/paths answers when it is told to; the clocks of the page run fast
+        init = ("{ const f = window.fetch; window.__hold = true; window.fetch = async (u, o) => { const r = await f(u, o); if (String(u).includes('/api/paths')) while (window.__hold) await new Promise((k) => setTimeout(k, 50)); return r; };"
+                " const si = window.setInterval; window.setInterval = (g, ms, ...a) => si(g, ms >= 5000 ? 400 : ms, ...a); }")
+        self.ev("session.requested", "a", session_id="s-a", cwd=work, channel="cli", owner=True)
+        self.ev("session.started", "a", session_id="s-a")
+        self.chat("b", 1)
+        said = lambda text: (self.ev("turn.started", "a", marker=None, prompt_head="x"), self.ev("session.said", "a", text=text), self.ev("turn.result", "a", text=text))
+        m = self.j.append("message.received", None, {"to": "a", "text": "A paragraph that is long enough to be measured, and fits. " * 12, "channel": "session", "sender": "b", "owner": False})
+        self.ev("turn.started", "a", marker=f"m{m['seq']}", prompt_head="x")
+        said("A paragraph that is long enough to be measured, and fits. " * 12)
+        said("the file is `docs/late.md`, and `other` is a session to come")
+        said("a picture nobody has: /w/none/shot.png")
+        reply = self.j.append("session.said", "a", {"text": "react to this"})
+        self.ev("owner.file", None, path=os.path.join(work, "report.md"), caption="as in `seen.md`", channel="session", owner=False, sender="a")
+        self.ev("turn.started", "a", marker=None, prompt_head="x")
+        self.ev("turn.tool", "a", id="run-1", name="Bash", input={"command": "make"})
+        self.watched({"wait": "react to this", "ms": 15000}, init=init)
+        self.same_as_whole("a message measured and shown whole")
+        self.page({"eval": "(window.__hold = false, 1)"}, {"sleep": 700})
+        self.same_as_whole("the answer about the paths came after the turn was kept")
+        self.assertTrue(self.page({"eval": "[...document.querySelectorAll('.feed .md a')].some((a) => a.textContent.includes('late.md'))"})[0]["eval"])
+        self.page({"sleep": 2500})
+        self.same_as_whole("a picture that failed")
+        self.ev("session.requested", "other", session_id="s-other", cwd="/w", channel="cli", owner=True)
+        self.ev("session.started", "other", session_id="s-other")
+        self.same_as_whole("a session named in the text appeared")
+        self.ev("turn.tool", "a", id="read-1", name="Read", input={"file_path": os.path.join(work, "docs", "seen.md")})
+        self.page({"sleep": 700})
+        self.same_as_whole("a file named in a caption was opened by the session")
+        self.ev("message.reacted", None, target=str(reply["seq"]), emoji="\U0001f44d", session="a", quote="react to this", channel="web", owner=True)
+        self.same_as_whole("a reaction")
+        self.ev("session.iconed", "b", icon="\U0001f4e6", channel="web", owner=True)
+        self.same_as_whole("another icon of the session that wrote")
+        self.assertIn("\U0001f4e6", self.page({"eval": "document.querySelector('.feed .row.from .byline').textContent"})[0]["eval"])
+        self.ev("turn.tool_result", "a", id="run-1", ok=True, text="built")
+        self.same_as_whole("a running step ended")
+        ask = self.j.append("permission.requested", "a", {"request_id": "r1", "tool": "AskUserQuestion", "interactive": True,
+                                                          "input": {"questions": [{"question": "Which one?", "options": [{"label": "One"}, {"label": "Two"}]}]}})
+        self.same_as_whole("a card is open")
+        self.ev("session.said", "a", text=f"as asked in q{ask['seq']}")
+        self.ev("permission.answered", "a", request_id="r1", answers={"Which one?": "One"}, channel="web", owner=True)
+        self.same_as_whole("the card is answered")
+        self.page({"eval": "(localStorage.setItem('hub.theme', JSON.stringify({ id: 'core:clean' })), 1)"})
+        self.same_as_whole("the theme was changed in another tab")
+        self.page({"eval": "(window.dispatchEvent(new CustomEvent('hub-theme')), 1)"})
+        self.same_as_whole("the theme was changed here")
+        for mode in ("true", "false"):
+            self.page({"eval": f"(window.st.setCompact({mode}), window.st.renderPane(), 1)"}, {"sleep": 300})
+            self.same_as_whole(f"Brief: {mode}")
+        self.page({"eval": "(window.st.setShortPaths(true), window.st.setBrief('quote', true), 1)"})
+        self.same_as_whole("the boxes of the view")
+        was = self.page({"eval": "document.querySelector('.feed .ago')?.textContent"})[0]["eval"]
+        self.page({"eval": "(window.__shift = 3600000 * 30, 1)"}, {"sleep": 1500})
+        self.same_as_whole("a day later")
+        self.assertNotEqual(self.page({"eval": "document.querySelector('.feed .ago')?.textContent"})[0]["eval"], was)
+
+    def test_a_kept_turn_says_what_a_whole_build_would_of_the_engines_and_cards(self):
+        """What this hub adds to a feed: other engines, the executor, the secret card, the limit card, an attachment, a
+        message on its way. A value typed into the secret card stays in its field and nowhere else."""
+        self.seed_engine_catalogs()
+        self.chat("b", 1)
+        self.chat("a", 3)
+        self.ev("session.requested", "x", session_id="s-x", cwd="/w/x", executor=True, raised_by="a")
+        self.ev("session.started", "x", session_id="s-x")
+        self.ev("message.received", None, to="a", text="the executor's result", channel="session", sender="x", owner=False)
+        self.watched({"wait": "the executor's result", "ms": 15000})
+        self.same_as_whole("a message of an executor")
+        self.ev("session.iconed", "x", icon="\U0001f9ea", channel="web", owner=True)
+        self.same_as_whole("another icon of the executor")
+        self.ev("session.model_set", "x", model="codex/gpt-6.2-sol", channel="cli", owner=True)
+        self.same_as_whole("another engine of the executor")
+        for i, model in enumerate(("codex/gpt-6.2-sol", "agy/gemini-4-neon", "opencode/opencode/big-pickle", "opus")):
+            self.ev("session.model_set", "a", model=model, channel="cli", owner=True)
+            self.same_as_whole(f"the engine of the session: {model}")
+            self.ev("turn.started", "a", marker=None, prompt_head="x")
+            self.ev("turn.tool", "a", id=f"step-{i}", name="Bash", input={"command": "make"})
+            self.same_as_whole(f"a running turn on {model}")
+            self.ev("turn.tool_result", "a", id=f"step-{i}", ok=True, text="built")
+            self.ev("session.said", "a", text=f"done on {model}")
+            self.ev("turn.result", "a", text=f"done on {model}")
+            self.same_as_whole(f"an ended turn on {model}")
+        att = os.path.join(self.state, "attachments", "r1", "a.png")
+        os.makedirs(os.path.dirname(att))
+        with open(att, "wb") as f:
+            f.write(PNG)
+        sent = self.j.append("message.received", None, {"to": "a", "text": "look at this", "channel": "web", "owner": True,
+                                                        "attachments": [{"path": att, "name": "a.png"}]})
+        self.same_as_whole("a message with a file on its way")
+        self.ev("turn.started", "a", marker=f"m{sent['seq']}", prompt_head="x")
+        self.same_as_whole("the message arrived")
+        self.ev("session.said", "a", text="seen")
+        self.ev("turn.result", "a", text="seen")
+
+        value = "typed-value-4711"
+        ask = self.j.append("secret.asked", "a", {"item": "gitlab-token", "why": "open a merge request", "channel": "session",
+                                                  "owner": False, "sender": "a"})
+        self.same_as_whole("a secret card is open")
+        typed = "document.querySelector('.ask-card input.sc-value')"
+        got = self.page({"until": f"!!{typed}", "ms": 8000},
+                        {"eval": f"(() => {{ const i = {typed}; i.focus(); i.value = '{value}'; i.dispatchEvent(new Event('input', {{ bubbles: true }})); return 1; }})()"})
+        self.assertTrue(got[0]["until"])
+        self.ev("session.said", "a", text="still waiting for it")
+        self.same_as_whole("a value is typed into the secret card")
+        got = self.page({"eval": f"{typed}?.value"}, {"eval": "JSON.stringify([window.__kept, window.__whole, {...localStorage}, {...sessionStorage}])"})
+        self.assertEqual(got[0]["eval"], value, "the typed value is lost in a redraw")
+        self.assertNotIn(value, got[1]["eval"])
+        self.ev("permission.answered", "a", request_id=f"secret:a:{ask['seq']}", behavior="deny", channel="web", owner=True)
+        self.same_as_whole("the secret card is refused")
+        self.ev("secret.asked", "a", item="other-token", why="open a merge request", channel="session", owner=False, sender="a")
+        self.same_as_whole("a second secret card")
+        self.ev("secret.saved", "a", item="other-token", changed=["new", "value"], by="terminal", channel="web", owner=False)
+        self.same_as_whole("the secret card is closed by a save")
+
+        now = time.time()
+        self.ev("session.model_set", "a", model="agy/gemini-4-neon", channel="cli", owner=True)
+        self.ev("limits.read", None, provider="agy", channel="core", error=None, windows=[
+            {"key": "gemini_five_hour", "label": "g", "used": 1.0, "resets": now + 5400}])
+        self.ev("turn.started", "a", marker=None)
+        self.ev("turn.result", "a", text="Quota exceeded for this model group", is_error=True, turns=1)
+        self.ev("turn.stopped", "a")
+        got = self.page({"until": "!!document.querySelector('#cutcards .cutcard')", "ms": 8000})
+        self.assertTrue(got[0]["until"])
+        self.same_as_whole("the limit card")
 
     def test_a_kept_row_finds_the_file_that_was_not_there(self):
         # building the row was the try: a path that led nowhere became a link, a picture named before it was made appeared
