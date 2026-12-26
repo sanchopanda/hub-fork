@@ -80,6 +80,8 @@ function merge(items, fresh, name) {
   const at = new Map(items.map((it, i) => [it.k, i]));
   for (const it of fresh) {
     if (at.has(it.k)) items[at.get(it.k)] = it;
+    // a row above the first one held changed (a step ended there): put on top, it would hide what lies between them
+    else if (items.length && it.k < items[0].k) continue;
     else { at.set(it.k, items.length); items.push(it); }
   }
   items.sort((a, b) => a.k - b.k);
@@ -129,6 +131,7 @@ export async function sync(name) {
       throw new Error("Invalid timeline generation");
     }
     keepMsgs(r.messages);   // its rows' delivery records: the snapshot carries only the newest delivered
+    const outrun = r.full && t.epoch === epoch && t.items.length > 0;   // more new rows than the server keeps: core/snapcut.outrun
     t.items = r.full ? r.items.slice(-LIMIT) : merge(t.items, r.items, name);
     t.older = r.older;   // whether anything exists before what was served — if not, no "Show earlier" is drawn
     t.epoch = r.epoch;
@@ -137,6 +140,7 @@ export async function sync(name) {
     t.fails = 0;
     t.nextAt = 0;
     (S.snap.timelines ||= {})[name] = t.items;
+    if (outrun) S.trimmed?.(name);   // the earlier rows loaded over the old feed no longer join up (after the new one is in: a search goes on from its top)
   } catch {
     // network, server failure, deadline hit or a reply for the wrong feed — retry after the Fibonacci pause (backoff.js),
     // or at once when the connection is back or the status is pressed, not in a loop: the earlier retry after 300 ms
