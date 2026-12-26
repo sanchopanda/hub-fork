@@ -4,7 +4,7 @@
 // rows while everything they are made of is the same: its entries, the delivery records of its messages, and what all rows
 // share (world). Only a redraw the hub asked for keeps them: an action of the owner, or an answer the page was waiting for (a
 // link checked, a step's output), changes what no list here names, and builds them all anew (S.anew, state.js).
-import { aged } from "./ahead.js";
+import { usedAhead } from "./ahead.js";
 import { lookSig } from "./dom.js";
 import { liveFeed } from "./lent.js";
 import { S, msgOf } from "./state.js";
@@ -28,23 +28,27 @@ const person = (s) => [s.name, s.icon, s.kind, s.role, s.cwd, s.system, s.state 
 const contact = (c) => [c.name, c.alias, c.label, c.verified];
 const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 
-let world = [], people = [], contacts = [], turns = new Map(), loose = false;
 const alike = (was, now, shown) => was.length === now.length && now.every((x, i) => x === was[i] || same(shown(x), shown(was[i])));
+let world = { parts: [], who: [], hubs: [] }, turns = new Map(), loose = false;
 function worldNow() {
   const parts = [S.cur?.name, S.compact, S.brief, S.shortPaths, lookSig(), new Date().toDateString()];
   for (const k of Object.keys(S.snap)) if (!ASIDE.has(k)) parts.push(k, S.snap[k]);
-  const who = S.snap.sessions || [], hubs = S.snap.bus?.contacts || [];
-  return { parts, who, hubs, same: !S.anew && same(world, parts) && alike(people, who, person) && alike(contacts, hubs, contact) };
+  return { parts, who: S.snap.sessions || [], hubs: S.snap.bus?.contacts || [] };
 }
+const sameWorld = (a, b) => same(a.parts, b.parts) && alike(a.who, b.who, person) && alike(a.hubs, b.hubs, contact);
+// Rows built ahead (ahead.js) say what was when they were begun; past() — whether something they are made of has come since: a
+// turn that took them is built once more by the redraw that follows (late: its rows are worth building ahead again)
+const feedNow = () => S.snap.timelines?.[S.cur?.name];
+let start = null, late = false;
+export const begin = () => { start = { ...worldNow(), anew: S.anew, feed: feedNow() }; };
+const past = () => usedAhead() && (S.anew !== start.anew || feedNow() !== start.feed || !sameWorld(start, worldNow()));
 // whether the next build keeps the turns that have not changed: their rows need not be built ahead of it (ahead.js)
-export const steady = () => worldNow().same;
+export const steady = () => !late && !S.anew && sameWorld(world, worldNow());
 function worldSame() {
-  const now = worldNow();
-  world = now.parts;
-  people = now.who;
-  contacts = now.hubs;
+  const now = worldNow(), ok = !S.anew && sameWorld(world, now);
+  world = now;
   S.anew = 0;
-  return now.same;
+  return ok;
 }
 
 // the files the session touched since the last build: an earlier text that names one gets its link now
@@ -62,7 +66,7 @@ function freshFiles() {
 
 // the words of a row that are linked: its text, a caption, a quote, a task's gist, the questions of a card, a thread's request and
 // answer — not a step's input and output, which name files all the time and show no such links
-const words = (it) => [it.text, it.caption, it.md, it.words, it.context, it.quote, it._req?.text, it.hubbus?.body, ...(it.input?.questions || []).map((q) => q?.question)];
+const words = (it) => [it.text, it.caption, it.md, it.words, it.context, it.quote, it._req?.text, it.hubbus?.body, ...(Array.isArray(it.input?.questions) ? it.input.questions : []).map((q) => q?.question)];
 const names = (part, files) => entries(part).some((it) => it.kind !== "tool" && words(it).some((w) => typeof w === "string" && files.some((n) => w.includes(n))));
 const entries = (part) => part.flatMap((x) => (x.kind === "group" ? x.items : [x]));
 // what the rows of a turn are made of; an entry made for one redraw (a hidden message, a thread joined with its answer) — by
@@ -100,16 +104,17 @@ function dueRows(live) {
 // list — the feed's entries in order; begins(x) — a turn begins with it; make(part, first, last, before) — the rows
 // of one turn; before — the kind of the entry above it
 export function byTurns(list, begins, running, make) {
-  const past = aged(), keep = worldSame(), files = freshFiles(), live = liveFeed(), was = turns, due = dueRows(live), parts = [];
+  const old0 = past(), keep = worldSame(), files = freshFiles(), live = liveFeed(), was = turns, due = dueRows(live), parts = [];
   for (const x of list) if (!parts.length || begins(x)) parts.push([x]); else parts.at(-1).push(x);
   turns = new Map();
+  late = old0;
   return parts.flatMap((part, i) => {
     const first = !i, last = i === parts.length - 1, key = `${part[0].kind}:${part[0].seq}`, before = first ? null : parts[i - 1].at(-1).kind, facts = [before, ...factsOf(part)];
     const old = keep && live ? was.get(key) : null;
     if (old && !old.loose && old.first === first && old.last === last && (!last || old.running === running)
         && same(old.facts, facts) && old.nodes.every((n) => n.parentNode === live && !due.has(n))
         && !(files.length && names(part, files))) { turns.set(key, old); return old.nodes; }
-    loose = past || entries(part).some(onItsWay);   // built ahead of what has come since: once more, by the redraw that is to follow
+    loose = old0 || entries(part).some(onItsWay);   // built ahead of what has come since: once more, by the redraw that is to follow
     const nodes = make(part, first, last, before);
     turns.set(key, { facts, first, last, running, nodes: [...nodes], loose });
     return nodes;

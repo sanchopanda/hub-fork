@@ -128,6 +128,33 @@ class FeedRedraw(PageInChrome):
         got = self.page({"eval": go}, {"until": row, "ms": 6000}, {"eval": row}, {"eval": "window.__fired"})
         self.assertEqual((got[-2]["eval"], got[-1]["eval"]), (1, 1), got)
 
+    def test_what_came_while_the_rows_were_built_ahead_is_drawn_by_the_next_redraw(self):
+        # the session's own feed arrives between two portions, on the same snapshot: the rows begun before it must not be kept as
+        # if they knew of it. The row that changes is one already built; and the redraw after it goes in portions as well
+        self.page(*self.chat())
+        go = r"""(() => {
+          const st = window.__st, items = st.S.snap.timelines.maps.filter((x) => x.kind === 'out'), was = items[8].text;
+          window.__fired = 0; window.__ahead = 0;
+          Object.defineProperty(items[8], 'text', {configurable: true, get() {
+            const from = new Error().stack.includes('/ahead.js');
+            if (from) window.__ahead++;
+            if (!window.__fired && from) {
+              window.__fired = 1;
+              st.S.snap.timelines = {...st.S.snap.timelines, maps: [...st.S.snap.timelines.maps]};   // what sync() does: a new list
+              window.__where = 'changed-around';
+              items[0].text = 'changed-around';
+              st.renderSoon();
+            }
+            return was;
+          }});
+          st.S.snap = {...st.S.snap, a_new_part: {}};
+          st.renderSoon();
+          return 1;
+        })()"""
+        row = "document.querySelector('main .feed').textContent.includes('changed-around') ? 1 : 0"
+        got = self.page({"eval": go}, {"until": row, "ms": 6000}, {"eval": f"[{row}, window.__fired]"})
+        self.assertEqual(got[-1]["eval"], [1, 1], got)
+
 
 def load_tests(loader, standard, pattern):   # only its own tests, not the ones inherited from the page
     return unittest.TestSuite(FeedRedraw(name) for name in FeedRedraw.__dict__ if name.startswith("test_"))
