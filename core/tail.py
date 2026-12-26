@@ -6,7 +6,7 @@ import threading
 import time
 
 import platforms
-from core import i18n, journal, reducer, views
+from core import i18n, journal, reducer, tailstart, views
 from core.hold import Hold
 
 
@@ -58,6 +58,9 @@ class Tail:
         self.fresh, self.had, self.published = True, False, False
         self.checkpoint = None
         self.checkpoint_tried = False
+        self.foreign = None     # the reader of a checkpoint of other code: to be made anew (core/tailstart.py)
+        self.renewing = False   # ... and the thread that does it was started
+        self.core_of = None     # the reader whose state was last found to be the core's (adopt_core_state)
         self.adopt_next = 0.0   # monotonic: when the state is compared with the core's next
         self.adopt_misses = 0   # the comparisons in a row that found no usable state file
         self.adopted = 0        # how many times the state was replaced by the core's (adopt_core_state)
@@ -76,13 +79,14 @@ class Tail:
                 pass
         with self.reading:
             started = self._from_core()
-            fed = self._poll() or started
+            fed = tailstart.poll(self) or started
             # the pass from the start, if there was one, is over - if the reader already holds a journal: not "another rotation
             # happened while we were deciding" after a reset and not a new file without a single whole line (otherwise requests would take the empty reset reader)
             self.ready = not self.fresh
             if self.ready and time.monotonic() >= self.adopt_next and self.adopt_core_state(snap):
                 fed = self._publish(True) or fed
-            job = self.checkpoint.capture(self.reader, self.offset, self.ino) if fed and self.ready and self.checkpoint else None
+            job = self.checkpoint.capture(self.reader, self.offset, self.ino, tailstart.foreign(self)) \
+                if fed and self.ready and self.checkpoint else None
         if job:
             self.checkpoint.write(job)   # hashing the journal and writing the file - without holding page requests
         return fed
@@ -149,14 +153,7 @@ class Tail:
     def _poll(self, light=False, settled=None):
         """light - only read the tail (from a page request): rereading the journal from the start (the first read, rotation
         of the wrong file, a language change) is the job of its own thread (run), not of a request."""
-        restored = False
-        if not light and self.checkpoint and not self.checkpoint_tried:
-            self.checkpoint_tried = True
-            saved = self.checkpoint.restore()
-            if saved is not None:
-                saved[0].epoch = self.reader.epoch   # a restarted web invalidates clients' old timeline revisions
-                self.reader, self.offset, self.ino = saved
-                self.fresh, self.had, restored = False, True, True
+        restored = not light and tailstart.restore(self)
         ino = journal.identity(self.path)
         if light and (not self.offset or ino != getattr(self, "ino", ino)):
             return False
@@ -273,6 +270,7 @@ class Tail:
                                               else ADOPT_RETRY)
         if core is journal.AHEAD:
             core = None
+        self.core_of = self.reader if core is not None else self.core_of
         if core is None or core == self.reader.state:
             return False
         self.reader.state = core
@@ -294,6 +292,7 @@ class Tail:
         try:
             while not stop.is_set():
                 self.poll()
+                tailstart.renew(self, stop)
                 stop.wait(every)
         except BaseException as e:   # the thread ends here as it did: the page serves what it had; core_started knows it
             self.failed = repr(e)

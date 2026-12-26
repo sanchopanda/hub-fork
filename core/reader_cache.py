@@ -12,13 +12,14 @@ import tempfile
 import time
 from pathlib import Path
 
-from core import i18n, journal, views
+from core import i18n, journal
 
 FORMAT = 2
 # the file: HMAC-SHA256 of the rest, then MAGIC, the header length (4 bytes), the pickled header (format, code, language,
 # journal identity, offset, prefix hash) and the pickled reader. The reader is pickled under the Tail's read lock (it is
 # mutated under it); the journal prefix hash, the header and the write - outside it, so page requests do not wait on them
 MAGIC = b"HRC2"
+OTHER = "other"   # the code of a reader whose process outlived a source update
 INTERVAL = 300.0
 STORE = os.path.join("cache", "web-reader.pickle")
 
@@ -68,13 +69,20 @@ class Checkpoint:
             self.code = None
 
     def restore(self):
-        from core.tail import _cache_key
+        """(reader, offset, inode) of a checkpoint this very code made of this very journal, else None."""
+        got = self.load()
+        return got[:3] if got and got[3] else None
+
+    def load(self):
+        """(reader, offset, inode, exact) or None. exact - made by this code of this journal, up to offset. Otherwise by
+        other code, or of the journal the present one was rotated from: good to start with (core/tailstart.py)."""
+        from core.tail import _cache_key, _fits
         try:
             # Most new hubs have no checkpoint: no key creation and no second source hash to discover that miss.
             # The hash in __init__ labels the code this process loaded; the one here - that the disk still holds it.
             with open(self.store, "rb") as f:
                 signed = f.read()
-            if self.code is None or code_signature() != self.code:
+            if self.code is None:
                 return None
             secret = _cache_key(self.folder)
             # Authenticate before unpickling: a foreign file must never execute. A view, not a slice: no second copy.
@@ -85,24 +93,28 @@ class Checkpoint:
                 return None
             size = int.from_bytes(body[4:8], "big")
             saved = pickle.loads(body[8:8 + size])
-            if (saved["format"], saved["code"], saved["lang"]) != (FORMAT, self.code, i18n.current()):
+            if (saved["format"], saved["lang"]) != (FORMAT, i18n.current()):
                 return None
+            exact = saved["code"] == self.code == code_signature()
             offset = saved["offset"]
             if type(offset) is not int or offset <= 0:
                 return None
-            if prefix(self.path, offset, saved["identity"]) != saved["prefix"]:
+            if journal.identity(self.path) != saved["identity"][1]:
+                exact = False   # rotated since: the tail goes on into the new journal, or finds that it cannot
+            elif prefix(self.path, offset, saved["identity"]) != saved["prefix"]:
                 return None
             reader = pickle.loads(body[8 + size:])
-            if not isinstance(reader, views.Reader):
+            if not _fits(reader):
                 return None
             # the restored point was just written: the next write - after the interval, not on the first new event
             self.next_write = time.monotonic() + INTERVAL
-            return reader, offset, saved["identity"][1]
+            return reader, offset, saved["identity"][1], exact
         except Exception:  # noqa: BLE001 - optional cache: missing, corrupt, old or unwritable
             return None
 
-    def capture(self, reader, offset, ino):
-        """Under the Tail's read lock: if a write is due - the pickled reader and what it consumed, for write; else None."""
+    def capture(self, reader, offset, ino, foreign=False):
+        """Under the Tail's read lock: if a write is due - the pickled reader and what it consumed, for write; else None.
+        foreign - the reader came from other code and is not made anew yet: it is not saved as this code's."""
         now = time.monotonic()
         if now < self.next_write:
             return None
@@ -114,18 +126,18 @@ class Checkpoint:
         except Exception as e:  # noqa: BLE001 - failure to cache must not stop the journal reader
             _failed(e)
             return None
-        return blob, offset, ino, i18n.current()
+        return blob, offset, ino, i18n.current(), foreign
 
     def write(self, job):
         """Outside the read lock: signs and writes what capture took."""
         from core.tail import _cache_key
-        blob, offset, ino, lang = job
+        blob, offset, ino, lang, foreign = job
         tmp = None
         try:
             # A running process can outlive a source update. Never label its old
-            # in-memory reader with the new source signature.
-            if code_signature() != self.code:
-                return
+            # in-memory reader with the new source signature, nor with its own: it may have
+            # loaded some of the new files since. The next start takes it as other code's.
+            code = self.code if not foreign and code_signature() == self.code else OTHER
             st = os.stat(self.path)
             if st.st_ino != ino:
                 return   # the journal was rotated meanwhile: the next write is under the new one
@@ -134,7 +146,7 @@ class Checkpoint:
                 consumed = prefix(self.path, offset, identity)
             except ValueError:
                 return   # rotated or replaced since the stat: a skip like the one above, not a failure
-            header = pickle.dumps({"format": FORMAT, "code": self.code, "lang": lang, "identity": identity,
+            header = pickle.dumps({"format": FORMAT, "code": code, "lang": lang, "identity": identity,
                                    "offset": offset, "prefix": consumed}, protocol=pickle.HIGHEST_PROTOCOL)
             head = MAGIC + len(header).to_bytes(4, "big") + header
             mac = hmac.new(_cache_key(self.folder), head, hashlib.sha256)
