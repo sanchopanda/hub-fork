@@ -222,16 +222,17 @@ class Reader:
         return snapcut.records(st, [m for m in found if m], MESSAGE_LABELS)
 
     def timeline(self, name, since=0, epoch=None):
-        """Timeline rows changed after edit since; full — the whole live timeline (since 0, another reader)."""
+        """Timeline rows changed after edit since, wherever in the live timeline they are: with only the newest ones looked
+        at, a page back after more rows than that had a hole in its feed, and a step above them never ended there.
+        full — the newest SNAPSHOT_TAIL rows as they are (since 0, another reader, more new rows than are kept here)."""
         line = self.timelines.get(name) or []
-        full = not since or epoch != self.epoch or since > self.rev
-        tail = [it for it in line[-SNAPSHOT_TAIL:] if not quiet_line(it)]   # developer-only service rows — only hub show
-        items = tail if full else [it for it in tail if it.get("rev", 0) > since]
+        rows = [it for it in line if not quiet_line(it)]   # developer-only service rows — only hub show; they take no place among the newest
+        full = not 0 < since <= self.rev or epoch != self.epoch or snapcut.outrun(line, rows, since, self.limit)
+        items = rows[-SNAPSHOT_TAIL:] if full else [it for it in rows if it.get("rev", 0) > since]
         # an empty live timeline does not mean "nothing earlier": the journal may have started with a rotation, and the session history lies in the archive (10-13)
         known = bool(line) or (self.state["sessions"].get(name) or {}).get("state") not in (None, "removed")
         # earlier — only if there is something to show there: the page does not get developer-only service rows
-        older = known and (name not in self.born or name in self.cut
-                           or any(not quiet_line(it) for it in line[:-SNAPSHOT_TAIL]))
+        older = known and (name not in self.born or name in self.cut or len(rows) > SNAPSHOT_TAIL)
         return {"epoch": self.epoch, "rev": self.tl_rev.get(name, 0), "full": full, "older": older,
                 "items": json.loads(json.dumps(items, ensure_ascii=False)), "messages": self.message_records(items)}
 

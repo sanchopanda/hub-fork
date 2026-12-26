@@ -22,6 +22,14 @@ def messages(rows):
     return [m for m in rows if m["id"] not in old]
 
 
+def outrun(line, shown, edit, limit):
+    """Whether a page that knows live timeline line up to this edit has no row in common with it: the timeline is full
+    (cut to limit) and every row is newer, so rows between the two are gone from here - added to the page's, it would
+    leave a hole. A short timeline (a renamed session's, one emptied by a rotation) was not cut: nothing is missing.
+    shown — the rows of it a page gets: with none (service rows alone) the page keeps what it has, not an empty feed."""
+    return bool(shown) and len(line) >= limit and all(it.get("rev", 0) > edit for it in line)
+
+
 def records(st, rows, labels):
     """The delivery records of these messages as the page reads them (the snapshot's messages, the feed's own records);
     labels — views.MESSAGE_LABELS."""
