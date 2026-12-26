@@ -31,7 +31,10 @@ export function dropMark(name, p) {
   if (!p.label) return;
   S.drafts[name] = withoutMark(S.drafts[name] || "", p);
   const ta = taOf(name);
-  if (ta) ta.value = S.drafts[name];
+  if (!ta) return;
+  ta.value = S.drafts[name];
+  // the text a pick took out of a card's field keeps the mark too (cards.js yieldText): it must not come back with it
+  if (ta.dataset.held) ta.dataset.held = withoutMark(ta.dataset.held, p);
 }
 
 // The browser hands a folder over as a file with no content: Safari with size 0, Chrome with the folder's size on disk,

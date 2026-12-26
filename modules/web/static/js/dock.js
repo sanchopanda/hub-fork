@@ -2,7 +2,7 @@
 import { el, elapsed, lookSig, placeNodes, SPIN } from "./dom.js";
 import { slotNodes } from "./ext.js";
 import { S, isRunner, renderPane, sessionName } from "./state.js";
-import { answered, askCard, permCard, specCard, toolCard } from "./cards.js";
+import { ownText, answered, askCard, permCard, specCard, toolCard } from "./cards.js";
 import { dictationIn } from "./dictate.js";
 import { needsOwner } from "./sidebar.js";
 import { numberDlg, STOPPABLE } from "./dialogs.js";
@@ -59,7 +59,7 @@ const frozen = new Map();   // card key -> node, until "Close" or "To the input 
 function typed(card) {
   // never a secret's value or login (secretcard.js): a frozen card's words can be moved to the message field
   return [...card.querySelectorAll("textarea, input[type=text]")].filter((x) => !x.closest(".secret-field"))
-    .map((x) => x.value.trim())
+    .map((x) => ownText(x).trim())
     .concat([...card.querySelectorAll(".dictate-note[data-said]")].map((x) => x.dataset.said))   // dictated, not inserted
     .filter(Boolean).join("\n\n");
 }
@@ -94,7 +94,10 @@ function freeze(s, k, card) {
   // (the microphone hides itself afterwards, the text does not go into the frozen field — dictate.js)
   const dictation = (x) => x.matches(".dictate") || !!x.closest(".dictate-note");
   for (const x of card.querySelectorAll("input, textarea, button")) {
-    if (x.matches("textarea, input[type=text]")) x.readOnly = true;   // the text can still be selected and copied
+    if (x.matches("textarea, input[type=text]")) {
+      x.readOnly = true;   // the text can still be selected and copied
+      if (x.dataset.held) { x.value = ownText(x); delete x.dataset.held; }
+    }
     else if (!dictation(x)) x.disabled = true;
   }
   for (const b of card.querySelectorAll(".btns, .card-x, .other-row .btn")) if (!dictation(b)) b.hidden = true;
@@ -225,8 +228,7 @@ export function ownerCards(s) {
     const mine = !!on && c.dataset.key === "card:" + on, b = c.querySelector(".card-aim");
     // the aim left a one-question card by any way (a reply, another feed's card): its waiting pick is unmarked, so a
     // tap on the same option answers again
-    if (!mine && c.classList.contains("aimed") && c.classList.contains("instant") && !c.dataset.sending)
-      for (const x of c.querySelectorAll("input[type=radio]:checked")) x.checked = false;
+    if (!mine && c.classList.contains("aimed") && c.classList.contains("instant") && !c.dataset.sending) c.__unpick();
     c.classList.toggle("aimed", mine);
     if (b) {
       const k = c.dataset.key.slice(5);
