@@ -12944,7 +12944,11 @@ class PageInChrome(test_web.WebTest):
         sidebar = "document.querySelector('#limbar .limplate[data-provider=opencode]').textContent"
         cap = "document.querySelector('.eng-dlg .eng-prov:nth-child(4) .eng-lim:not(.eng-bal)').textContent"
         shots = os.environ.get("HUB_TEST_SHOTS")
-        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a"}, {"until": "document.querySelector('#limbar .limbal')", "ms": 8000},
+        # the balances are drawn before the server has read the test's journal: wait for the last fact (the tokens) and
+        # for the session whose model menu is clicked
+        ready = ("document.querySelector('#limbar .limplate[data-provider=opencode]')?.title.includes('tokens') "
+                 "&& !!document.querySelector('#limbar .limbal') && !!document.querySelector('.stat-mod .menu-btn')")
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a"}, {"until": ready, "ms": 8000},
                         {"eval": plate}, {"eval": others}, {"eval": sidebar},
                         *([{"shot": os.path.join(shots, "opencode-sidebar.png"), "width": 1300, "height": 800}] if shots else []),
                         {"eval": "(document.querySelector('.stat-mod .menu-btn').click(), 1)"}, {"sleep": 300},
@@ -12984,7 +12988,10 @@ class PageInChrome(test_web.WebTest):
         self.ev("session.started", "central", session_id="s-hub")
         head = ("JSON.stringify([document.querySelector('#limbar .limhead')?.textContent || null, document.querySelector('#limbar .limhead')?.getAttribute('aria-expanded'), "
                 "document.querySelectorAll('#limbar .limplate').length, document.querySelector('#limbar').getBoundingClientRect().height])")
-        got = self.page({"go": f"http://127.0.0.1:{self.port}/"}, {"until": "document.querySelector('#limbar .limhead')", "ms": 8000}, {"eval": head},
+        # the head is drawn before the server has read the test's journal: wait for Claude's percent and the hub's session
+        ready = ("document.querySelector('#limbar .limplate[data-provider=claude] .limp')?.textContent === '62%' "
+                 "&& document.querySelector('#limbar .limplate[data-provider=claude] .limcount')?.textContent === '1'")
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/"}, {"until": ready, "ms": 8000}, {"eval": head},
                         {"eval": "(document.querySelector('#limbar .limhead').click(), 1)"}, {"sleep": 300}, {"eval": head},
                         {"go": f"http://127.0.0.1:{self.port}/"}, {"until": "document.querySelector('#limbar .limhead')", "ms": 8000}, {"eval": head},
                         {"eval": "(document.querySelector('#limbar .limhead').click(), 1)"}, {"sleep": 300}, {"eval": head})
@@ -13040,8 +13047,12 @@ class PageInChrome(test_web.WebTest):
         toggle = {"eval": "document.querySelector('#limbar .limhead').click(); 1"}
         shots = os.environ.get("HUB_TEST_SHOTS") or self.state
         shot = lambda name, width: {"shot": os.path.join(shots, name + ".png"), "width": width, "height": 844}
-        got = self.page({"go": f"http://127.0.0.1:{self.port}/"},
-                        {"until": "document.querySelector('#limbar .limplate[data-provider=opencode] .limbal')"},
+        # the balances are drawn before the server has read the test's journal: wait for the counts too (Antigravity's is
+        # 2 until the executors are stopped, the last facts)
+        ready = (f"(() => {{ const n = JSON.parse({counts}); "
+                 "return !!document.querySelector('#limbar .limplate[data-provider=opencode] .limbal') "
+                 "&& ['claude', 'codex', 'opencode'].every((p) => n[p] > 0) && n.agy === '0'; })()")
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/"}, {"until": ready, "ms": 8000},
                         {"eval": counts}, {"eval": "document.querySelector('.limcount')?.title"}, shot("limits-expanded", 1300),
                         toggle, {"eval": summary}, shot("limits-folded", 1300))
         self.assertEqual(json.loads(got[2]["eval"]), {"claude": "1", "codex": "1", "agy": "0", "opencode": "1"})
@@ -13119,7 +13130,8 @@ class PageInChrome(test_web.WebTest):
                   "[e.dataset.provider, e.querySelector('.limcount').textContent]))")
         shot = {"shot": os.path.join(os.environ.get("HUB_TEST_SHOTS") or self.state, "limits-switch-claude.png"),
                 "width": 1300, "height": 844}
-        got = self.page({"go": f"http://127.0.0.1:{self.port}/"}, {"until": "document.querySelector('#limbar .limhead')"},
+        # the plates are drawn with zeroes before the server has read the test's journal: wait for the session's count
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/"}, {"until": f"({counts}).codex === '1'", "ms": 8000},
                         {"eval": counts}, toggle, {"eval": summary}, shot)
         self.assertEqual(got[2]["eval"], {"claude": "0", "codex": "1", "agy": "0", "opencode": "0"})
         self.assertEqual(got[4]["eval"], "Claude 62%")
@@ -13163,7 +13175,9 @@ class PageInChrome(test_web.WebTest):
     def test_the_limit_plates_are_only_for_the_installed_engines(self):
         self.installed_only("claude", "agy")
         self.ev("session.requested", "a", session_id="s-a", cwd="/w", channel="cli", owner=True)   # a new fact: the snapshot is made anew
-        got = self.page({"go": f"http://127.0.0.1:{self.port}/"}, {"until": "document.querySelector('#limbar .limplate')", "ms": 8000},
+        # the server's first snapshot may be older than the patch above and show all four: wait for two
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/"},
+                        {"until": "document.querySelectorAll('#limbar .limplate').length === 2", "ms": 8000},
                         {"eval": "JSON.stringify([...document.querySelectorAll('#limbar .limplate')].map((e) => e.dataset.provider))"})
         self.assertEqual(json.loads(got[-1]["eval"]), ["claude", "agy"])
 
@@ -28012,13 +28026,15 @@ class CleanTheme(PageInChrome):
         check = ("[...document.querySelectorAll('label.opt')].find((l) => l.textContent.startsWith('Waiting for you square'))"
                  "?.querySelector('input')")
         shown = "getComputedStyle(document.getElementById('wpill')).display"
+        # before the tick the question has to be on the page (the core unhides the pill then): the server may read it late
         got = self.page({"go": "about:blank", "look": None}, {"local": {"hub.settingsTab": "theme", "hub.opt.core:clean": "{}"}},
-                        self.go("#/settings"), {"wait": "Waiting for you square"}, {"sleep": 800}, {"eval": f"({check}).click(), 1"},
+                        self.go("#/settings"), {"wait": "Waiting for you square"},
+                        {"until": "!document.getElementById('wpill').hidden", "ms": 8000}, {"sleep": 800}, {"eval": f"({check}).click(), 1"},
                         {"until": "document.documentElement.classList.contains('th-clean-waitbox')", "ms": 8000}, {"eval": shown},
                         {"eval": f"({check}).click(), 1"},
                         {"until": "!document.documentElement.classList.contains('th-clean-waitbox')", "ms": 8000}, {"eval": shown})
-        self.assertTrue(got[6]["until"] and got[9]["until"], got)
-        self.assertEqual((got[7]["eval"], got[10]["eval"]), ("flex", "none"), got)
+        self.assertTrue(got[7]["until"] and got[10]["until"], got)
+        self.assertEqual((got[8]["eval"], got[11]["eval"]), ("flex", "none"), got)
 
     def test_the_clean_options_sit_under_the_chosen_clean_row_and_nowhere_else(self):
         # owner (17.11): a theme carries its own settings next to it; with another theme chosen, Clean's are not shown
