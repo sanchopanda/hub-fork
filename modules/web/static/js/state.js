@@ -1,5 +1,6 @@
 // Shared page state and re-rendering. All modules read and change it here, not in their own copies.
 import { t } from "./i18n.js";
+import { drop, nextTask, withRows } from "./ahead.js";
 export const S = {
   snap: null,          // core snapshot from /api/stream
   unread: [],          // plugins: (session, snapshot) → "unread" instead of the core (hub.addUnread)
@@ -194,7 +195,8 @@ export const crewNote = (s, n) => (n && !s.label_crew ? t("web.state.crew_note",
 
 let renderer = () => {};
 let paneRenderer = () => {};
-export function onRender(fn, pane) { renderer = fn; paneRenderer = pane || fn; }
+let live = null;   // {ahead, chat, rest}: the parts of a redraw the hub asked for (renderSoon)
+export function onRender(fn, pane, parts) { renderer = fn; paneRenderer = pane || fn; live = parts; }
 // a redraw for an action (a click, a page of the past arriving) used to put the whole feed in anew, and a selection in the
 // feed went with it. The feed keeps its unchanged rows now (main.js mergeFeed): the selection would stay and hold the live
 // snapshots back as long as it is there (renderLive) — a click on "More" or a step left the page standing still. It goes
@@ -202,6 +204,8 @@ export function onRender(fn, pane) { renderer = fn; paneRenderer = pane || fn; }
 export function render() {
   if (!S.snap) return;
   dropFeedSelection();
+  notSoon();
+  noParts();
   renderer();
 }
 // An action that only changes the open chat (a menu, a fold, a step, a quote, the send button) redraws the chat and not
@@ -210,7 +214,9 @@ export function render() {
 export function renderPane() {
   if (!S.snap) return;
   dropFeedSelection();
+  const cut = noParts();
   paneRenderer();
+  if (cut) renderSoon();   // the hub's redraw was under way: the list is still to be drawn
 }
 function dropFeedSelection() {
   // a text field has a selection of its own (a radio or a box in a card has not)
@@ -263,18 +269,19 @@ function released() {
   pressedAt = 0;
   if (!pressHeld) return;
   clearTimeout(pressTimer);
-  pressTimer = setTimeout(renderLive, AFTER_RELEASE_MS + 10);   // not at once: the click of this release is still to be delivered
+  pressTimer = setTimeout(renderSoon, AFTER_RELEASE_MS + 10);   // not at once: the click of this release is still to be delivered
 }
 document.addEventListener("pointerdown", () => { pressedAt = Date.now(); }, true);
 document.addEventListener("pointerup", released, true);
 document.addEventListener("pointercancel", released, true);
 addEventListener("blur", released);
-export function renderLive() {
+export function renderLive() { unheld(() => { noParts(); renderer(); }); }
+function unheld(draw) {
   if (!S.snap) return;
   if (pressing()) {
     pressHeld = true;
     clearTimeout(pressTimer);
-    pressTimer = setTimeout(renderLive, holdEnd() - Date.now() + 10);   // the release moves this up; if it never comes — redraw anyway
+    pressTimer = setTimeout(renderSoon, holdEnd() - Date.now() + 10);   // the release moves this up; if it never comes — redraw anyway
     return;
   }
   clearTimeout(pressTimer);
@@ -290,11 +297,52 @@ export function renderLive() {
   if (scrolling() && (!scrollHeld || Date.now() - scrollHeld < SCROLL_HOLD_MS)) {
     scrollHeld ||= Date.now();
     clearTimeout(scrollTimer);
-    scrollTimer = setTimeout(renderLive, SCROLL_IDLE);
+    scrollTimer = setTimeout(renderSoon, SCROLL_IDLE);
     return;
   }
   held = 0;
   scrollHeld = 0;
-  renderer();
+  draw();
 }
-document.addEventListener("selectionchange", () => { if (held && !selecting()) renderLive(); });
+// What the hub sent (a patch, a feed that arrived) is drawn once per frame: on a busy machine several come one after another,
+// and each used to redraw the whole page while a click waited behind them. The data is taken at once, only the drawing
+// waits; an action of the owner draws it all at once (render). A tab in the background has no frames: the timer
+const NO_FRAME_MS = 200;
+let soonFrame = 0, soonTimer = 0;
+function notSoon() { cancelAnimationFrame(soonFrame); clearTimeout(soonTimer); soonTimer = 0; }
+// And it is drawn in parts, each a task of its own, so that a click or a key waits for one part and not for all of them: the
+// rows of the feed ahead (ahead.js), the chat, then the list. What comes meanwhile is drawn after them, not instead of
+// them: otherwise a busy hub would never be drawn
+let turn = 0, busy = false, more = false;
+function noParts() { const was = busy; turn++; busy = more = false; drop(); return was; }
+// a part that was held or failed gives the page back: what came meanwhile is drawn anew, and so is the next update
+function stopParts() { const again = more; noParts(); if (again) renderSoon(); }
+function inParts() {
+  if (!S.snap) return;
+  if (!live || pressing() || selecting() || scrolling()) return renderLive();
+  const mine = ++turn;
+  busy = true;
+  more = false;
+  const part = (draw) => {
+    if (mine !== turn) return;
+    let drew = false;
+    try { unheld(() => { draw(); drew = true; }); } finally { if (!drew) stopParts(); }   // held: its timer draws everything later
+  };
+  const chat = () => part(() => {
+    withRows(live.chat);
+    nextTask(() => part(() => {
+      live.rest();
+      busy = false;
+      if (more) renderSoon();
+    }));
+  });
+  try { live.ahead(chat); } catch (e) { stopParts(); throw e; }
+}
+export function renderSoon() {
+  if (busy) { more = true; return; }
+  if (soonTimer) return;
+  const draw = () => { notSoon(); inParts(); };
+  soonFrame = requestAnimationFrame(draw);
+  soonTimer = setTimeout(draw, NO_FRAME_MS);
+}
+document.addEventListener("selectionchange", () => { if (held && !selecting()) renderSoon(); });

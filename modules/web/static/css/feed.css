@@ -31,26 +31,26 @@
 .row.out > .b > .byline { margin-bottom: var(--space-1); }
 /* session reply: name, time and "Reply" on one line above the text (saves vertical space — a one-line reply used
    to take 97 px: the time and "Reply" each had a line of their own) */
-.row.out > .b:has(> .byline) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--space-2);
+.row.out > .b.has-byline { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--space-2);
   align-items: baseline; width: fit-content; max-width: 100%; }   /* as wide as the message: "Reply" stands at its right edge, not at the feed's */
 /* by a variable of the message, not ":has(> .byline) > *": a :has() rule that ends in "any element" makes the browser restyle
    the whole page on every node put into it (tests/test_web_restyle.py) */
 .row.out > .b { --out-col: auto; }
-.row.out > .b:has(> .byline) { --out-col: 1 / -1; }
+.row.out > .b.has-byline { --out-col: 1 / -1; }
 .row.out > .b > * { grid-column: var(--out-col); }
-.row.out > .b:has(> .byline) > .byline { grid-column: 1; grid-row: 1; margin-bottom: 0; }
-.row.out > .b:has(> .byline) > .meta { grid-column: 2; grid-row: 1; }
-.row.out > .b:has(> .byline) > .reply-btn { grid-column: 3; grid-row: 1; margin-top: 0; }
+.row.out > .b.has-byline > .byline { grid-column: 1; grid-row: 1; margin-bottom: 0; }
+.row.out > .b.has-byline > .meta { grid-column: 2; grid-row: 1; }
+.row.out > .b.has-byline > .reply-btn { grid-column: 3; grid-row: 1; margin-top: 0; }
 /* "Reaction" (the reactions module) takes a fourth column; without it the grid stays as it was */
-.row.out > .b:has(> .byline):has(> .react-add) { grid-template-columns: auto minmax(0, 1fr) auto auto; }
-.row.out > .b:has(> .byline) > .react-add { grid-column: 4; grid-row: 1; margin-top: 0; }
+.row.out > .b.has-byline.has-react { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+.row.out > .b.has-byline > .react-add { grid-column: 4; grid-row: 1; margin-top: 0; }
 /* "Copy" stands before "Reply", which keeps the right edge: one more column, and the reaction moves one further */
-.row.out > .b:has(> .byline):has(> .copy-btn) { grid-template-columns: auto minmax(0, 1fr) auto auto; }
-.row.out > .b:has(> .byline):has(> .copy-btn):has(> .react-add) { grid-template-columns: auto minmax(0, 1fr) auto auto auto; }
-.row.out > .b:has(> .byline) > .copy-btn { grid-column: 3; grid-row: 1; margin-top: 0; }
-.row.out > .b:has(> .byline):has(> .copy-btn) > .reply-btn { grid-column: 4; }
-.row.out > .b:has(> .byline):has(> .copy-btn) > .react-add { grid-column: 5; }
-.row.out:has(> .b > .byline) > .g { visibility: hidden; }   /* the author's name already says whose line it is: no dot needed, the space stays */
+.row.out > .b.has-byline.has-copy { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+.row.out > .b.has-byline.has-copy.has-react { grid-template-columns: auto minmax(0, 1fr) auto auto auto; }
+.row.out > .b.has-byline > .copy-btn { grid-column: 3; grid-row: 1; margin-top: 0; }
+.row.out > .b.has-byline.has-copy > .reply-btn { grid-column: 4; }
+.row.out > .b.has-byline.has-copy > .react-add { grid-column: 5; }
+.row.out.has-byline > .g { visibility: hidden; }   /* the author's name already says whose line it is: no dot needed, the space stays */
 .clamp { overflow: hidden; }   /* the height comes from feed.js (foldTall): half of two thirds of the feed */
 .clamp-more { font: var(--text-xs)/1.55 var(--font); }
 /* group row: messages sessions send to each other, collapsed in place ("Brief") */
@@ -299,7 +299,7 @@
 .linkbtn:hover { text-decoration: underline; }
 /* "Copy" and "Reply" under a session reply — quiet, visible on hover (always on a phone) */
 .row.out > .b > :is(.copy-btn, .reply-btn, .react-add) { font: var(--text-xs)/1.55 var(--font); margin-top: var(--space-1); opacity: 0; }
-.row.out > .b:not(:has(> .byline)) > .copy-btn + .reply-btn { margin-inline-start: var(--space-3); }   /* on the name line the grid's column gap parts them */
+.row.out > .b:not(.has-byline) > .copy-btn + .reply-btn { margin-inline-start: var(--space-3); }   /* on the name line the grid's column gap parts them */
 .row.out:hover > .b > :is(.copy-btn, .reply-btn, .react-add), .row.out > .b > :is(.copy-btn, .reply-btn, .react-add):focus-visible { opacity: 1; }
 @media (hover: none) { .row.out > .b > :is(.copy-btn, .reply-btn, .react-add) { opacity: 1; } }
 /* "Copy" in the line of a reply from another session, before "Reply to …" as everywhere: quiet until hovered, like the others */
@@ -317,10 +317,10 @@
 .row:is(.mine, .answer) > .b > :is(.copy-btn, .reply-btn) { font: var(--text-xs)/1.55 var(--font); opacity: 0; }
 .row.mine > .b > .reply-btn { display: block; width: fit-content; margin-inline-start: auto; }   /* its own line at the end, not glued to the text */
 /* "Copy" on that line before "Reply": both float to the end ("Reply" first, so it keeps the very end) under the words */
-.row.mine > .b:has(> .copy-btn) { display: flow-root; }
-.row.mine > .b:has(> .copy-btn) > .own-text { display: block; }
-.row.mine > .b:has(> .copy-btn) > :is(.copy-btn, .reply-btn) { float: inline-end; display: inline; margin-inline-start: var(--space-3); }
-.row.mine > .b:has(> .copy-btn) > .reactions { clear: both; display: flex; width: fit-content; }   /* a block clears the floats: its own line under them */
+.row.mine > .b.has-copy { display: flow-root; }
+.row.mine > .b.has-copy > .own-text { display: block; }
+.row.mine > .b.has-copy > :is(.copy-btn, .reply-btn) { float: inline-end; display: inline; margin-inline-start: var(--space-3); }
+.row.mine > .b.has-copy > .reactions { clear: both; display: flex; width: fit-content; }   /* a block clears the floats: its own line under them */
 /* the answer row keeps one line: the link follows the text instead of taking a row of its own under every answer */
 .row.answer > .b { display: block; }
 .row.answer > .b > .reply-btn { margin-inline-start: var(--space-2); }

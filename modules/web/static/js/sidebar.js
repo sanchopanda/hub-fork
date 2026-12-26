@@ -419,7 +419,7 @@ function forkToggle(s, mine, queued = []) {
   const wants = mine.some((f) => waitsOwner(f) || f.attention);       // waits for your action
   const fresh = mine.some((f) => f.unread);                           // something new arrived
   const working = mine.filter((f) => f.status === "working").length;
-  const tog = el("button", "fork-toggle" + (wants && !open ? " wants" : ""));
+  const tog = el("button", "fork-toggle" + (open ? "" : wants ? " wants" : fresh ? " fresh" : ""));
   tog.type = "button";
   tog.setAttribute("aria-expanded", String(open));
   tog.title = [t("web.sidebar.fork_count", { count: mine.length }), working ? t("web.sidebar.fork_working", { count: working }) : "",
@@ -445,7 +445,7 @@ function queueRow(q, up) {
   const li = el("li");
   const b = el("div", "srow queued");
   const g = el("span", "glyph", "·");
-  g.dataset.s = "queued";
+  g.dataset.s = b.dataset.look = "queued";
   g.setAttribute("aria-hidden", "true");
   const txt = el("span", "txt"), nm = el("span", "nm", shortName(q.name, up.name));
   const av = avatar(up);   // an executor takes the icon of whoever started it — a queued one too
@@ -490,7 +490,7 @@ function sessionRow(s, forks = [], under = null, queued = []) {
   const crew = crewOf(s).length;
   const look = s.state === "held" ? "held" : s.state === "absent" ? "absent" : crew ? "busy" : LOOK[s.status] || "idle";
   const g = el("span", "glyph" + (look === "busy" ? " spin" : ""), GLYPH[look]);
-  g.dataset.s = look;
+  g.dataset.s = b.dataset.look = look;   // the row carries its sign too (data-look, data-mark, data-av): the styles read them there, a `:has()` on every row made any change of the page slow
   g.setAttribute("aria-hidden", "true");
   const txt = el("span", "txt");
   // the session name as is (not the task text); the task goes into the tooltip, and for a sleeping executor — whose
@@ -500,7 +500,7 @@ function sessionRow(s, forks = [], under = null, queued = []) {
   nm.title = (s.role === "agent" || task) && s.about ? `${s.name} — ${s.about}` : s.name;
   const av = avatar(s);
   if (av) {
-    nm.prepend(iconButton(avatarNode(av), s.name), document.createTextNode(" "));
+    nm.prepend(iconButton(avatarNode(av), s.name), document.createTextNode(" ")); b.dataset.av = "1";
   }
   // what exactly runs in the background and for how long (otherwise it is unclear what the session is doing): its own
   // helper agents as a count and their model ("3 helpers · <model>" — they are not rows of the list), then commands
@@ -645,7 +645,7 @@ function sessionRow(s, forks = [], under = null, queued = []) {
   b.classList.toggle("unread", !!fresh);
   b.classList.toggle("blocked", !!waitsOwner(s));            // stopped without you: a colored edge and a red tag
   b.classList.toggle("rest", resting(s));
-  if (waitsOwner(s)) { const w = el("span", "tag", t("web.sidebar.tag_waits")); w.title = t("web.sidebar.tag_waits_title"); b.append(w); }
+  if (waitsOwner(s)) { const w = el("span", "tag", t("web.sidebar.tag_waits")); w.title = t("web.sidebar.tag_waits_title"); b.append(w); b.dataset.mark = "tag"; }
   else if (guess) {
     // a click on the tag dismisses it and doesn't open the session
     const tag = el("span", "tag soft dismiss", t("web.sidebar.tag_guess"));
@@ -661,9 +661,9 @@ function sessionRow(s, forks = [], under = null, queued = []) {
     };
     tag.addEventListener("click", off);
     tag.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") off(e); });
-    b.append(tag);
+    b.append(tag); b.dataset.mark = "soft";
   }
-  else if (fresh) { const d = el("span", "dot"); d.title = t("web.sidebar.dot_title"); b.append(d); }
+  else if (fresh) { const d = el("span", "dot"); d.title = t("web.sidebar.dot_title"); b.append(d); b.dataset.mark = "dot"; }
   b.append(...slotNodes("sidebar.session", { session: s }).map(stand));   // plugin badges on the session row: a node already in the page stays there (reconcile.js)
   // everything right of the name is for the caption; a parent of executors also has a twin column of the counter (::after)
   if (smart()) b.style.setProperty("--lb-span", `span ${b.children.length - 1 + (li.classList.contains("has-forks") ? 1 : 0)}`);

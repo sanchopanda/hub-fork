@@ -988,10 +988,10 @@ export function hubsGroup(open, fold, kept = null) {
     if (n) sub.push(t("web.bus.n_new", { count: n }));
     if (c.waiting) sub.push(t("web.bus.n_waiting", { count: c.waiting }));
     const txt = el("span", "txt"), g = el("span", "glyph", "↔");
-    g.dataset.s = c.verified ? "idle" : "dialog";
+    g.dataset.s = a.dataset.look = c.verified ? "idle" : "dialog";
     txt.append(el("span", "nm", c.label), el("span", "lb", sub.join(" · ")));
     a.append(g, txt);
-    if (fresh(c, marks)) a.append(el("span", "dot"));
+    if (fresh(c, marks)) { a.append(el("span", "dot")); a.dataset.mark = "dot"; }
     li.append(a);
     ul.append(li);
   }

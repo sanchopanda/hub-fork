@@ -50,9 +50,9 @@ test("the open picker is not pinned to the corner", () => {
 const root = path.join(import.meta.dirname, "..", "..", "modules", "web", "static", "clean");
 
 test("the corner buttons are placed in the message block, the avatar keeps its column", () => {
-  assert.match(rule("html.th-clean .row > .b:has(> .reply-btn)"), /position: relative/);
-  assert.match(rule("html.th-clean .row > .b:has(> .reply-btn) > .byline .av"), /inset-inline-start: calc\(-32px - 12px\)/);
-  const box = rule("html.th-clean .row > .b > .reply-box > .meta:has(> .reply-btn)");   // a reply to you: the box is feed-wide
+  assert.match(rule("html.th-clean .row > .b.has-reply"), /position: relative/);
+  assert.match(rule("html.th-clean .row > .b.has-reply > .byline .av"), /inset-inline-start: calc\(-32px - 12px\)/);
+  const box = rule("html.th-clean .row > .b > .reply-box > .meta.has-reply");   // a reply to you: the box is feed-wide
   assert.match(box, /position: relative/);
   assert.match(box, /max-width: calc\(var\(--measure\) \* 14 \/ 12\)/);
   assert.match(box, /padding-inline-end: 28px/);
@@ -60,8 +60,8 @@ test("the corner buttons are placed in the message block, the avatar keeps its c
 
 test("the name row keeps the buttons' room as an empty last column, so the time stays right after the name", () => {
   // 20 + the 8 column gap = 28 for Reply, twice that with Reaction; a padding on the name would push the time away from it
-  assert.match(rule("html.th-clean .row.out > .b:has(> .byline):has(> .reply-btn)"), /grid-template-columns: auto minmax\(0, 1fr\) 20px;/);
-  assert.match(rule("html.th-clean .row.out > .b:has(> .byline):has(> .reply-btn ~ .react-add)"),
+  assert.match(rule("html.th-clean .row.out > .b.has-byline.has-reply"), /grid-template-columns: auto minmax\(0, 1fr\) 20px;/);
+  assert.match(rule("html.th-clean .row.out > .b.has-byline.has-reply.has-react"),
     /grid-template-columns: auto minmax\(0, 1fr\) 20px 20px;/);
   assert.doesNotMatch(css, /> \.byline \{ padding-inline-end/);
 });

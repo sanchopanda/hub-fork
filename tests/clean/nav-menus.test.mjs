@@ -68,7 +68,7 @@ test("paused is a soft yellow badge, ended a gray one, both 12/16 gray words", (
 
 test("Settings in the ☰ menu: red dot and the words when there is no connection; ☰ itself does not turn blue", () => {
   assert.match(rule('html.th-clean #conn .glyph .dot[data-s="off"]'), /background: var\(--c-alert\)/);
-  assert.match(rule('html.th-clean .nav-pop #conn:has(.dot[data-s="off"]) .lb'), /display: inline/);
+  assert.match(rule('html.th-clean .nav-pop #conn.nav[data-net="off"] .lb'), /display: inline/);
   assert.match(rule('html.th-clean .navmenu[aria-current="true"]'), /color: var\(--c-t1\)/);
 });
 

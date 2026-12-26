@@ -1,6 +1,6 @@
 // Connection to the page's server: the live core snapshot (SSE) and actions (POST with the X-Hub header).
 import { $, icon, kit } from "./dom.js";
-import { S, renderLive, keepMsgs } from "./state.js";
+import { S, renderLive, renderSoon, keepMsgs } from "./state.js";
 import { staleVersion } from "./updates.js";
 import { adopt, retryFailed, sync } from "./timeline.js";
 import { t, bare } from "./i18n.js";
@@ -103,7 +103,7 @@ export function account() {
   const warn = S.connOk ? (S.snap?.plugins || []).filter((p) => p.warning && !p.disabled).length : 0;
   if (warn) notes.push(t("web.api.note_plugins", { count: warn }));
   const state = S.connOk === undefined ? "wait" : !S.connOk ? "off" : notes.length ? "warn" : "ok";
-  b.querySelector(".dot").dataset.s = state;
+  b.dataset.net = b.querySelector(".dot").dataset.s = state;
   const m = $("navmenu")?.querySelector(".dot");
   if (m) m.dataset.s = state;
   const ic = b.querySelector(".icon"), want = kit.icons.account || "";   // the account icon — a theme may have its own
@@ -138,6 +138,7 @@ addEventListener("pageshow", (e) => { if (e.persisted) { resume(); if (!es) conn
 const HIDDEN_MS = 30000;
 let idle = false, hiding = null, behind = false;
 let seenMsgs = null;   // the snapshot's messages last kept in S.msgs (take)
+let drawn = false;   // the first snapshot has been drawn
 export const caughtUp = () => !behind;
 function letGo() {
   hiding = null;
@@ -216,7 +217,8 @@ export function connect() {
     applyUnread();
     adopt(S.snap);  // the stream has no feeds — only the ones the page already knows (timeline.js)
     if (reloadIfUpdated()) return;
-    renderLive();   // do not break the text selection (state.js)
+    // the first one at once, the next ones once per frame; neither breaks the text selection (state.js)
+    if (drawn) renderSoon(); else { renderLive(); drawn = true; }
     sync(S.cur?.name || S.selected);   // without #/s/... the hub is shown — load its feed (otherwise "Loading the feed..." hung forever)
   };
   es.addEventListener("snapshot", (e) => { S.snap = JSON.parse(e.data); take(); });

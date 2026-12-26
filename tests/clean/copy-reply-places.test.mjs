@@ -8,7 +8,7 @@ import path from "node:path";
 const css = fs.readFileSync(path.join(import.meta.dirname, "..", "..", "modules", "web", "static", "clean", "clean.css"), "utf8");
 
 test("the name line of a reply to you leaves room for \"Reply\" and \"Copy\"", () => {
-  const sel = "html.th-clean .row > .b > .reply-box > .meta:has(> .copy-btn)";
+  const sel = "html.th-clean .row > .b > .reply-box > .meta.has-copy";
   const i = css.indexOf(sel + " {");
   assert.ok(i >= 0);
   assert.match(css.slice(i, css.indexOf("}", i)), /padding-inline-end: 56px/);

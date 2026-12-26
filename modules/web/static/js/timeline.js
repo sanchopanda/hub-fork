@@ -2,7 +2,7 @@
 // it the feeds of all sessions). The snapshot carries only each session's feed revision (timeline_rev) and the reader
 // (epoch); the page asks /api/timeline for the rows changed after its own revision and merges them by key k: a tool step
 // row changes in place ("running" -> "done"). A different reader (page server restart, new journal) — the whole feed.
-import { S, renderLive, keepMsgs } from "./state.js";
+import { S, renderLive, renderSoon, keepMsgs } from "./state.js";
 import { failedOnce } from "./backoff.js";
 
 const LIMIT = 400;   // feed rows kept in page memory per session; older ones load on scroll (/api/history)
@@ -163,5 +163,5 @@ export async function sync(name) {
       }
     }
   }
-  if (valid()) renderLive();
+  if (valid()) renderSoon();
 }

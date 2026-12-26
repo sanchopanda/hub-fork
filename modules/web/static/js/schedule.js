@@ -418,7 +418,8 @@ export function scheduleNav() {
     const p = paused ? t("web.schedule.paused") : t("web.schedule.expired_tag");
     if (tag.textContent !== p) tag.textContent = p;
     if (!tag.isConnected) b.append(tag);
-  } else tag.remove();
+    b.dataset.mark = "tag";
+  } else { tag.remove(); delete b.dataset.mark; }
   return b;
 }
 

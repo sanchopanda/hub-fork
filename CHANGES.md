@@ -6,6 +6,9 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-26 — Long chats, ported from upstream `icons8/hub` (1.20.3). Reload the page after the update.
+  - A click or a key does not wait while sessions write: updates of one frame are drawn once, and the rows of a long chat
+    are prepared in portions with input in between. Your own action is drawn at once.
 - 2026-12-26 — Page fixes ported from upstream `icons8/hub` (1.20.3). Reload the page after the update.
   - A question card sends the option you tap, not the text you typed before and left in the field. Typing takes the
     pick off; take the pick off and your text is back. A chosen option pressed again is taken back where the card waits

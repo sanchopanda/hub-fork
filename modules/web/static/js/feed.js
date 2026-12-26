@@ -1,6 +1,6 @@
 // The session feed is a document, like a Claude Code transcript: › you, ● model, ● Tool(argument) ⎿ result.
 import { fileNames, quotedBy } from "./quotefind.js";
-import { $, el, icon, time, kb, elapsed, SPIN, REASONS, CHANNELS, stamp, kit, avatarNode, stepNode, chevron, OWN } from "./dom.js";
+import { $, el, icon, time, kb, elapsed, SPIN, REASONS, CHANNELS, stamp, kit, avatarNode, stepNode, chevron, OWN, marked } from "./dom.js";
 import { S, renderPane, renderLive, foldOn, runningStep, msgOf } from "./state.js";
 import { banner, post } from "./api.js";
 import { copyText, fileLink, md, linkAbsPaths, linkAll, shownCards } from "./markdown.js";
@@ -12,6 +12,9 @@ import { chipRow } from "./mention.js";
 import { castOf, castClock } from "./cast.js";
 import { busRow, joinBus } from "./busthread.js";
 import { picked } from "./cards.js";
+import { lent } from "./lent.js";
+import { cutAt } from "./cutat.js";
+import { row as rowOf } from "./ahead.js";
 
 // a session reply with file paths — links into "Files"; relative ones resolve from this session's folder; task numbers link to Jira
 const cwdOf = (name) => (S.snap.sessions.find((s) => s.name === name) || {}).cwd;
@@ -110,7 +113,7 @@ function thumbs(root, cwd, ver) {
       });
       return img;
     });
-    box.append(img);
+    box.append(lent(img));
   }
   if (box.children.length) root.append(box);
   return root;
@@ -220,7 +223,7 @@ function castBlock(c, seq) {
     // player stands when the metadata comes: a row the feed kept (main.js mergeFeed) is not the row this build made
     else v.onloadedmetadata = () => say(v.duration, v.closest(".cast")?.querySelector(".cast-caption") || cap);
   }
-  box.append(v, cap);
+  box.append(lent(v), cap);
   return box;
 }
 
@@ -293,7 +296,7 @@ function row(cls, glyph, body) {
   g.setAttribute("aria-hidden", "true");
   const b = el("div", "b");
   body(b, g);
-  r.append(g, b);
+  r.append(g, marked(b, r));
   return r;
 }
 
@@ -369,7 +372,7 @@ export function attachList(files, ver) {
     a.rel = "noopener";
     if (pastedFile(f)) pasteTile(a, f);
     else if (String(f.mime || "").startsWith("image/")) {
-      a.append(sized(pic("att:" + f.path, ver, () => {
+      a.append(lent(sized(pic("att:" + f.path, ver, () => {
         const img = sendingPics.get(f.path)?.img || el("img");   // a bubble's own one, every time it is built
         sendingPics.delete(f.path);
         if (f.preview) {
@@ -380,7 +383,7 @@ export function attachList(files, ver) {
         if (!f.preview) img.src = a.href; else if (!img.src) img.src = f.preview;
         img.alt = f.name || t("web.feed.image");
         return img;
-      }), f));
+      }), f)));
     } else {
       a.append(icon("attach"), document.createTextNode(`${f.name} · ${kb(f.size || 0)}`));
     }
@@ -423,12 +426,12 @@ function toolDetails(it) {
   if (it.name === "Read" && IMAGE.test(file || "") && it.status !== "error") {
     const ver = it.seq ?? it.id;   // a sub-agent's step has no event number, but its tool call has its own id
     // the session read an image — show it (there is no text output for it, which used to leave an empty block)
-    full.append(pic("tool:" + file, ver, () => {
+    full.append(lent(pic("tool:" + file, ver, () => {
       const img = el("img", "tool-img");
       picture(img, file, ver);
       img.alt = file;
       return img;
-    }));
+    })));
   } else if (it.result != null) {
     full.append(it.name === "Read" && it.status !== "error" ? readEl(it.result, file) : linkAbsPaths(el("pre", null, it.result), S.cur?.name));
   }
@@ -666,28 +669,6 @@ function clamped(it, body, fold = false) {
   return wrap;
 }
 
-// where a tall message is cut, px from its top: after the last block that fits the budget, and the whole lines of the next
-// paragraph when at least two fit — as in the app, the fold does not end on half a line or two and a half lines
-function cutAt(box, budget) {
-  const top = box.getBoundingClientRect().top, lineOf = (n) => parseFloat(getComputedStyle(n).lineHeight) || 24;
-  let cut = 0;
-  // a list goes item by item; a paragraph or an item is cut on whole lines; a block that does not fit ends the walk
-  const walk = (blocks) => {
-    for (const b of blocks) {
-      const r = b.getBoundingClientRect();
-      if (r.bottom - top <= budget) { cut = r.bottom - top; continue; }
-      if (b.tagName === "UL" || b.tagName === "OL") return walk(b.children);
-      const lines = b.tagName === "P" || b.tagName === "LI" ? Math.floor((budget - (r.top - top)) / lineOf(b)) : 0;
-      if (lines >= 2) cut = r.top - top + lines * lineOf(b);
-      return true;
-    }
-  };
-  walk(box.firstElementChild?.children || []);
-  // a short first paragraph before a long table or code: not one line and "more", the budget on whole lines
-  if (cut < budget / 2) cut = Math.max(3, Math.floor(budget / lineOf(box))) * lineOf(box);
-  return Math.ceil(cut);
-}
-
 // the feed is on the page: messages not decided yet are measured against two thirds of its height (not less than half the
 // window, so an open keyboard does not cut everything short) — "more" only for very long messages, as in the app; the cut
 // ends on a whole line. All measured first, then all written: one layout, not one per message
@@ -857,7 +838,7 @@ function svcFold(it) {
 function groupRow(g) {
   const key = "g" + g.seq;
   const open = S.brief.groups !== S.openSteps.has(key);   // with the "expanded" checkbox a click collapses, without it a click expands
-  const r = row("chat-group", "", (b) => {
+  const r = row("chat-group" + (open ? " chat-open" : ""), "", (b) => {
     const head = el("button", "chat-head");
     head.type = "button";
     head.setAttribute("aria-expanded", String(open));
@@ -1090,7 +1071,7 @@ const KINDS = {
     const reply = () => S.cur && b.append(replyBtn(t("web.feed.reply"), { ...quoteTo(it.by).reply, quote: it.caption || it.name }));
     // an image opens as the image itself (/raw), a document opens in the "Files" viewer: markdown is rendered there, not shown as raw text
     if (it.video) {   // a video plays in a player right here; the page serves exactly the sent file with Range
-      b.append(player(it));
+      b.append(lent(player(it)));
       reply();
       return;
     }
@@ -1113,7 +1094,7 @@ const KINDS = {
         return img;
       }), it);
       if (img.complete && img.currentSrc) a.href = img.currentSrc;
-      a.append(img);
+      a.append(lent(img));
     } else a.append(icon("attach"), document.createTextNode(it.name));
     box.append(a);
     b.append(box);
@@ -1147,6 +1128,7 @@ const KINDS = {
     const head = meta(it.again ? (it.task ? t("web.feed.replied_again", { from: nameOf(it.from), task: it.task }) : nameOf(it.from))
       : t("web.feed.replied", { from: nameOf(it.from) }), it.ts);
     head.append(document.createTextNode(" · "), copyBtn(it.text), replyBtn(t("web.feed.reply_to", { from: nameOf(it.from) }), target));
+    head.classList.add("has-copy", "has-reply");
     box.append(head);
     if (it.quote && (!S.compact || S.brief.quote)) box.append(el("div", "quote", t("web.feed.quote", { text: it.quote })));
     const text = mdIn(it.text, it.from, it.seq);
@@ -1236,7 +1218,7 @@ function detailed(list) {
 // the author's name at the start of a session's prose: whose remark it is is visible without the page header
 function authored(node) {
   const b = node.querySelector(":scope > .b");
-  if (b && S.cur) b.prepend(byline(S.cur.kind === "hub" ? "hub" : S.cur.name));
+  if (b && S.cur) { b.prepend(byline(S.cur.kind === "hub" ? "hub" : S.cur.name)); marked(b, node); }
 }
 
 // "Brief": a turn = request → intermediate → reply. Requests, questions, replies and errors are visible; the
@@ -1448,7 +1430,8 @@ export function adopt(old, fresh) {
   });
 }
 
-export function item(it) {
+export const item = (it) => rowOf(it, build);
+function build(it) {
   const make = KINDS[it.kind];
   const node = make ? make(it) : row(it.code === "stopped" ? "sys stopped" : "sys", it.code === "stopped" ? "●" : "·", (b) => { b.textContent = `${it.text} · ${time(it.ts)}`; });
   if (node?.dataset) node.dataset.key = keyOf(it);   // the feed uses it to keep the reading position (main.js)

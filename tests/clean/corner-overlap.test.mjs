@@ -37,5 +37,5 @@ test("the collapse chevron of an opened card is a corner button like Reply (24, 
   assert.match(head, /top: 10px; inset-inline-end: 6px/);
   assert.match(rule('html.th-clean .chat-group > .b > .chat-head[aria-expanded="true"] > .chat-chev'), /width: 16px; height: 16px; -webkit-mask-size: 16px; mask-size: 16px/);
   // the card's text stops short of the button (6 + 24 + gap); a plugin that adds a star one place further out widens it itself
-  assert.match(rule('html.th-clean .chat-group:has(> .b > .chat-head[aria-expanded="true"]) > .b'), /padding: 12px 48px 12px 8px/);
+  assert.match(rule('html.th-clean .chat-group.chat-open > .b'), /padding: 12px 48px 12px 8px/);
 });

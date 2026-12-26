@@ -33,7 +33,7 @@ const rule = (sel) => {
 };
 
 const BOTH = ":is(.reply-btn, .reply-btn ~ .react-add)";
-const NO_NAME = "html.th-clean .row.out > .b:not(:has(> .byline))";
+const NO_NAME = "html.th-clean .row.out > .b:not(.has-byline)";
 
 test("on a phone a reply without the name line has both buttons in its time line, not on the text", () => {
   const d = declsIn("(max-width: 760px)", `${NO_NAME} > ${BOTH}`);
@@ -48,7 +48,7 @@ test("with the reactions row under the time the buttons stay in the time line: t
 
 test("the computer layout is untouched: buttons on the name line, at the end", () => {
   assert.match(rule("html.th-clean .row > .b > .reply-btn ~ .react-add"), /top: -2px; inset-inline-end: 28px/);
-  for (const b of blocks.filter((x) => !x.query.includes("max-width"))) assert.doesNotMatch(b.body, /:not\(:has\(> \.byline\)\)/);
+  for (const b of blocks.filter((x) => !x.query.includes("max-width"))) assert.doesNotMatch(b.body, /:not\(\.has-byline\)/);
 });
 
 test("on a touch screen both icons are --c-t2, not the faint --c-t3", () => {

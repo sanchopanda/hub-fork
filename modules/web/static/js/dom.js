@@ -74,6 +74,15 @@ export function avatarNode(emoji, cls = "avatar") {
   return s;
 }
 
+// a message carries what it is made of as classes (has-byline, has-copy, has-reply, has-react; the row — has-byline too): its
+// layout is styled by them. The same through `:has()` made the browser restyle the whole feed on any change of the page
+const PARTS = { byline: "has-byline", "copy-btn": "has-copy", "reply-btn": "has-reply", "react-add": "has-react" };
+export function marked(b, row) {
+  for (const c of b.children) for (const k of Object.keys(PARTS)) if (c.classList.contains(k)) b.classList.add(PARTS[k]);
+  if (b.classList.contains("has-byline")) row.classList.add("has-byline");
+  return b;
+}
+
 // Icons8 icons (the m_outlined pack, the list is in icons8.json) from the /static/icons.svg sprite; a theme's own icon takes over
 // alt — the icon to take when the theme has no own name (a theme-only icon such as the quote mark)
 export function icon(name, alt) {

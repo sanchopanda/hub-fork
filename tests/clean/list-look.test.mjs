@@ -42,11 +42,11 @@ test("without the number the chevron sits in the middle of a 16 square", () => {
 
 test("the executors badge has no dots: waiting is a soft red plate, new is the badge at full strength", () => {
   assert.match(rules("html.th-clean .fork-toggle .fdot"), /display: none/);
-  const wants = rules("html.th-clean .fork-toggle:is(.wants, :has(.fdot.wants))");
+  const wants = rules("html.th-clean .fork-toggle.wants[aria-expanded]");
   assert.match(wants, /background: var\(--c-alert-soft\)/);
   assert.match(wants, /color: var\(--destructive\)/);
-  assert.match(rules("html.th-clean .fork-toggle:has(.fdot:not(.wants))"), /opacity: 1/);
-  assert.match(css, /@media \(hover: hover\) and \(pointer: fine\) \{\n  html\.th-clean \.fork-toggle:is\(\.wants, :has\(\.fdot\.wants\)\):hover \{ background: var\(--c-alert-soft-hover\); \}/);
+  assert.match(rules("html.th-clean .fork-toggle.fresh[aria-expanded]"), /opacity: 1/);
+  assert.match(css, /@media \(hover: hover\) and \(pointer: fine\) \{\n  html\.th-clean \.fork-toggle\.wants\[aria-expanded\]:hover \{ background: var\(--c-alert-soft-hover\); \}/);
 });
 
 test("the group count (with the option) is a quiet gray badge", () => {
