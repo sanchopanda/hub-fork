@@ -22,7 +22,7 @@ import { S, msgOf } from "./state.js";
 // balances, the queue and the schedule's counters — the list and the panels draw them, and they change while sessions work.
 // A row shows no engine or model of a session
 const ASIDE = new Set(["seq", "sessions", "messages", "timelines", "timeline_rev", "schedule", "delegations", "browsers", "bus", "limits", "account",
-  "provider_limits", "opencode_balance", "engines_installed", "claude_routable", "switch_pending", "cuts", "budget", "queue", "queue_paused", "parallel",
+  "provider_limits", "accounts", "codex", "opencode_balance", "engines_installed", "claude_routable", "switch_pending", "cuts", "budget", "queue", "queue_paused", "parallel",
   "mcp_waits", "schedule_ended", "clock"]);
 const person = (s) => [s.name, s.icon, s.kind, s.role, s.cwd, s.system, s.state === "removed", ...(s.pending || []).map((r) => r.id)];
 const contact = (c) => [c.name, c.alias, c.label, c.verified];

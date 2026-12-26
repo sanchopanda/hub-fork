@@ -193,6 +193,10 @@ class PageMemory(PageInChrome):
                         {"sleep": 400}, {"eval": "window.__rows"}, {"eval": "(window.__was = [...document.querySelectorAll('.feed-inner > .row[data-key]')], window.__rows = 0, 1)"})
         self.assertTrue(got[0]["until"])
         self.assertLess(got[2]["eval"], 4, "the feed is built anew for another session's event")   # "Show earlier", the working row
+        # the engines' pools change while sessions work (a Codex pool's limit windows, the accounts' gateway): no row is made of them
+        got = self.page({"eval": "import('/static/js/state.js').then((m) => { m.S.snap.codex = { pool: { on: true } }; m.S.snap.accounts = { on: true };"
+                                 " m.renderSoon(); window.__told = 1; }), 1"}, {"until": "!!window.__told"}, {"sleep": 800}, {"eval": "window.__rows"}, {"eval": "(window.__rows = 0, 1)"})
+        self.assertLess(got[3]["eval"], 4, "the feed is built anew for an engine's panel")
         self.ev("turn.started", "a", marker=None, prompt_head="x")
         self.ev("session.said", "a", text="one more answer")
         got = self.page({"wait": "one more answer", "ms": 15000}, {"sleep": 400}, {"eval": "[window.__rows, window.__was.length, window.__was.filter((n) => n.isConnected).length]"})
