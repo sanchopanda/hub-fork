@@ -1,6 +1,7 @@
 """The list of session rows the loops of every event and tick go over (core/sessionrows.py): it holds every session a
 whole pass would act on, whatever an event does to the records — a removed one that comes back included."""
 import tests  # noqa: F401 — hide the machine's settings
+import json
 import unittest
 from unittest import mock
 
@@ -155,6 +156,64 @@ class PerEvent(unittest.TestCase):
         sessionrows.per_event(box, "at", built.append)
         sessionrows.per_event(box, "at", built.append, again=True)
         self.assertEqual(len(built), 4)
+
+
+class ReopenedOnEveryEngine(unittest.TestCase):
+    """A session removed and opened again (hub session revive) stays in the walk on each of the four engines: its queued
+    message is typed, and the state and the actions are those of a whole walk, event by event."""
+    MODELS = ("opus", "codex/gpt-6.2-sol", "agy/gemini-4-hydrogen", "opencode/deepseek/deepseek-flash")
+
+    def play(self, model, small):
+        """(state, actions, rejections) after each event, the lists kept from `small` records on; the last two checks."""
+        owner = {"channel": "web", "owner": True}
+        with mock.patch.object(sessionrows, "SMALL", small), mock.patch.object(sessionrows, "_kept", ()):
+            st = reducer.empty()
+            st["codex"] = {"host": True}
+            seq, trace = 0, []
+
+            def ev(type, entity=None, **data):
+                nonlocal st, seq
+                seq += 1
+                st, acts, why = reducer.reduce(st, {"seq": seq, "ts": 1000.0 + seq, "src": "t", "type": type,
+                                                    "entity": entity, "data": data}, "accepted")
+                trace.append((type, entity, why, json.dumps(acts, sort_keys=True, default=str),
+                              json.dumps(st, sort_keys=True, default=str)))
+                return why
+            for name in ("hub", "w", "other"):
+                ev("session.requested", name, cwd="/" + name, session_id="s-" + name,
+                   **({"kind": "hub"} if name == "hub" else {}), **owner)
+                ev("session.started", name, session_id="s-" + name)
+            ev("session.model_set", "w", model=model, **owner)
+            ev("session.exited", "w")   # the restart the new model asks for
+            ev("session.started", "w", session_id="s-w")
+            self.assertEqual(st["sessions"]["w"]["state"], "idle")
+            ev("session.parked", "w", channel="core", why="idle")
+            ev("session.exited", "w")
+            ev("session.remove_requested", "w", **owner)
+            self.assertEqual(st["sessions"]["w"]["state"], "removed")
+            ev("session.requested", "later", cwd="/later", session_id="s-later", **owner)
+            ev("turn.tool", "other")   # one session more: the list is made anew, without the removed one
+            if small == 1:
+                self.assertNotIn("w", names(st))
+            self.assertIsNone(ev("session.requested", "w", cwd="/w", session_id="s-w", revive=True, **owner))
+            ev("session.model_set", "w", model=model, **owner)
+            ev("session.started", "w", session_id="s-w")
+            if st["sessions"]["w"]["state"] != "idle":   # the restart the model asks for
+                ev("session.exited", "w")
+                ev("session.started", "w", session_id="s-w")
+            self.assertIn("w", names(st))
+            ev("message.received", None, to="w", text="hello", **owner)
+            typed = [m["state"] for m in st["messages"].values() if m["session"] == "w"]
+            ev("turn.tool", "other")
+            self.assertIn("w", names(st))
+            return trace, typed, st["sessions"]["w"]
+
+    def test_a_reopened_session_is_walked_and_gets_its_message(self):
+        for model in self.MODELS:
+            with self.subTest(model=model):
+                trace, typed, sess = self.play(model, 1)
+                self.assertEqual((sess["model"], typed), (model, ["typing"]))
+                self.assertEqual(trace, self.play(model, 10 ** 9)[0])
 
 
 if __name__ == "__main__":

@@ -242,5 +242,15 @@ def follow(st, ev):
 
 def rows(st, name):
     """The session's live runs as rows of its background (core/views.py, the page and `hub show`)."""
-    return [{"id": r["id"], "kind": "run", "title": "hub run: " + redact.mask_head(r["command"].strip().splitlines()[0], 80),
-             "since": r.get("started_at") or r["ts"], "until_at": r["until_at"]} for r in live_of(st, name)]
+    return by_session(st).get(name, [])
+
+
+def by_session(st):
+    """{session: its rows}, one pass over the runs for a snapshot of every session: the state keeps the ended ones too,
+    and a pass per session was a third of the page's snapshot (792 runs, 326 sessions)."""
+    out = {}
+    for r in sorted((r for r in runs(st).values() if r["state"] in LIVE), key=lambda r: r["ts"]):
+        out.setdefault(r["session"], []).append(
+            {"id": r["id"], "kind": "run", "title": "hub run: " + redact.mask_head(r["command"].strip().splitlines()[0], 80),
+             "since": r.get("started_at") or r["ts"], "until_at": r["until_at"]})
+    return out
