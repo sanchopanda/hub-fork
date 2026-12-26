@@ -75,7 +75,7 @@ export function openAskBox(items, at, multi) {
     body.replaceChildren(node);
     body.scrollTo(0, 0);
     const on = it.picked();
-    pick.textContent = on && multi ? t("web.cards.box_unpick") : on ? t("web.cards.box_picked") : t("web.cards.box_pick");
+    pick.textContent = t(on ? "web.cards.box_unpick" : "web.cards.box_pick");
     pick.classList.toggle("on", on);
   };
   const go = (d) => { at = (at + d + items.length) % items.length; draw(); };

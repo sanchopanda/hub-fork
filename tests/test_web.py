@@ -104,6 +104,35 @@ class WebTest(unittest.TestCase):
             os.unlink(path)     # (Windows cannot delete an open file — WinError 32)
         return [e for _, e in taken]
 
+    def spooled_until(self, done, timeout=10.0, settle=0.0):
+        """What the page sent, read until done(all read so far) or `timeout` s went by; then, after `settle` s more, once
+        again (a test that counts a second send). A card folds at the tap, before its request goes: right after the fold
+        the request may still be on its way."""
+        got, end = [], time.monotonic() + timeout
+        while True:
+            got += self.spooled()
+            if done(got) or time.monotonic() >= end:
+                break
+            time.sleep(0.05)
+        if settle:
+            time.sleep(settle)
+            got += self.spooled()
+        return got
+
+    def spooled_answers(self, want=1, timeout=10.0, settle=0.0):
+        """The card answers the page sent (permission.answered), once `want` of them came (spooled_until). One answer a
+        client_id: a "queued" answer is asked about again with the same request (cards.js), the core takes it as the
+        same one — the page sent it once."""
+        def answers(ev):
+            seen, out = set(), []
+            for e in ev:
+                cid = e["data"].get("client_id") if e["type"] == "permission.answered" else None
+                if e["type"] == "permission.answered" and (cid is None or cid not in seen):
+                    seen.add(cid)
+                    out.append(e["data"])
+            return out
+        return answers(self.spooled_until(lambda ev: len(answers(ev)) >= want, timeout, settle))
+
     def settle(self):
         self.web.tail.poll()
 

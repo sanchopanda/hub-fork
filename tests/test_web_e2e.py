@@ -1990,7 +1990,8 @@ class PageInChrome(test_web.WebTest):
         self.assertEqual(got[2]["eval"]["pick"], "Choose this", got)
         self.assertEqual(got[-1]["eval"], [False, "opt-thumb", True], got)   # closed, focus back, and Esc did not close the question
         # arrows page, "Choose this" chooses and closes; still nothing answered
-        got = self.page({"eval": f"{lab}[0].querySelector('.opt-thumb').click(), 1"}, {"until": "!!document.querySelector('dialog.askbox[open]')", "ms": 3000},
+        # (the second option was chosen above; its "Choose this" would now take the choice back, so it starts unchosen)
+        got = self.page({"eval": f"{lab}[1].querySelector('input').checked = false, {lab}[0].querySelector('.opt-thumb').click(), 1"}, {"until": "!!document.querySelector('dialog.askbox[open]')", "ms": 3000},
                         {"key": "ArrowRight"}, {"sleep": 150}, {"eval": self.BOX}, {"eval": "document.querySelector('.askbox-pick').click(), 1"}, {"sleep": 200},
                         {"eval": f"[!!document.querySelector('dialog.askbox'), {lab}[0].querySelector('input').checked, {lab}[1].querySelector('input').checked]"})
         self.assertEqual(got[4]["eval"]["count"], "2 / 3", got)
@@ -9613,6 +9614,128 @@ class PageInChrome(test_web.WebTest):
         self.page({"eval": "document.querySelector('.ask-card .btns button[type=submit]').click(), 1"}, {"sleep": 800})
         sent = [e["data"] for e in self.spooled() if e["type"] == "permission.answered"]
         self.assertEqual([d["answers"] for d in sent], [{"Which Chrome?": "Browser 1", "And the tests?": "Yes"}])
+
+    def page_until(self, *steps):
+        """page(), where every "until" must have come true (on its timeout the step only returns false)."""
+        got = self.page(*steps)
+        self.assertEqual([g for g in got if "until" in g and not g["until"]], [], got)
+        return got
+
+    def test_a_chosen_option_pressed_again_is_taken_back(self):
+        # a radio circle cannot be unchecked by itself: on a card that waits for "Answer" a second press on the chosen option
+        # (its text or its circle) takes the choice back — the question is open again, as if nothing was chosen
+        self.ask_two_questions()
+        first = ".ask-card fieldset:first-of-type"
+        second_label = f"{first} label.opt:nth-of-type(2)"
+        state = "[...document.querySelectorAll('.ask-card input:checked')].map((x) => x.value)"
+        changes = "window.__ch = 0; document.querySelector('.ask-card').addEventListener('change', () => { window.__ch++; }); 1"
+        shots = os.environ.get("HUB_TEST_SHOTS")   # a folder: the card before and after the second press as pictures
+        got = self.page_until({"go": f"http://127.0.0.1:{self.port}/#/s/a", "width": 900, "height": 900},
+                        {"until": "!!document.querySelector('.ask-card')", "ms": 15000}, self.OPT_STEADY, {"eval": changes},
+                        {"mclick": f"{first} label.opt"},
+                        {"until": f"JSON.stringify({state}) === '[\"Browser 1\"]'", "ms": 5000},
+                        *([{"shot": os.path.join(shots, "radio-chosen.png")}] if shots else []),
+                        {"mclick": f"{first} label.opt"},
+                        {"until": f"JSON.stringify({state}) === '[]'", "ms": 5000},
+                        *([{"shot": os.path.join(shots, "radio-taken-back.png")}] if shots else []),
+                        # the circle itself: chosen, taken back, and chosen again with one more press
+                        {"mclick": f"{first} input[value=\"Browser 2\"]"},
+                        {"until": f"JSON.stringify({state}) === '[\"Browser 2\"]'", "ms": 5000},
+                        {"mclick": f"{first} input[value=\"Browser 2\"]"},
+                        {"until": f"JSON.stringify({state}) === '[]'", "ms": 5000},
+                        {"mclick": f"{first} input[value=\"Browser 2\"]"},
+                        {"until": f"JSON.stringify({state}) === '[\"Browser 2\"]'", "ms": 5000},
+                        {"mclick": second_label},
+                        {"until": f"JSON.stringify({state}) === '[]'", "ms": 5000}, {"eval": "window.__ch"})
+        self.assertEqual(got[-1]["eval"], 6)   # one change event for each of the six presses
+        # the taken-back question is open: the second one answered, the first not — "Answer" does not go, then the own words do
+        self.page_until({"mclick": ".ask-card input[value=\"Yes\"]"},
+                  {"until": "!!document.querySelector('.ask-card input[value=\"Yes\"]:checked')", "ms": 5000},
+                  {"mclick": ".ask-card .btns button[type=submit]"},
+                  {"until": "!!document.querySelector('.ask-card .error-text')?.textContent", "ms": 5000})
+        self.assertFalse([e for e in self.spooled() if e["type"] == "permission.answered"])
+        self.page_until({"eval": f"(() => {{ const t = document.querySelector('{first} textarea.other'); t.value = 'neither'; "
+                           "t.dispatchEvent(new Event('input', {bubbles: true})); return 1; })()"},
+                  {"mclick": ".ask-card .btns button[type=submit]"},
+                  {"until": "!document.querySelector('.feed .ask-card:not(.sent)')", "ms": 5000})
+        sent = [e["data"] for e in self.spooled() if e["type"] == "permission.answered"]
+        self.assertEqual([d["answers"] for d in sent], [{"Which Chrome?": "neither", "And the tests?": "Yes"}])
+
+    def test_the_big_preview_takes_a_chosen_option_back_on_the_second_choose(self):
+        self.preview_card(["┌──┐\n└──┘", "SHOT"])
+        lab = "document.querySelectorAll('.ask-card label.opt')"
+        thumb = f"{lab}[0].querySelector('.opt-thumb').click(), 1"
+        on = f"{lab}[0].querySelector('input').checked"
+        open_box = "!!document.querySelector('dialog.askbox[open]')"
+        got = self.page_until({"go": f"http://127.0.0.1:{self.port}/#/s/a"}, {"wait": "Which button is better?"}, self.OPT_STEADY,
+                              {"eval": thumb}, {"until": open_box, "ms": 3000},
+                              {"eval": "document.querySelector('.askbox-pick').click(), 1"},
+                              {"until": f"!document.querySelector('dialog.askbox') && {on}", "ms": 3000},
+                              {"eval": thumb}, {"until": open_box, "ms": 3000}, {"eval": self.BOX},
+                              {"eval": "document.querySelector('.askbox-pick').click(), 1"},
+                              {"until": f"!document.querySelector('dialog.askbox') && !{on}", "ms": 3000})
+        self.assertEqual(got[-3]["eval"]["pick"], "Chosen ✓ (tap to undo)", got)   # the big view says what its button does now
+        self.assertFalse([e for e in self.spooled() if e["type"] == "permission.answered"])
+
+    def test_a_chosen_option_is_taken_back_with_space_and_arrows_still_move_it(self):
+        self.ask_two_questions()
+        state = "JSON.stringify([...document.querySelectorAll('.ask-card input:checked')].map((x) => x.value))"
+        got = self.page_until({"go": f"http://127.0.0.1:{self.port}/#/s/a"}, {"until": "!!document.querySelector('.ask-card')", "ms": 15000},
+                        self.OPT_STEADY,
+                        {"eval": "document.querySelector('.ask-card input[value=\"Browser 1\"]').focus(), 1"},
+                        {"key": " "}, {"until": f"{state} === '[\"Browser 1\"]'", "ms": 5000},
+                        {"key": "ArrowDown"}, {"until": f"{state} === '[\"Browser 2\"]'", "ms": 5000},
+                        {"key": " "}, {"until": f"{state} === '[]'", "ms": 5000},
+                        {"key": " "}, {"until": f"{state} === '[\"Browser 2\"]'", "ms": 5000},
+                        {"eval": state})
+        self.assertEqual(got[-1]["eval"], '["Browser 2"]')
+
+    def test_a_single_question_card_keeps_its_tap_and_takes_the_choice_back_only_while_the_field_is_aimed_at_it(self):
+        self.ev("session.requested", "a", session_id="s-a", cwd="/w", channel="cli", owner=True)
+        self.ev("session.started", "a", session_id="s-a")
+        self.ev("turn.started", "a", marker=None, prompt_head="x")
+        self.ev("permission.requested", "a", request_id="r1", tool="AskUserQuestion", interactive=True, input={
+            "questions": [{"question": "Which option?", "options": [{"label": "A"}, {"label": "B"}]}]})
+        on = "!!document.querySelector('.ask-card input[value=\"A\"]:checked')"
+        # aimed: a press only chooses, the next one on the same option takes it back; nothing goes to the session
+        self.page_until({"go": f"http://127.0.0.1:{self.port}/#/s/a"},
+                  {"until": "typeof document.querySelector('.ask-card')?.__aim === 'function'", "ms": 15000},   # the page has wired the card to the field
+                  self.OPT_STEADY,   # and the feed has stopped redrawing: a repaint between press and release loses the click
+                  {"mclick": ".ask-card .card-aim"}, {"until": "!!document.querySelector('.ask-card.aimed')", "ms": 5000},
+                  {"mclick": ".ask-card label.opt"}, {"until": on, "ms": 5000},
+                  {"mclick": ".ask-card label.opt"}, {"until": f"!{on}", "ms": 5000})
+        self.assertFalse([e for e in self.spooled() if e["type"] == "permission.answered"])
+        # not aimed: the tap is the answer, as before
+        self.page_until({"mclick": ".ask-card .card-aim"}, {"until": "!document.querySelector('.ask-card.aimed')", "ms": 5000},
+                  {"mclick": ".ask-card label.opt"}, {"until": "!document.querySelector('.feed .ask-card:not(.sent)')", "ms": 5000})
+        sent = [e["data"] for e in self.spooled() if e["type"] == "permission.answered"]
+        self.assertEqual([d["answers"] for d in sent], [{"Which option?": "A"}])
+
+    def test_a_one_tap_card_is_not_taken_back_by_a_second_press_and_sends_once(self):
+        # the take-back is for cards that wait for "Answer": where a tap is the answer, a double tap, Space on the option
+        # the arrows chose and a second press that lands before the card folds neither undo the pick nor send it twice
+        self.one_question()
+        opened = ({"go": f"http://127.0.0.1:{self.port}/#/s/a"}, {"until": "!!document.querySelector('.ask-card')", "ms": 15000},
+                  self.OPT_STEADY)
+        checked = "[...document.querySelectorAll('.ask-card input:checked')].map((x) => x.value)"
+        got = self.page_until(*opened, {"eval": "document.querySelector('.ask-card input[value=\"Yes\"]').focus(), 1"},
+                              {"key": "ArrowDown"}, {"until": f"JSON.stringify({checked}) === '[\"No\"]'", "ms": 5000},
+                              {"key": " "}, {"sleep": 400}, {"eval": checked})
+        self.assertEqual(got[-1]["eval"], ["No"])
+        self.assertFalse([e for e in self.spooled() if e["type"] == "permission.answered"])
+        twice = ("(() => { const r = document.querySelector('.ask-card input[value=\"Yes\"]'); for (let n = 0; n < 2; n++) {"
+                 " r.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, button: 0})); r.click(); } return r.checked; })()")
+        got = self.page_until({"eval": twice}, {"until": "!document.querySelector('.feed .ask-card:not(.sent)')", "ms": 5000},
+                              {"eval": checked})
+        self.assertEqual((got[0]["eval"], got[-1]["eval"]), (True, ["Yes"]))
+        self.assertEqual([d["answers"] for d in self.spooled_answers(settle=0.5)], [{"Only one?": "Yes"}])
+
+    def test_a_double_tap_on_a_one_tap_card_answers_once(self):
+        self.one_question()
+        self.page_until({"go": f"http://127.0.0.1:{self.port}/#/s/a"}, {"until": "!!document.querySelector('.ask-card')", "ms": 15000},
+                        self.OPT_STEADY, {"mclick": ".ask-card label.opt", "clicks": 2},
+                        {"until": "!document.querySelector('.feed .ask-card:not(.sent)')", "ms": 5000})
+        self.assertEqual([d["answers"] for d in self.spooled_answers(settle=0.5)], [{"Only one?": "Yes"}])
 
     def test_arrow_keys_only_move_the_choice_and_enter_answers(self):
         # arrows in an option group change the choice and the browser sends change: the down arrow used to send the answer

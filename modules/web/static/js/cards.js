@@ -360,7 +360,7 @@ export function askCard(s, req) {
         const { thumb, item, opens } = previewThumb(o.preview, o.label, s.cwd, req.request_id);
         item.picked = () => r.checked;
         item.choose = () => {
-          r.checked = q.multiSelect ? !r.checked : true;
+          r.checked = !r.checked;   // the chosen option chosen again is taken back, for a single choice too
           r.dispatchEvent(new Event("change", { bubbles: true }));
         };
         // a file thumbnail is a link of its own (it opens the file); a click beside the link must not pick the option either
@@ -489,6 +489,40 @@ export function askCard(s, req) {
     }
   });
   f.addEventListener("keyup", () => { arrow = false; });
+  // a chosen option pressed again is taken back (a radio circle cannot do it by itself): the press remembers which radio
+  // was on, the click that follows turns it off. A card where the tap is the answer keeps the tap — unless the session's
+  // field is aimed at it (the pick then waits for the comment). Space on the chosen option does the same: the browser
+  // sends no click for it, so the key's release takes the choice back
+  let wasOn = null;
+  const takesBack = () => !instant || f.classList.contains("aimed");
+  const takeBack = (r) => {
+    if (!r.checked) return;
+    r.checked = false;
+    r.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  f.addEventListener("pointerdown", (e) => {
+    const r = e.button === 0 && e.target.closest?.("label.opt")?.querySelector("input[type=radio]");
+    wasOn = r?.checked && takesBack() ? r : null;
+  });
+  f.addEventListener("click", (e) => {
+    // a press on the label's text clicks the label first and its radio right after: only the radio's click takes it back
+    if (!wasOn || e.target !== wasOn) return;
+    const r = wasOn;
+    wasOn = null;
+    takeBack(r);
+  });
+  let spaceOn = null;
+  f.addEventListener("keydown", (e) => {
+    wasOn = null;   // a press that got no click (a thumbnail, a drag away) must not turn a later arrow's simulated click into a take-back
+    spaceOn = e.key === " " && !e.ctrlKey && !e.metaKey && !e.altKey && e.target.matches("input[type=radio]:checked") && takesBack() ? e.target : null;
+  });
+  f.addEventListener("keyup", (e) => {
+    const r = spaceOn;
+    spaceOn = null;
+    if (!r || e.key !== " " || e.target !== r) return;
+    e.preventDefault();   // the browser would see the circle unchecked now and click it back on
+    takeBack(r);
+  });
   f.addEventListener("change", (e) => {
     // the field is aimed at this card: the pick waits for the comment from the field and goes with it
     if (instant && !arrow && !f.classList.contains("aimed") && e.target.matches("input[type=radio]")) f.requestSubmit();
