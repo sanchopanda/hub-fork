@@ -9,6 +9,7 @@ import { numberDlg, STOPPABLE } from "./dialogs.js";
 import { effortControl, effortLabel, modelControl, modelLabel } from "./modelpicker.js";
 import { fileLink, plainText } from "./markdown.js";
 import { limitsLine } from "./limits.js";
+import { madeOnce } from "./lent.js";
 import { refreshStrip } from "./strip.js";
 import { isFolded } from "./askfold.js";
 import { buildComposer } from "./composer.js";
@@ -211,7 +212,7 @@ export function ownerCards(s) {
     .map(([k, make]) => {
       // key — scroll anchor like a feed row (main.js rowAt): reading the middle of a tall card, the place is kept by the
       // card itself; without it rows changing above moved the card (the page jumped up, then down)
-      if (!cardCache.has(k)) { const c = make(); c.dataset.key = "card:" + k; cardCache.set(k, c); }
+      if (!cardCache.has(k)) { const c = madeOnce(make); c.dataset.key = "card:" + k; cardCache.set(k, c); }
       return cardCache.get(k);
     })
     .concat([...frozen].filter(([k]) => k.startsWith(s.name + ":")).map(([k, c]) => {

@@ -258,6 +258,16 @@ class PageMemory(PageInChrome):
                   {"eval": "(window.__gone = [...document.querySelectorAll('.feed .md')].find((n) => n.textContent.includes('nothing in')).closest('.row'), 1)"})
         self.later("b", 3)
         self.assertTrue(self.page({"eval": "window.__gone.isConnected"})[0]["eval"], "the row was replaced for a path that is still not there")
+        # a question's card is made once: a path of it that led nowhere a minute ago becomes a link in the card itself
+        os.makedirs(os.path.join(work, "plans"))
+        self.ev("session.said", "a", text="to be written: `plans/next.md`")
+        self.page({"wait": "to be written", "ms": 5000}, {"sleep": 1200}, {"eval": "(window.__shift = (window.__shift || 0) + 61000, 1)"})
+        with open(os.path.join(work, "plans", "next.md"), "w", encoding="utf-8") as f:
+            f.write("# Next")
+        self.ev("permission.requested", "a", request_id="r1", tool="AskUserQuestion", interactive=True,
+                input={"questions": [{"question": "Go on with `plans/next.md`?", "options": [{"label": "Yes"}, {"label": "No"}]}]})
+        got = self.page({"until": "!!document.querySelector('.ask-card legend a')", "ms": 8000}, {"eval": "document.querySelector('.ask-card legend')?.outerHTML.slice(0, 400)"})
+        self.assertTrue(got[0]["until"], got[1]["eval"])
         os.makedirs(os.path.join(work, "out"))
         with open(os.path.join(work, "out", "shot.png"), "wb") as f:
             f.write(PNG)

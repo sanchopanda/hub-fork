@@ -1,6 +1,7 @@
 // Markdown of model replies: marked -> DOMPurify. Without the libraries — plain text.
 import { el, icon } from "./dom.js";
 import { again } from "./keptturns.js";
+import { madeAnew } from "./lent.js";
 import { S, renderLive } from "./state.js";
 import { highlightMd } from "./code.js";
 import { t, bare } from "./i18n.js";
@@ -161,9 +162,9 @@ export function pathRef(path, cwd, line, session, hint, stop = false, short = nu
     if (!asked.has(key)) asked.set(key, { path, cwd: cwd || "", hint: hint || "" });
     asking ||= setTimeout(ask, 0);
   }
-  // it led nowhere a minute ago: asked about once more with the text left as it is, or its row would be replaced every
-  // minute, and an opened output scrolled back to its top
-  if (got) { unsure ||= MISS_MS + 1000; return null; }
+  // it led nowhere a minute ago: in a row of the feed it is asked about once more with the text left as it is, or the row would
+  // be replaced every minute, and an opened output scrolled back to its top; the answer redraws the feed
+  if (got && madeAnew()) { unsure ||= MISS_MS + 1000; return null; }
   unsure = 3000;
   const span = document.createElement("span");
   span.className = "path-wait";

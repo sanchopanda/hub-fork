@@ -13,6 +13,14 @@ export function lending(feed, make, on) {
   try { return make(); } finally { live = null; }
 }
 export const liveFeed = () => live;
+// a node made once and kept through the redraws (a question's card), though it is made in a build of the feed: what it waits for
+// comes into it by itself, no redraw will make it anew
+let once = false;
+export function madeOnce(make) {
+  once = true;
+  try { return make(); } finally { once = false; }
+}
+export const madeAnew = () => !!live && !once;
 export function lent(node) {
   if (!live?.contains(node)) return node;
   const m = document.createElement("span");
