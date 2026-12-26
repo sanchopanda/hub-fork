@@ -6,6 +6,14 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-26 — Page fixes ported from upstream `icons8/hub` (1.20.3). Reload the page after the update.
+  - A question card sends the option you tap, not the text you typed before and left in the field. Typing takes the
+    pick off; take the pick off and your text is back. A chosen option pressed again is taken back where the card waits
+    for "Answer".
+  - A question card comes together with the chat instead of jumping when the messages load.
+  - After a long absence the chat no longer has a gap, and a step above the newest rows shows how it ended.
+  - On a phone a tap beside a menu's sheet only closes it, the header's "More" too.
+  - In Safari and on an iPhone moving between chats no longer piles up memory.
 - 2026-12-25 — A card for a password or a key, right in the session's chat: a session that lacks one runs `hub secret ask
   <name> --why "…"`, and you see a card with a login field (optional), a "Password or key" field, "Save" and "Won't give
   it". The value goes straight into the hub's vault: not into the chat, the journal or the session. In Telegram the card
