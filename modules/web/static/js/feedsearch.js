@@ -230,10 +230,10 @@ function remember(it) {
 function scrollToCur() {
   const m = document.querySelector("main .feed mark.fs-cur");
   if (!m) return;
+  cb.moved?.(fs.name);   // the reader is at the find, in the window already too
   const f = m.closest(".feed"), r = m.getBoundingClientRect(), top = f.getBoundingClientRect().top;
   if (r.top < top + 8 || r.bottom > top + f.clientHeight - 8) {
     f.__pinned = false;   // the feed does not stick to the bottom while we look at a find (like the owner scrolling up)
-    cb.moved?.(fs.name);
     setScroll(f, f.scrollTop + r.top - top - f.clientHeight / 2);
   }
 }

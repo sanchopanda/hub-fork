@@ -46,6 +46,10 @@ export function placeNodes(host, nodes) {
 let looks = 0;
 addEventListener("hub-theme", () => { looks++; });
 export const lookSig = () => looks + " " + [...document.documentElement.classList].filter((c) => /^th-|^(glass|has-art|art-plates)$/.test(c)).join(" ");
+// a number for a look (it changes when the look does): kept before the markup of each row instead of the look itself, which on
+// a hub of hundreds of sessions, their icons in it, is tens of KB a row, copied anew on every event
+let lookWas = null, lookNo = 0;
+export const lookId = (now) => (now === lookWas ? lookNo : (lookWas = now, ++lookNo));
 
 // a node's markup without the text the page's clock rewrites by itself (main.js tick: the stopwatch, a running step, "ago"):
 // a kept node is compared by its markup, and the ticking text is always newer on the page than in a build

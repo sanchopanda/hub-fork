@@ -1,5 +1,5 @@
 // The freshly built feed is merged into the one on the page.
-import { lookSig, unticked } from "./dom.js";
+import { lookId, lookSig, unticked } from "./dom.js";
 import { adopt } from "./feed.js";
 import { settle } from "./keptturns.js";
 import { sameMedia, takeMedia, wholeMarkup } from "./lent.js";
@@ -21,7 +21,7 @@ import { S } from "./state.js";
 // the sessions' icons are a part of the look: a theme draws a replier's icon from the snapshot (Clean's reply avatars)
 const faces = () => (S.snap?.sessions || []).filter((s) => s.icon).map((s) => s.name + "=" + s.icon).sort().join("|");
 export function stamp(nodes) {
-  const seen = new Map(), look = lookSig() + "\0" + faces();
+  const seen = new Map(), look = lookId(lookSig() + "\0" + faces());
   for (const n of nodes) {
     if (n.nodeType !== 1 || !(n.dataset.key || n.matches(".row.working, .row.newdiv, .row.older"))) continue;
     const i = seen.get(n.className) || 0;

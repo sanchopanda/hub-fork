@@ -140,7 +140,7 @@ export async function sync(name) {
     t.fails = 0;
     t.nextAt = 0;
     (S.snap.timelines ||= {})[name] = t.items;
-    if (outrun) S.trimmed?.(name);   // the earlier rows loaded over the old feed no longer join up (after the new one is in: a search goes on from its top)
+    if (outrun) S.trimmed?.(name, true);   // the earlier rows loaded over the old feed no longer join up (after the new one is in: a search goes on from its top)
   } catch {
     // network, server failure, deadline hit or a reply for the wrong feed — retry after the Fibonacci pause (backoff.js),
     // or at once when the connection is back or the status is pressed, not in a loop: the earlier retry after 300 ms

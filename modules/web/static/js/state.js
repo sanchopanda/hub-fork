@@ -255,7 +255,7 @@ document.addEventListener("scroll", (e) => {
 }, true);
 export function setScroll(f, top) { f.scrollTop = top; f.__set = f.scrollTop; }
 function scrolling() { return Date.now() - scrolledAt < SCROLL_IDLE; }
-export function ownerScrolled() { return scrolledAt > 0; }
+export function ownerScrolled(since = 0) { return scrolledAt > since; }
 // and while a mouse button or a finger is down: a redraw between press and release takes the pressed node (a link, or
 // the `code` / `b` inside it) out of the page, and the browser sends no click to a removed node — "a link needs several
 // clicks". Every redraw that is not an action of the owner goes through renderLive, so one hold covers the feed, the

@@ -7,10 +7,13 @@ const told = [];
 export const skipped = (fn) => { told.push(fn); };
 // a page opened in the background draws until it was seen once or has its first feed: it is marked read by what is on it
 let settled = false;
+// or while the reader is being put back to a place in the past: the pages it is looked for in are asked by the redraws
+let coming = () => false;
+export const drawnWhile = (fn) => { coming = fn; };
 // draw() is owed instead of done now
 export function unseen(draw) {
   settled ||= !document.hidden || !!document.querySelector('main .feed [data-key]:not([data-key^="card:"])');   // a question's card comes before the feed
-  if (!document.hidden || !settled) { owed = null; return false; }
+  if (!document.hidden || !settled || coming()) { owed = null; return false; }
   owed = draw;
   for (const fn of told) fn();
   return true;
