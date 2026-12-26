@@ -65,13 +65,29 @@ function factsOf(part) {
 }
 // a message still on its way to the session: its row says what it waits for, and that changes with no change of its own
 const onItsWay = (it) => { const m = it.kind === "in" && it.id != null && msgOf(it.id); return !!m && (m.state !== "delivered" || !!m.inserted_unread); };
-// the row being built will look different by itself later (a picture that is not there yet): its turn is built every time
-export const notKept = () => { loose = true; };
+// What a row shows may depend on a try that is worth repeating (a file that was not there, a picture or a library that did not
+// load, a helper's steps while it works), and building the row is the try. again(node, every): the turn node stands in is
+// built once more by a redraw that comes `every` ms later, and so on while the node is on the page
+const tries = new Map();   // node → {every, due, off: redraws it has been off the page}
+export const again = (node, every) => { tries.set(node, { every, due: Date.now() + every, off: 0 }); };
+function dueRows(live) {
+  const rows = new Set(), now = Date.now();
+  for (const [node, x] of tries) {
+    if (!node.isConnected) { if (++x.off > 2) tries.delete(node); continue; }   // built ahead, it comes in with the redraw
+    x.off = 0;
+    if (now < x.due) continue;
+    x.due = now + x.every;
+    let r = node;
+    while (r && r.parentNode !== live) r = r.parentNode;
+    if (r) rows.add(r);
+  }
+  return rows;
+}
 
 // list — the feed's entries in order; begins(x) — a turn begins with it; make(part, first, last, before) — the rows
 // of one turn; before — the kind of the entry above it
 export function byTurns(list, begins, running, make) {
-  const keep = worldSame(), files = freshFiles(), live = liveFeed(), was = turns, parts = [];
+  const keep = worldSame(), files = freshFiles(), live = liveFeed(), was = turns, due = dueRows(live), parts = [];
   for (const x of list) if (!parts.length || begins(x)) parts.push([x]); else parts.at(-1).push(x);
   turns = new Map();
   return parts.flatMap((part, i) => {
@@ -79,8 +95,7 @@ export function byTurns(list, begins, running, make) {
     const old = keep && live ? was.get(key) : null;
     const named = files.length && entries(part).some((it) => typeof it.text === "string" && files.some((n) => it.text.includes(n)));
     if (old && !old.loose && !named && old.first === first && old.last === last && (!last || old.running === running)
-        && same(old.facts, facts) && old.nodes.every((n) => n.parentNode === live && !n.querySelector(".broken")))   // (a broken picture is tried again)
-        { turns.set(key, old); return old.nodes; }
+        && same(old.facts, facts) && old.nodes.every((n) => n.parentNode === live && !due.has(n))) { turns.set(key, old); return old.nodes; }
     loose = entries(part).some(onItsWay);
     const nodes = make(part, first, last, before);
     turns.set(key, { facts, first, last, running, nodes: [...nodes], loose });
@@ -98,5 +113,15 @@ export const standIn = (n) => {
 };
 // the merge kept the row on the page instead of its fresh build (n.__at): the turn's rows are those on the page
 export function settle() {
+  // a row that stayed takes the tries of the build it stands for, in place of its own
+  const stayed = new Set([...turns.values()].flatMap((x) => x.nodes.map((n) => n.__at).filter(Boolean))), moved = [];
+  if (stayed.size) for (const [node, x] of tries) {
+    let r = node;
+    while (r && !r.__at && !stayed.has(r)) r = r.parentNode;
+    if (!r) continue;
+    tries.delete(node);
+    if (r.__at) moved.push([r.__at, x]);
+  }
+  for (const [row, x] of moved) if (!tries.has(row) || tries.get(row).every > x.every) tries.set(row, x);
   for (const turn of turns.values()) turn.nodes = turn.nodes.map((n) => { const o = n.__at || n; delete n.__at; return o; });
 }

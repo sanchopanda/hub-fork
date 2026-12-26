@@ -1,5 +1,6 @@
 // Markdown of model replies: marked -> DOMPurify. Without the libraries — plain text.
 import { el, icon } from "./dom.js";
+import { again } from "./keptturns.js";
 import { S, renderLive } from "./state.js";
 import { highlightMd } from "./code.js";
 import { t, bare } from "./i18n.js";
@@ -147,11 +148,16 @@ export function shortNames(paths) {
 // a link for the path, or null (already known: neither a file nor a site); not known yet — span.path-wait, which
 // turns into a link by itself. short — the short name without the line (shortNames), null — do not shorten the path
 // (a folder, no extension)
+let unsure = 0;   // a path of the text being linked leads nowhere yet, or is being asked about: when to try again, ms (linkAll)
 export function pathRef(path, cwd, line, session, hint, stop = false, short = null) {
   const key = [path, cwd || "", hint || ""].join("\n"), got = where.get(key);
   const data = { path: hint || path, line: line || "", session: session || "", stop: stop ? "1" : "",
                  orig: path, short: short || "" };
-  if (got && (got.open || got.web || got.file || Date.now() - got.at < MISS_MS)) return refLink(got, data);
+  if (got && (got.open || got.web || got.file || Date.now() - got.at < MISS_MS)) {
+    if (!(got.open || got.web || got.file)) unsure ||= MISS_MS;
+    return refLink(got, data);
+  }
+  unsure = 3000;
   const span = document.createElement("span");
   span.className = "path-wait";
   Object.assign(span.dataset, data, { key });
@@ -309,8 +315,11 @@ export function linkCards(root) {
 // common link handling on top of markdown — files (path and code), Jira, sessions, cards — a single source of truth for
 // the feed (feed.js: mdIn) and for question/option cards (cards.js:rich), so they do not drift apart across functions
 export function linkAll(node, cwd, known, session, jira, sessionNames) {
-  return linkCards(linkSessions(linkJira(linkTextPaths(linkFileUrls(linkPaths(linkHrefPaths(node, cwd, session), cwd, known, session), cwd, session),
+  unsure = 0;
+  const out = linkCards(linkSessions(linkJira(linkTextPaths(linkFileUrls(linkPaths(linkHrefPaths(node, cwd, session), cwd, known, session), cwd, session),
     cwd, session), jira), sessionNames));
+  if (unsure) again(out, unsure);
+  return out;
 }
 
 // [plan](/Users/me/docs/plan.md): the browser resolves a host-less URL against the hub page (:8787/Users/… — "no such
@@ -501,6 +510,7 @@ function mermaidBlocks(b) {
     }).catch((e) => {
       for (const n of document.querySelectorAll(`#${id}, #d${id}`)) if (!n.closest(".mermaid-box")) n.remove();
       box.append(el("p", "hint warn", t("web.markdown.diagram_failed", { reason: String(e?.message || e).split("\n")[0] })));
+      again(box, 10000);
     });
   }
 }

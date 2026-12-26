@@ -844,7 +844,7 @@ function feed(s, live) {
     b.type = "button";
     b.addEventListener("click", () => leaveExcerpt(s.name));
     top.append(el("span", "hint", t("web.search.excerpt", { when: dayTime(ex.ts) })), b);
-    inner.append(top, ...nodes);
+    inner.append(top, ...nodes.map(standIn));
     return withCards(f, inner, s, live);
   }
   if (!sought.has(s.name) && loaded(s.name)) {

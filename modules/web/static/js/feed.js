@@ -12,7 +12,7 @@ import { chipRow } from "./mention.js";
 import { castOf, castClock } from "./cast.js";
 import { busRow, joinBus } from "./busthread.js";
 import { picked } from "./cards.js";
-import { byTurns, notKept } from "./keptturns.js";
+import { again, byTurns } from "./keptturns.js";
 import { lent } from "./lent.js";
 import { cutAt } from "./cutat.js";
 import { row as rowOf } from "./ahead.js";
@@ -96,7 +96,7 @@ function thumbs(root, cwd, ver) {
   for (const path of seen) {
     // a guess already known to be missing — no preview and no three requests on every snapshot: its placeholder
     // flickered and pushed the text around (the chat text jumped); the file may appear — a background recheck, at most once per MISS_RECHECK
-    if (guessed.has(path) && pictureFrom.get(path) === "none") { recheck(path); notKept(); continue; }
+    if (guessed.has(path) && pictureFrom.get(path) === "none") { recheck(path); again(root, MISS_RECHECK); continue; }
     const img = pic("thumb:" + path, ver, () => {
       const img = el("img");
       img.alt = path.split("/").pop();
@@ -106,7 +106,7 @@ function thumbs(root, cwd, ver) {
       // "screenshot.png" from another repo) is removed entirely: it was a path guess, not a sent image. The box is
       // wherever the node is now
       picture(img, path, ver, () => {
-        if (!guessed.has(path)) return img.classList.add("broken");
+        again(img.closest(".md") || img, MISS_RECHECK); if (!guessed.has(path)) return img.classList.add("broken");
         img.dataset.gone = "1";   // removed — if the file appears, the next re-render takes a new node (pic)
         const box = img.parentElement;
         img.remove();
@@ -342,7 +342,7 @@ function pasteTile(a, f) {
   const known = pasteTitles.get(key);
   if (typeof known === "string") return show(known);
   a.setAttribute("aria-busy", "true");
-  pasteHead(key).then(show);
+  pasteHead(key).then((s) => { show(s); if (typeof pasteTitles.get(key) === "number") again(a, MISS_RECHECK); });
 }
 
 // a picture a bubble shows (outgoing.js, from the field's preview): the core's row of the same file takes this very node and
@@ -463,7 +463,7 @@ function subSteps(it) {
   btn.type = "button";
   btn.addEventListener("click", (e) => { e.stopPropagation(); shown ? subOpen.delete(it.id) : subOpen.add(it.id); renderPane(); });
   box.append(btn);
-  if (!shown) return box;
+  if (!shown) return box; if (it.status === "running") again(box, 3000);
   const c = subCache.get(it.id);
   if (!c || (it.status === "running" && Date.now() - c.at > 3000)) loadSub(it);   // while it works — keep loading
   if (!c?.data) { box.append(el("div", "hint", c?.error || t("web.feed.loading"))); return box; }
