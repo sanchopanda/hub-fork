@@ -885,6 +885,17 @@ def read_state_file(state_dir):
     return data
 
 
+def joins(snap, path):
+    """Whether a state file (read_state_file) is of this journal and the journal goes on from it: its place is inside,
+    the next whole line, if there is one, is the next number."""
+    with open(path, "rb") as f:
+        if snap["offset"] > f.seek(0, 2) or not of_this_journal(snap, path):
+            return False
+        f.seek(snap["offset"])
+        line = f.readline()
+    return not line.endswith(b"\n") or json.loads(line)["seq"] == snap["seq"] + 1
+
+
 DECISIONS_ARCHIVES = 4   # how many of the newest archives hubd reads, after the live journal, for `hub decided` records
 
 

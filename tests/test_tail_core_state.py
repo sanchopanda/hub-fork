@@ -5,6 +5,7 @@ still builds timelines from the journal, and takes its state at start from the c
 the same place in the journal. The journal is live: hubd writes events all the time, so "the same place" is the place
 the page has read to, not the end of the journal at the moment it asks."""
 import tests  # noqa: F401 — ignore the machine's settings
+import json
 import os
 import shutil
 import tempfile
@@ -12,7 +13,7 @@ import time
 import unittest
 from unittest import mock
 
-from core import journal, reducer, specmode
+from core import journal, reducer, specmode, views
 from core.tail import ADOPT_EVERY, ADOPT_RETRY, ADOPT_TRIES, Tail
 from tests.test_minihub import Delegating, by
 
@@ -46,6 +47,66 @@ class CoreStateWins(unittest.TestCase):
         t.poll()
         (m,) = t.reader.state["messages"].values()
         self.assertIn(m["state"], ("queued", "typing"))
+
+
+class ClockStartsFromTheCore(unittest.TestCase):
+    """A reader of the state alone (page=False, the schedule clock) starts from the core's state file and the lines after
+    it: folding the whole journal first took it two minutes after every restart, and the state it had folded was then
+    replaced by the core's."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix="tail-clock-")
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.path = os.path.join(self.dir, "journal.jsonl")
+        self.j = journal.Journal(self.path)
+        for n in ("a", "b"):
+            self.j.append("session.requested", n, {"cwd": "/w", "session_id": f"s-{n}", **OWNER})
+        journal.save_state(self.dir, reducer.replay(journal.read(self.path)))
+
+    def tail(self):
+        """(the reader after its first poll, the types of the events it folded from the journal)"""
+        t, folded = Tail(self.path, page=False), []
+        feed_all = views.Reader.feed_all
+
+        def spy(reader, events, **kw):
+            folded.extend(e["type"] for e in events)
+            return feed_all(reader, events, **kw)
+        with mock.patch.object(views.Reader, "feed_all", spy):
+            t.poll()
+        return t, folded
+
+    def whole(self):
+        t = Tail(self.path, page=False)
+        with mock.patch.object(t, "_from_core", lambda: False):
+            t.poll()
+        return t.reader.state
+
+    def test_only_the_lines_after_the_state_file_are_folded_and_the_state_is_the_same(self):
+        self.j.append("session.started", "a", {"session_id": "s-a"})
+        t, folded = self.tail()
+        self.assertEqual(folded, ["session.started"])
+        self.assertTrue(t.ready and t.published)
+        self.assertEqual(t.reader.state, self.whole())
+        self.j.append("session.started", "b", {"session_id": "s-b"})   # and it goes on as any reader
+        t.poll()
+        t.poll()
+        self.assertEqual(t.reader.state, self.whole())
+
+    def test_nothing_new_after_the_file_is_a_start_too(self):
+        t, folded = self.tail()
+        self.assertEqual((folded, t.ready, sorted(t.reader.state["sessions"])), ([], True, ["a", "b"]))
+
+    def test_a_file_of_another_journal_or_a_broken_one_is_not_a_start(self):
+        name = os.path.join(self.dir, journal.STATE_FILE)
+        with open(name, encoding="utf-8") as f:
+            good = json.load(f)
+        for bad in ({**good, "offset": good["offset"] + 10 ** 6}, {**good, "seq": good["seq"] - 1, "offset": 0},
+                    {**good, "first": 77, "head": "0" * 64}, {"seq": 1}, None):
+            with open(name, "w", encoding="utf-8") as f:
+                f.write(json.dumps(bad) if bad else "{")
+            t, folded = self.tail()
+            self.assertEqual(folded, ["session.requested"] * 2, bad)
+            self.assertEqual(sorted(t.reader.state["sessions"]), ["a", "b"])
 
 
 class OlderCoreDecided(Delegating):

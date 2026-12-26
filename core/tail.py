@@ -6,7 +6,7 @@ import threading
 import time
 
 import platforms
-from core import i18n, journal, views
+from core import i18n, journal, reducer, views
 from core.hold import Hold
 
 
@@ -75,7 +75,8 @@ class Tail:
             except (OSError, ValueError):
                 pass
         with self.reading:
-            fed = self._poll()
+            started = self._from_core()
+            fed = self._poll() or started
             # the pass from the start, if there was one, is over - if the reader already holds a journal: not "another rotation
             # happened while we were deciding" after a reset and not a new file without a single whole line (otherwise requests would take the empty reset reader)
             self.ready = not self.fresh
@@ -85,6 +86,26 @@ class Tail:
         if job:
             self.checkpoint.write(job)   # hashing the journal and writing the file - without holding page requests
         return fed
+
+    def _from_core(self):
+        """A reader that needs the state alone (page=False: the schedule clock) starts from the core's state file and the
+        journal after it, as a command does (journal.load_state) — not from the journal's first line: that fold (two
+        minutes of a whole core on a day of a busy hub) ended with the same state being taken in its place
+        (adopt_core_state). False — it has started already, or no file fits this journal: read it from the start, as before."""
+        if self.page or not self.fresh or self.offset:
+            return False
+        state_dir = os.path.dirname(self.path) or "."
+        try:
+            ino, snap = journal.identity(self.path), journal.read_state_file(state_dir)
+            if not journal.joins(snap, self.path) or journal.identity(self.path) != ino:
+                return False
+            state = reducer.loaded({**reducer.empty(), **snap["state"]})
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            return False
+        state["seq"] = snap["seq"]
+        self.reader.state, self.offset, self.ino, self.fresh, self.had = state, snap["offset"], ino, False, True
+        self.adopt_next = time.monotonic() + ADOPT_EVERY   # it is the core's own: compared after the usual interval
+        return self._publish(True)
 
     EARLY_FOR = 10.0   # seconds an answer of the journal's end is kept (one read for every poll of that time)
 
