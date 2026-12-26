@@ -2373,7 +2373,8 @@ def _session_event(st, ev, data, actions):
         # the working folder moved (owner decision 2026-10-06: agent folders go under the hub state directory): the
         # owner or the hub; a free session restarts in the new folder with the same conversation (--resume looks for
         # it in the new cwd's project folder, and not every claude looks in other folders: before launching, the host
-        # puts a copy there, hosts/common.carry_transcript)
+        # puts a copy there, hosts/common.carry_transcript). A crashed or closed one too (the folder may be why it
+        # crashes): only the record changes, and `hub session revive` starts it there
         _setter(st, sess, data, name, T("core.reducer.cwd_who", "the owner or the hub changes a session's folder"))
         if sess.get("worktree"):   # it has its own working copy, whose folder the core manages (review)
             raise Rejected(T("core.reducer.cwd_worktree",
@@ -3975,12 +3976,13 @@ def _rename(st, ev, data, actions):
         actions.append(spawn_action(sess, st=st))
 
 
-def _setter(st, sess, data, name, refusal, itself=False):
-    """A live session's setting (level, model, folder, mini-hub) is set by the owner or the hub; with itself, by the session too."""
-    if not sess or sess["state"] in ("removed", "closed", "failed"):
+def _setter(st, sess, data, name, refusal):
+    """A session's folder is moved by the owner or the hub: a live one, and a crashed or closed one too (the record
+    only, its revive starts there)."""
+    if not sess or sess["state"] == "removed":
         raise Rejected("unknown session")
     who = st["sessions"].get(data.get("sender") or "") or {}
-    if not (tools.from_owner(data) or who.get("kind") == "hub" or (itself and data.get("sender") == name)):
+    if not (tools.from_owner(data) or who.get("kind") == "hub"):
         raise Rejected(refusal)
 
 
@@ -4243,10 +4245,13 @@ def _pin_answered(st, data, name, sess):
 def _chooser(st, sess, data):
     """A session's model or level is chosen by the owner's word only (fork: design §8.6 rule 1): from his channel or from a
     session in a turn his own message began. Any other change, the hub's and the session's own included, is refused."""
-    if not sess or sess["state"] in ("removed", "closed") or sess["state"] == "failed" and not sess.get("spawn_error"):
-        raise Rejected("unknown session")   # one the host refused to start may: a new model is how it starts (_retry_refused)
+    if not sess or sess["state"] == "removed":
+        raise Rejected("unknown session")
     if not switch.may_choose(st, data):
         raise Rejected(MODEL_WHO)
+    # a crashed or closed one says the way back; one the host refused to start may take it: a new model is how it starts
+    if sess["state"] == "closed" or sess["state"] == "failed" and not sess.get("spawn_error"):
+        raise Rejected(guards.SETTING_STOPPED.format(name=sess["name"]))   # (_retry_refused)
 
 
 def _state_text(st, key):

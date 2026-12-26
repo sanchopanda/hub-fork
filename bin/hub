@@ -2016,11 +2016,7 @@ def main(argv):
             sys.exit(i18n.t("cli.session.effort_whom"))
         put("session.effort_set", name, {"level": level})
     elif cmd == "session" and rest[:1] == ["cwd"] and len(rest) == 3:
-        # the folder moved: `hub session cwd <name> <folder>`; first move the folder, then tell the core (owner or hub)
-        path = os.path.abspath(os.path.expanduser(rest[2]))
-        if not os.path.isdir(path):
-            sys.exit(i18n.t("cli.session.cwd_missing", path=path))
-        put("session.cwd_set", rest[1], {"cwd": path})
+        workspace.cwd_command(rest[1], rest[2], put, REJECTED, current)
     elif cmd == "session" and rest[:1] == ["model"] and len(rest) in (2, 3, 4, 5, 6, 7):
         # session model: `hub session model <name> <provider>/<model> [--effort <level>] [--pinned keep|move]`; from a
         # session for itself, `hub session model <provider>/<model>`. The provider is claude, codex, agy or opencode
