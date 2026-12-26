@@ -13,6 +13,7 @@ import time
 import unittest
 from unittest import mock
 
+import platforms
 from core import journal, reducer, specmode, views
 from core.tail import ADOPT_EVERY, ADOPT_RETRY, ADOPT_TRIES, Tail
 from tests.test_minihub import Delegating, by
@@ -56,7 +57,7 @@ class ClockStartsFromTheCore(unittest.TestCase):
 
     def setUp(self):
         self.dir = tempfile.mkdtemp(prefix="tail-clock-")
-        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.addCleanup(platforms.current.rmtree, self.dir)
         self.path = os.path.join(self.dir, "journal.jsonl")
         self.j = journal.Journal(self.path)
         for n in ("a", "b"):
