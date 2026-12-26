@@ -15,6 +15,7 @@ import { scheduleView, inTime, jobOf } from "./schedule.js";
 import { openSecrets, settingsView } from "./settings.js";
 import { followSecret, landSecret, secretLink } from "./secrets.js";
 import { hubView, busNews } from "./hubs.js";
+import { fadeIn, keepsSnapshots } from "./panefade.js";
 import { jumpDown } from "./jumpdown.js";
 import { boardChoices, boardFrame, boardOpen, boardSwitch, markOpen } from "./boards.js";
 import { extView, extToolbar, extHide, extLoading, focusSearch, loadExtensions, registerBuiltIn, routeOf, slotNodes } from "./ext.js";
@@ -1553,9 +1554,9 @@ window.addEventListener("hub-kit", () => { if (S.snap && S.selected === ":kit") 
 // without support, with "reduce motion", or if the address did not change — immediately, as before. A new transition replaces the previous one
 function swap(fn, changed) {
   if (!changed || !document.startViewTransition || matchMedia("(prefers-reduced-motion: reduce)").matches) return fn();
-  const root = document.documentElement;
+  if (keepsSnapshots) return fadeIn(fn, narrow.matches);   // Safari: panefade.js
+  const root = document.documentElement, screen = $("app").dataset.view;
   root.classList.add("vt-pane");
-  const screen = $("app").dataset.view;
   const t = document.startViewTransition(() => {
     fn();
     // a phone moving between the list and a page: main was not on the screen (or leaves it), so its dissolve is a blank screen
