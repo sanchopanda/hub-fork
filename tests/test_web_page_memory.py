@@ -72,6 +72,24 @@ class PageMemory(PageInChrome):
 
     CLOCK = "{ const now = Date.now.bind(Date); Date.now = () => now() + (window.__shift || 0); }"
 
+    def test_the_first_row_has_no_gap_of_a_new_turn(self):
+        # the feed's window begins in the middle of a turn that draws nothing in "Brief"; and a steps row that begins with a message
+        self.ev("session.requested", "a", session_id="s-a", cwd="/w", channel="cli", owner=True)
+        self.ev("session.started", "a", session_id="s-a")
+        self.ev("turn.started", "a", marker="auto-0", prompt_head="x")
+        self.ev("turn.tool", "a", id="t-1", name="Bash", input={"command": "make"})
+        self.ev("turn.tool_result", "a", id="t-1", ok=True, text="done")
+        for i in range(2):
+            m = self.j.append("message.received", None, {"to": "a", "text": f"question {i}", "channel": "web", "owner": True})
+            self.ev("turn.started", "a", marker=f"m{m['seq']}", prompt_head="question")
+            self.ev("session.said", "a", text=f"reply {i}")
+            self.ev("turn.result", "a", text=f"reply {i}")
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a", "feed": "compact"}, {"wait": "reply 1", "ms": 15000}, {"sleep": 500},
+                        {"eval": "[...document.querySelectorAll('.feed-inner > .row.me')].map((n) => n.classList.contains('turn'))"},
+                        {"eval": "document.querySelector('.feed-inner > .row[data-key]').classList.contains('me')"})
+        self.assertTrue(got[-1]["eval"], "something stands above the first message")
+        self.assertEqual(got[-2]["eval"], [False, True])
+
     # The rows on the page against a whole build of the same data: attributes in one order, without the clocks, that tick by themselves
     ROWS = ("window.__rowsNow = () => { const say = (n) => n.nodeType === 3 ? n.nodeValue : n.nodeType !== 1 ? '' : n.matches('.ago, .elapsed') ? '<t>'"
             " : '<' + n.tagName + [...n.attributes].filter((a) => !/^(data-clean.*|title)$/.test(a.name) && !(a.name === 'style' && !a.value) && !(a.name === 'class' && !a.value))"

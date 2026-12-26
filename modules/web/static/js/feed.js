@@ -96,7 +96,7 @@ function thumbs(root, cwd, ver) {
   for (const path of seen) {
     // a guess already known to be missing — no preview and no three requests on every snapshot: its placeholder
     // flickered and pushed the text around (the chat text jumped); the file may appear — a background recheck, at most once per MISS_RECHECK
-    if (guessed.has(path) && pictureFrom.get(path) === "none") { recheck(path); again(root, MISS_RECHECK); continue; }
+    if (pictureFrom.get(path) === "none") { again(root, MISS_RECHECK); if (guessed.has(path)) { recheck(path); continue; } }
     const img = pic("thumb:" + path, ver, () => {
       const img = el("img");
       img.alt = path.split("/").pop();
@@ -342,7 +342,7 @@ function pasteTile(a, f) {
   const known = pasteTitles.get(key);
   if (typeof known === "string") return show(known);
   a.setAttribute("aria-busy", "true");
-  pasteHead(key).then((s) => { show(s); if (typeof pasteTitles.get(key) === "number") again(a, MISS_RECHECK); });
+  again(a, MISS_RECHECK); pasteHead(key).then((s) => { show(s); if (s && !a.isConnected) renderLive(); });
 }
 
 // a picture a bubble shows (outgoing.js, from the field's preview): the core's row of the same file takes this very node and
@@ -1274,7 +1274,7 @@ function stepsRow(mid, live) {
   b.append(g, el("span", null, stepsLabel(mid, live)));
   b.addEventListener("click", () => { S.openSteps.has(key) ? S.openSteps.delete(key) : S.openSteps.add(key); renderPane(); });
   wrap.append(b);
-  if (open) { const inner = el("div", "steps-body"); inner.append(...detailed(mid)); wrap.append(inner); }
+  if (open) { const inner = el("div", "steps-body"); inner.append(...detailed(mid, true)); wrap.append(inner); }
   return wrap;
 }
 

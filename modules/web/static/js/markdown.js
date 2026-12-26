@@ -387,6 +387,7 @@ export function linkFileUrls(root, cwd, session = null) {
 // tool output is plain text: absolute paths in it (`The file /Users/…/dock.js has been updated`) become links
 const ABS = new RegExp(String.raw`(^|[\s"'\x60(=])((?:~|\/(?:Users|private|tmp|opt|var|etc|home|data|Volumes))(?:\/${SPACED}(?=\/))*(?:\/[\w.@+-]+)+)`, "g");
 export function linkAbsPaths(node, session = null) {
+  unsure = 0;
   const nodes = [...node.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE);
   const matches = nodes.map((t) => [...t.nodeValue.matchAll(ABS)].map((m) => ({ m, path: m[2].replace(/[.,:;]+$/, "") })));
   const short = shortNames(matches.flat().map((x) => x.path));   // short-name collisions are checked within this block
@@ -407,6 +408,7 @@ export function linkAbsPaths(node, session = null) {
     }
     if (parts.length) t.replaceWith(...parts, document.createTextNode(s.slice(last)));
   });
+  if (unsure) again(node, unsure);
   return node;
 }
 
@@ -498,6 +500,7 @@ function mermaidBlocks(b) {
     c.parentElement.replaceWith(box);
     if (mermaidDone.has(src)) { box.append(mermaidDone.get(src).cloneNode(true)); continue; }
     box.append(el("pre", "mermaid-src", src));
+    again(b, 10000);   // the library may not load: tried anew until the diagram is there
     const id = `mmd${++mermaidId}`;
     loadMermaid().then(async (m) => {
       // the page's scheme, not the system's: tokens.css follows the system, a theme sets its own (Clean light on a dark system)
@@ -507,10 +510,10 @@ function mermaidBlocks(b) {
       const svg = cleanSvg((await m.render(id, src)).svg);
       mermaidDone.set(src, svg);
       box.replaceChildren(svg.cloneNode(true));
+      if (!box.isConnected) renderLive();   // drawn by a build that was thrown away: the row on the page takes it
     }).catch((e) => {
       for (const n of document.querySelectorAll(`#${id}, #d${id}`)) if (!n.closest(".mermaid-box")) n.remove();
       box.append(el("p", "hint warn", t("web.markdown.diagram_failed", { reason: String(e?.message || e).split("\n")[0] })));
-      again(box, 10000);
     });
   }
 }

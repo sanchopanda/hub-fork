@@ -10,7 +10,7 @@ import { liveFeed } from "./lent.js";
 import { S, msgOf } from "./state.js";
 
 // What a row is made of besides its entries, by the code of its builders (feed.js KINDS, markdown.js, who.js, busthread.js):
-// - the view: "Brief" and its boxes, short paths, the theme, the day — world ("Files" is this host on files_port of the snapshot);
+// - the view: "Brief" and its boxes, short paths, the theme, the day and time zone — world ("Files": this host, the snapshot's files_port);
 // - the snapshot: every part but ASIDE (reactions, cards, features, Jira, the models' names) — world; sessions and linked hubs —
 //   person, contact; a message's delivery record — factsOf;
 // - the files the session touched — freshFiles; the folds the page measures (foldTall) are written into the rows on the page;
@@ -31,7 +31,7 @@ const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
 const alike = (was, now, shown) => was.length === now.length && now.every((x, i) => x === was[i] || same(shown(x), shown(was[i])));
 let world = { parts: [], who: [], hubs: [] }, turns = new Map(), loose = false;
 function worldNow() {
-  const parts = [S.cur?.name, S.compact, S.brief, S.shortPaths, lookSig(), new Date().toDateString()];
+  const parts = [S.cur?.name, S.compact, S.brief, S.shortPaths, lookSig(), new Date().toDateString(), new Date().getTimezoneOffset()];
   for (const k of Object.keys(S.snap)) if (!ASIDE.has(k)) parts.push(k, S.snap[k]);
   return { parts, who: S.snap.sessions || [], hubs: S.snap.bus?.contacts || [] };
 }
@@ -84,9 +84,15 @@ function factsOf(part) {
 const onItsWay = (it) => { const m = it.kind === "in" && it.id != null && msgOf(it.id); return !!m && (m.state !== "delivered" || !!m.inserted_unread); };
 // What a row shows may depend on a try that is worth repeating (a file that was not there, a picture or a library that did not
 // load, a helper's steps while it works), and building the row is the try. again(node, every): the turn node stands in is
-// built once more by a redraw that comes `every` ms later, and so on while the node is on the page
+// built once more by a redraw that comes `every` ms later, and so on while the node is on the page. Asked for while the row is
+// built, before the outcome: a build of the same markup is thrown away for the row on the page, and the outcome with it
 const tries = new Map();   // node → {every, due, off: redraws it has been off the page}
-export const again = (node, every) => { tries.set(node, { every, due: Date.now() + every, off: 0 }); };
+export const again = (node, every) => {   // of two for one node the sooner
+  if (!S.snap) return;   // not the hub's page: "Files" draws its documents with the same code and has no turns
+  if (tries.size > 500) for (const n of tries.keys()) if (!n.isConnected) tries.delete(n);
+  const had = tries.get(node);
+  tries.set(node, { every: Math.min(every, had?.every ?? every), due: Math.min(Date.now() + every, had?.due ?? Infinity), off: 0 });
+};
 function dueRows(live) {
   const rows = new Set(), now = Date.now();
   for (const [node, x] of tries) {
@@ -108,14 +114,16 @@ export function byTurns(list, begins, running, make) {
   for (const x of list) if (!parts.length || begins(x)) parts.push([x]); else parts.at(-1).push(x);
   turns = new Map();
   late = old0;
+  let above = 0;   // rows of the turns before: a first turn that draws nothing leaves the next one the first
   return parts.flatMap((part, i) => {
-    const first = !i, last = i === parts.length - 1, key = `${part[0].kind}:${part[0].seq}`, before = first ? null : parts[i - 1].at(-1).kind, facts = [before, ...factsOf(part)];
+    const first = !above, last = i === parts.length - 1, key = `${part[0].kind}:${part[0].seq}`, before = i ? parts[i - 1].at(-1).kind : null, facts = [before, ...factsOf(part)];
     const old = keep && live ? was.get(key) : null;
     if (old && !old.loose && old.first === first && old.last === last && (!last || old.running === running)
         && same(old.facts, facts) && old.nodes.every((n) => n.parentNode === live && !due.has(n))
-        && !(files.length && names(part, files))) { turns.set(key, old); keptOf(old.made); return old.nodes; }
+        && !(files.length && names(part, files))) { turns.set(key, old); keptOf(old.made); above += old.nodes.length; return old.nodes; }
     loose = old0 || entries(part).some(onItsWay);   // built ahead of what has come since: once more, by the redraw that is to follow
     const n = made(), nodes = make(part, first, last, before);
+    above += nodes.length;
     turns.set(key, { made: madeSince(n), facts, first, last, running, nodes: [...nodes], loose });
     return nodes;
   });
