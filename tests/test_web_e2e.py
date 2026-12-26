@@ -9897,8 +9897,9 @@ class PageInChrome(test_web.WebTest):
                         {"until": "!document.querySelector('.feed .ask-card:not(.sent)')", "ms": 5000})
         self.assertEqual([d["answers"] for d in self.spooled_answers(settle=0.5)], [{"Only one?": "Yes"}])
 
-    # /api/timeline held until window.__release(): the feed is "on its way" for as long as the test wants
-    FEED_HOLD = ("(() => { window.__fetch = window.fetch; window.__held = []; window.fetch = (u, ...r) => String(u).startsWith('/api/timeline') "
+    # /api/timeline held until window.__release(): the feed is "on its way" for as long as the test wants. /api/history too: a
+    # window shorter than the screen asks for the earlier rows at once, and they would end the wait by themselves
+    FEED_HOLD = ("(() => { window.__fetch = window.fetch; window.__held = []; window.fetch = (u, ...r) => /^\\/api\\/(timeline|history)/.test(u) "
                  "? new Promise((go) => window.__held.push(() => go(window.__fetch(u, ...r)))) : window.__fetch(u, ...r);"
                  " window.__release = () => window.__held.splice(0).forEach((f) => f()); return 1; })()")
     CARD_TOPS = ("window.__tops = []; { const f = () => { const c = document.querySelector('main .ask-card'), y = c && Math.round(c.getBoundingClientRect().top); "
