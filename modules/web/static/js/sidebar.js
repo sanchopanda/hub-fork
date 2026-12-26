@@ -823,7 +823,7 @@ function buildList() {
     // the same look as group headings (all collapsible headers are the same size)
     const sum = el("summary", "sgroup-h");
     sum.append(chevron(wasOpen), el("span", "gt", t("web.sidebar.group_resting")), countBadge(rested.length));
-    det.addEventListener("toggle", () => { const c = det.querySelector(":scope > summary .chev"); c.textContent = det.open ? "▾" : CLOSED; if (det.open) c.dataset.down = "1"; else delete c.dataset.down; });   // not sum: the heading may have been replaced in place (reconcile.js)
+    det.addEventListener("toggle", () => { const c = det.querySelector(":scope > summary .chev"); if (!c) return; c.textContent = det.open ? "▾" : CLOSED; if (det.open) c.dataset.down = "1"; else delete c.dataset.down; });   // not sum: the heading may have been replaced in place, or taken into the group on the page and this one left empty (reconcile.js)
     det.append(sum);
     // sleeping rows aren't draggable, but they have a row menu; their executors are under them, as in groups (a
     // sleeping hub executor brings its own here), and "Remove all" also takes the sleeping ones among them (first) —

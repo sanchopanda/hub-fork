@@ -98,6 +98,26 @@ class ForkChevron(PageInChrome):
         for i, f in enumerate(got[-1]["eval"]):
             self.assertEqual(f, {"here": True, "anim": 0, "tf": "matrix(0, 1, -1, 0, 0, 0)"}, i)
 
+    def test_a_search_that_opens_the_resting_group_raises_no_error(self):
+        # the group built for that redraw gives its heading to the one on the page and stays empty; its own toggle event comes
+        # a moment later and finds no arrow in it
+        self.ev("session.requested", "hub", session_id="s-h", cwd="/h", kind="hub", channel="cli", owner=True)
+        self.ev("session.started", "hub", session_id="s-h")
+        self.ev("session.requested", "tiles", session_id="s-t", cwd="/w", executor=True, raised_by="hub")
+        self.ev("session.started", "tiles", session_id="s-t")
+        self.ev("session.close_requested", "tiles", retire=True)
+        self.ev("session.exited", "tiles", why="sleep")
+        group = "document.querySelector('#list details.resting')"
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/"}, {"until": f"!!{group}"}, {"eval": f"{group}.open"},
+                        {"eval": "window.__errors = [], addEventListener('error', (e) => window.__errors.push(e.message)), 1"},
+                        {"eval": "(() => { const f = document.getElementById('filter'); f.value = 'til';"
+                                 " f.dispatchEvent(new Event('input')); return 1; })()"},
+                        {"until": f"{group}?.open"}, {"sleep": 400}, {"eval": "window.__errors"},
+                        {"eval": f"[{group}.open, {group}.querySelector('.chev').textContent]"})
+        self.assertEqual(got[2]["eval"], False)
+        self.assertEqual(got[-2]["eval"], [])
+        self.assertEqual(got[-1]["eval"], [True, "▾"])
+
 
 def load_tests(loader, standard, pattern):   # only its own tests, not the ~420 inherited from the page
     import unittest
