@@ -218,7 +218,9 @@ export function connect() {
     adopt(S.snap);  // the stream has no feeds — only the ones the page already knows (timeline.js)
     if (reloadIfUpdated()) return;
     // the first one at once, the next ones once per frame; neither breaks the text selection (state.js)
-    if (drawn) renderSoon(); else { renderLive(); drawn = true; }
+    // and so is one that settles which session is open (an empty address when the hub appears, a renamed one): its feed is asked for below
+    const same = S.cur ? S.snap.sessions.some((s) => s.name === S.cur.name) : /^:(?!sessions$)/.test(S.selected || "");
+    if (same && drawn) renderSoon(); else { renderLive(); drawn = true; }
     sync(S.cur?.name || S.selected);   // without #/s/... the hub is shown — load its feed (otherwise "Loading the feed..." hung forever)
   };
   es.addEventListener("snapshot", (e) => { S.snap = JSON.parse(e.data); take(); });

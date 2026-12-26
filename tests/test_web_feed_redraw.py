@@ -85,6 +85,49 @@ class FeedRedraw(PageInChrome):
         self.assertTrue(got[-3]["eval"], got)
         self.assertGreaterEqual(got[-1]["eval"], ROWS)
 
+    def test_a_session_that_the_redraw_puts_on_the_page_gets_its_feed(self):
+        # which session is open is settled by the draw: at an empty address it is the hub once there is one. Its feed is asked
+        # for with that same update - on a quiet hub no other one comes, and "Loading the feed" stayed
+        self.ev("session.requested", "maps", session_id="s-maps", cwd="/w")
+        self.ev("session.started", "maps", session_id="s-maps")
+        self.page({"go": f"http://127.0.0.1:{self.port}/#/"}, self.STATE, {"until": "window.__st?.S.snap?.sessions.length ? 1 : 0"},
+                  {"sleep": 500})
+        for e in (("session.requested", dict(session_id="s-hub", cwd="/h", kind="hub")), ("session.started", dict(session_id="s-hub")),
+                  ("turn.started", dict(marker="h1")), ("session.said", dict(text="the hub is here")),
+                  ("turn.result", dict(text="the hub is here", is_error=False))):
+            self.j.append(e[0], "hub", e[1])
+        feed = "document.querySelector('main .feed')?.textContent.includes('the hub is here') ? 1 : 0"
+        got = self.page({"until": feed, "ms": 6000}, {"eval": feed}, {"eval": "window.__st.S.cur?.name"})
+        self.assertEqual((got[-2]["eval"], got[-1]["eval"]), (1, "hub"), got)
+
+    def test_a_redraw_held_by_a_press_is_not_lost_when_a_part_is_drawn_before_its_timer(self):
+        # the rows are being built ahead, the owner presses, something else changes and its redraw is held by the press. The
+        # button is up and the chat's part comes a moment before the held redraw's timer: the row built before the change is
+        # drawn, and the held redraw is still to come
+        self.page(*self.chat())
+        go = r"""(() => {
+          const st = window.__st, items = st.S.snap.timelines.maps.filter((x) => x.kind === 'out'), was = items[8].text;
+          const now = Date.now.bind(Date), later = window.setTimeout.bind(window); let fired = 0;
+          window.setTimeout = (f, ms, ...a) => later(f, fired && ms > 100 && ms < 130 ? 1500 : ms, ...a);
+          Object.defineProperty(items[8], 'text', {configurable: true, get() {
+            if (!fired && new Error().stack.includes('/ahead.js')) {
+              fired = window.__fired = 1;
+              document.dispatchEvent(new PointerEvent('pointerdown'));
+              items[0].text = 'changed-row';
+              st.renderLive();
+              document.dispatchEvent(new PointerEvent('pointerup'));
+              Date.now = () => now() + 105;
+            }
+            return was;
+          }});
+          st.S.snap = {...st.S.snap};
+          (st.renderSoon || st.renderLive)();
+          return 1;
+        })()"""
+        row = "document.querySelector('main .feed').textContent.includes('changed-row') ? 1 : 0"
+        got = self.page({"eval": go}, {"until": row, "ms": 6000}, {"eval": row}, {"eval": "window.__fired"})
+        self.assertEqual((got[-2]["eval"], got[-1]["eval"]), (1, 1), got)
+
 
 def load_tests(loader, standard, pattern):   # only its own tests, not the ones inherited from the page
     return unittest.TestSuite(FeedRedraw(name) for name in FeedRedraw.__dict__ if name.startswith("test_"))

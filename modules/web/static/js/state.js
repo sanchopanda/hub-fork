@@ -284,6 +284,8 @@ function unheld(draw) {
     pressTimer = setTimeout(renderSoon, holdEnd() - Date.now() + 10);   // the release moves this up; if it never comes — redraw anyway
     return;
   }
+  // a redraw that waited here is let go with its timer: a part (inParts) may have been built before what it was asked for
+  if (busy && (pressHeld || held || scrollHeld)) more = true;
   clearTimeout(pressTimer);
   pressTimer = 0;
   pressHeld = false;
