@@ -33,7 +33,7 @@ import re
 import shlex
 
 import platforms
-from core import forms, langdata
+from core import forms, langdata, sessionrows
 from core.coretext import T
 from core.machines import SLEEP
 
@@ -267,7 +267,7 @@ def busy(st):
 def busy_if_needed(st):
     """busy(st) for a snapshot — only if at least one session awaits the switch (want, not yet on); otherwise empty
     without a pass over messages and tasks."""
-    need = any(s["state"] not in GONE and want(st, s) and not on(st, s) for s in st["sessions"].values())
+    need = any(s["state"] not in GONE and want(st, s) and not on(st, s) for _, s in sessionrows.listed(st))
     return busy(st) if need else set()
 
 
@@ -379,7 +379,7 @@ def waits(st):
     to come up are N, those waiting in the queue are K. By executors, not by task: the owner also writes to a mini-hub
     directly — the turn has no task id, yet it waits for the same executors (per the mockup)."""
     out = {}
-    for s in st["sessions"].values():
+    for _, s in sessionrows.listed(st):
         if s.get("bus") and s["state"] in ("starting", "idle", "busy", "dialog", "held") and boss(st, s) == s["bus"]:
             out.setdefault(s["bus"], [0, 0])[0] += 1   # its own executor on the bus (not a subtask, not one turned direction)
     for run in (st.get("runs") or {}).values():

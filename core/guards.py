@@ -178,6 +178,8 @@ def from_hub_owner_or_raiser(st, request):
 
 
 REVIVABLE = ("removed", "closed", "failed")   # the states `hub session revive` brings back (bin/hub)
+# a setting of a crashed or closed session (reducer._setter); its folder is taken (`hub session cwd`)
+SETTING_STOPPED = T("core.guards.setting_stopped", "{name} has crashed or is closed: first hub session revive {name}")
 
 
 def revives(st, request):

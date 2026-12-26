@@ -2,9 +2,12 @@
 the core brings a free session up again in the new folder with the same conversation (`claude --resume <id>` looks for
 it in the project folder of the new cwd, the host puts a copy there: hosts/common.carry_transcript)."""
 import tests  # noqa: F401
+import contextlib
+import io
+import os
 import unittest
 
-from core import delegations, forms, reducer
+from core import delegations, forms, reducer, workspace
 
 
 class SessionCwd(unittest.TestCase):
@@ -205,6 +208,84 @@ class SessionCwd(unittest.TestCase):
     def test_only_an_absolute_path(self):
         _, why = self.ev("session.cwd_set", "ads", cwd="new/ads", **self.owner)
         self.assertIn("an absolute path", why or "")
+
+    def crash(self):
+        """The process vanishes before SessionStart, again and again: after MAX_RESTARTS the session is failed."""
+        self.st["sessions"]["ads"]["has_history"] = True
+        for _ in range(reducer.MAX_RESTARTS + 1):
+            self.ev("session.exited", "ads", crash=True)
+        self.assertEqual(self.st["sessions"]["ads"]["state"], "failed")
+
+    def revive(self):
+        old = self.st["sessions"]["ads"]
+        return self.ev("session.requested", "ads", cwd=old["cwd"], session_id=old["session_id"], revive=True, **self.owner)
+
+    def test_a_crashed_session_is_moved_and_revive_starts_it_there_with_the_same_conversation(self):
+        # the folder itself is why it crashes (unreadable at start): without the move it cannot be saved
+        self.crash()
+        acts, why = self.ev("session.cwd_set", "ads", cwd="/new/ads", **self.owner)
+        self.assertIsNone(why)
+        sess = self.st["sessions"]["ads"]
+        self.assertEqual((sess["cwd"], sess["state"], [a for a in acts if a.get("do") == "spawn"]),
+                         ("/new/ads", "failed", []))
+        acts, why = self.revive()
+        self.assertIsNone(why)
+        self.assertEqual([(a["cwd"], a["session_id"], a["resume"]) for a in acts if a.get("do") == "spawn"],
+                         [("/new/ads", "s-a", True)])
+
+    def test_a_closed_session_is_moved_too(self):
+        self.st["sessions"]["ads"]["state"] = "closed"
+        _, why = self.ev("session.cwd_set", "ads", cwd="/new/ads", **self.owner)
+        self.assertIsNone(why)
+        self.assertEqual(self.st["sessions"]["ads"]["cwd"], "/new/ads")
+
+    def test_a_removed_session_is_not_moved(self):
+        self.crash()
+        self.ev("session.remove_requested", "ads", **self.owner)
+        _, why = self.ev("session.cwd_set", "ads", cwd="/new/ads", **self.owner)
+        self.assertEqual(why, "unknown session")
+
+    def test_a_crashed_session_is_moved_only_by_the_owner_or_the_hub(self):
+        self.crash()
+        _, why = self.ev("session.cwd_set", "ads", cwd="/x", channel="session", owner=False, sender="seo")
+        self.assertIn("the owner or the hub", why or "")
+        self.assertEqual(self.st["sessions"]["ads"]["cwd"], "/old/ads")
+
+    def test_the_hub_moving_a_crashed_session_leaves_no_message_for_it(self):
+        self.finish_turn(self.give_task())
+        self.crash()
+        before = len(self.st["messages"])
+        _, why = self.ev("session.cwd_set", "ads", cwd="/new/ads", **self.HUB)
+        self.assertIsNone(why)
+        self.assertEqual(len(self.st["messages"]), before)
+
+    def test_another_setting_of_a_crashed_session_says_how_to_bring_it_back(self):
+        self.crash()
+        _, why = self.ev("session.effort_set", "ads", level="high", **self.owner)
+        self.assertIn("hub session revive ads", why or "")
+
+    def test_the_command_says_that_a_crashed_session_waits_for_revive(self):
+        for state, told in (("failed", True), ("closed", True), ("idle", False)):
+            with self.subTest(state=state), contextlib.redirect_stdout(io.StringIO()) as out:
+                workspace.cwd_command("ads", os.path.dirname(__file__), lambda *a: 7, [],
+                                      lambda: {"sessions": {"ads": {"state": state}}})
+                self.assertEqual("hub session revive ads" in out.getvalue(), told)
+
+    def test_the_command_names_revive_only_once_the_move_is_recorded(self):
+        # put returns None: the core has not taken the fact yet, a revive now would still name the old folder; 7 in the
+        # refused ones: the folder is the old one
+        for seq, refused in ((None, []), (7, [7])):
+            with self.subTest(seq=seq), contextlib.redirect_stdout(io.StringIO()) as out:
+                workspace.cwd_command("ads", os.path.dirname(__file__), lambda *a: seq, refused,
+                                      lambda: {"sessions": {"ads": {"state": "failed"}}})
+                self.assertEqual(out.getvalue(), "")
+
+    def test_a_crashed_session_with_its_own_working_copy_is_not_moved(self):
+        self.crash()
+        self.st["sessions"]["ads"]["worktree"] = {"path": "/w/copy", "repo": "/w"}
+        _, why = self.ev("session.cwd_set", "ads", cwd="/new/ads", **self.owner)
+        self.assertIn("its own working copy", why or "")
+        self.assertEqual(self.st["sessions"]["ads"]["cwd"], "/old/ads")
 
 
 if __name__ == "__main__":

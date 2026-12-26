@@ -10,7 +10,7 @@ import time
 import unicodedata
 import uuid
 from core import appwatch, budget, coretext, corewrite, deputies, deputyroute, executors, flow, forms, hubrun, i18n, journal, minihub, modprompt, reducer, schedule, tools
-from core import cutgroup, enginecatalog, engines, langdata, limitresume, limitsboard, machines, mcpwatch, owner, parking, questions, refusals, secretcard, snapcut, specmode, system
+from core import cutgroup, enginecatalog, engines, langdata, limitresume, limitsboard, machines, mcpwatch, owner, parking, questions, refusals, secretcard, sessionrows, snapcut, specmode, system
 # getattr: a process of v1.4.0 ("Files" during the update's self-check) imports this file with its own core.machines
 # in memory, without these names (tests/test_old_page_server)
 ENDED = getattr(machines, "ENDED", ("done", "archived"))
@@ -222,16 +222,17 @@ class Reader:
         return snapcut.records(st, [m for m in found if m], MESSAGE_LABELS)
 
     def timeline(self, name, since=0, epoch=None):
-        """Timeline rows changed after edit since; full — the whole live timeline (since 0, another reader)."""
+        """Timeline rows changed after edit since, wherever in the live timeline they are: with only the newest ones looked
+        at, a page back after more rows than that had a hole in its feed, and a step above them never ended there.
+        full — the newest SNAPSHOT_TAIL rows as they are (since 0, another reader, more new rows than are kept here)."""
         line = self.timelines.get(name) or []
-        full = not since or epoch != self.epoch or since > self.rev
-        tail = [it for it in line[-SNAPSHOT_TAIL:] if not quiet_line(it)]   # developer-only service rows — only hub show
-        items = tail if full else [it for it in tail if it.get("rev", 0) > since]
+        rows = [it for it in line if not quiet_line(it)]   # developer-only service rows — only hub show; they take no place among the newest
+        full = not 0 < since <= self.rev or epoch != self.epoch or snapcut.outrun(line, rows, since, self.limit)
+        items = rows[-SNAPSHOT_TAIL:] if full else [it for it in rows if it.get("rev", 0) > since]
         # an empty live timeline does not mean "nothing earlier": the journal may have started with a rotation, and the session history lies in the archive (10-13)
         known = bool(line) or (self.state["sessions"].get(name) or {}).get("state") not in (None, "removed")
         # earlier — only if there is something to show there: the page does not get developer-only service rows
-        older = known and (name not in self.born or name in self.cut
-                           or any(not quiet_line(it) for it in line[:-SNAPSHOT_TAIL]))
+        older = known and (name not in self.born or name in self.cut or len(rows) > SNAPSHOT_TAIL)
         return {"epoch": self.epoch, "rev": self.tl_rev.get(name, 0), "full": full, "older": older,
                 "items": json.loads(json.dumps(items, ensure_ascii=False)), "messages": self.message_records(items)}
 
@@ -615,8 +616,9 @@ class Reader:
         # everyone else's questions for each session: the snapshot is built on every event
         clock = time.time() if now is None else now
         asks = {x["name"]: owner.open_asks(x, clock) for x in st["sessions"].values()}
-        live_by = collections.Counter(s.get("raised_by") for s in st["sessions"].values()   # one pass: as in
-                                      if executors.takes_place(s))                                # executors.live_of
+        # one pass each: the live executors as in executors.live_of, the `hub run` commands by the session that reads them
+        live_by = collections.Counter(s.get("raised_by") for _, s in sessionrows.listed(st) if executors.takes_place(s))
+        commands = hubrun.by_session(st)
         shown, taken = {}, minihub.busy_if_needed(st)   # who has work — one pass, if someone waits for a transition
         waits = minihub.waits(st)   # mini-hubs waiting for executors — also one pass
         specs = specmode.open_by_session(st)   # executors' open specs (core/specmode.py) — one pass
@@ -624,7 +626,7 @@ class Reader:
             for a in mine:
                 if a.get("shown") and a["shown"] != name:
                     shown.setdefault(a["shown"], []).append({**a, "session": name})
-        for s in st["sessions"].values():
+        for _, s in sessionrows.listed(st):
             if s["state"] == "removed":
                 continue  # deleted — not in the list or the timelines (like a closed tab)
             sessions.append({**{k: s.get(k) for k in ("name", "state", "since", "cwd", "mode", "session_id",
@@ -718,7 +720,7 @@ class Reader:
                              "background": (list((s.get("background") or {}).values())
                                             if s["state"] not in (*SLEEP, "closed", "failed") else [])
                              # its `hub run` commands, outside the process: shown parked too (core/hubrun.py)
-                             + hubrun.rows(st, s["name"]),
+                             + commands.get(s["name"], []),
                              # state, label; parked — idle without a process; retired — handed in and sleeping: messages do not wake it
                              # (owner decision 2026-10-04)
                              **_shown(s),
@@ -829,7 +831,7 @@ def browsers_view(st):
     """Browsers per the supervisor's facts: whether it answers, which one, who uses it (who has the tool browser:<name>)."""
     out = []
     for name, b in sorted(st.get("browsers", {}).items()):
-        users = [s["name"] for s in st["sessions"].values()
+        users = [s["name"] for _, s in sessionrows.listed(st)
                  if s["state"] != "removed" and f"browser:{name}" in (s.get("tools") or [])]
         out.append({"name": name, "tool": f"browser:{name}", "users": users,
                     **{k: b.get(k) for k in ("kind", "url", "up", "idle", "version", "problem", "risk", "since")}})

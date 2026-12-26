@@ -8,7 +8,7 @@ if it is still needed. The card itself stays in the session's asks, as before.
 A pure function of the state and the time: no clock, no I/O, so a replay of the journal decides the same."""
 import hashlib
 
-from core import budget, busstate, owner, secretcard
+from core import budget, busstate, owner, secretcard, sessionrows
 
 STEP = 2      # sessions at a time, then PAUSE: a hub with a pile of old cards is not woken in one blow (a tick is ~0.3 s)
 PAUSE = 60    # seconds after the last raise (the newest revived mark of any session)
@@ -70,11 +70,8 @@ def due(st, now, step=STEP):
     cleared only by his next absence."""
     if held(st, now):
         return []
-    last = max((t for s in st["sessions"].values() for t in (s.get("revived") or {}).values()), default=0)
-    if now - last < PAUSE:
-        return []
     ready, queued = [], None
-    for name, sess in st["sessions"].items():
+    for name, sess in sessionrows.listed(st):
         if sess["state"] not in WAKEABLE or sess.get("pending") or sess.get("background") or sess.get("limit_cut") \
                 or sess.get("net_cut") or sess.get("closing", "none") != "none" or owner.open_asks(sess, now) \
                 or any(r.get("state") == "needs-owner" for r in sess.get("requests") or []):
@@ -86,4 +83,12 @@ def due(st, now, step=STEP):
             queued = {m["session"] for m in st["messages"].values() if m["state"] in ("queued", "typing")}
         if name not in queued:
             ready.append((min(owner.ask_since(a) for a in cards), name, [a["id"] for a in cards]))
-    return [(name, ids) for _, name, ids in sorted(ready)[:step]]
+    return [(name, ids) for _, name, ids in _after_pause(st, now, sorted(ready)[:step])]
+
+
+def _after_pause(st, now, ready):
+    """The ready ones, none within PAUSE of the last raise (of any session there ever was): looked up only when someone
+    is due."""
+    if ready and now - max((t for s in st["sessions"].values() for t in (s.get("revived") or {}).values()), default=0) < PAUSE:
+        return []
+    return ready

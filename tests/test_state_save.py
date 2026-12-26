@@ -442,7 +442,7 @@ class BehindStateFile(unittest.TestCase):
         self.h.save_state()
         self.h.record("turn.started", "s-0", {"marker": mid, "prompt_head": "go on"})
         reader = types.SimpleNamespace(state_dir=self.dir)
-        with mock.patch("core.reducer.fold", side_effect=IndexError("a newer event")):
+        with mock.patch("core.reducer.reduce", side_effect=IndexError("a newer event")):
             self.assertTrue(watch.Watcher.core_waits(reader, mid))   # queued in the file
             self.assertFalse(Supervisor.busy(reader, "x"))
             self.assertTrue(tail.known(self.dir, "nobody"))

@@ -16,7 +16,7 @@ import secrets
 import stat
 import threading
 
-from core import busstate, liaison
+from core import busstate, liaison, sessionrows
 
 ACTIONS = ("bus_send", "bus_seal", "bus_offered", "bus_pass", "bus_receipt", "bus_system", "bus_liaison_sleep",
            "bus_link", "bus_link_files", "bus_join", "bus_join_next", "bus_join_drop", "bus_reset",
@@ -913,8 +913,8 @@ def tick(hub):
     """Every tick: the timers of the bus (expiry, the held card's day, an item without an outcome for 30 minutes) and,
     with the bus off, the liaison's sleep once it is free; the view for commands outside the core."""
     b = hub.state.get("bus")
-    if b:
-        write_view(hub)
+    if b:   # of the state alone: once per event, not on every tick (it walks the sessions); None — the bus's files were removed
+        sessionrows.per_event(hub, "bus_view_of", write_view, again=getattr(hub, "bus_view", None) is None)
     if not b or not b.get("enabled"):   # also no bus at all and the owner's chats went off (core/chats.py)
         sess = hub.state["sessions"].get(liaison.NAME)
         if sess and sess.get("liaison") and sess["state"] in ("idle", "held", "parked"):

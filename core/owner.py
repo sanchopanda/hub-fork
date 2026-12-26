@@ -13,7 +13,7 @@ import json
 import re
 import urllib.parse
 
-from core import coretext, forms, i18n, langdata, redact
+from core import coretext, forms, i18n, langdata, redact, sessionrows
 from core.coretext import T
 from core.zones import zone
 
@@ -177,7 +177,7 @@ def initial():
 def questions(st, now=None):
     """Open questions to the owner: [(id, session, since when, text)]; a removed session has none."""
     out = []
-    for name, s in st["sessions"].items():
+    for name, s in sessionrows.listed(st):
         if s.get("state") == "removed":
             continue
         for req in (s.get("pending") or []) + open_asks(s, now):

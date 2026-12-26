@@ -27,7 +27,7 @@ from urllib.parse import parse_qs, quote, unquote, urlparse
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, REPO)
 import platforms  # noqa: E402
-from core import catalog, coretext, delegations, httpbody, i18n, jpegframe, journal, langdata, reducer, specmode, spool, views  # noqa: E402
+from core import catalog, coretext, delegations, httpbody, i18n, jpegframe, journal, langdata, reducer, specmode, spool, tailfold, views  # noqa: E402
 from core.coretext import T  # noqa: E402
 from core.reducer import NAME  # noqa: E402
 from core.daemon import default_state_dir  # noqa: E402
@@ -850,7 +850,7 @@ class Files:
         # the event's outcome is recorded in the journal: one copy per read-on, not per event (18.10: ~25 ms per event on a
         # large hub, the first open waited tens of seconds); a copy because other requests read the previous state
         # without a lock (sessions, session_cwd)
-        self._state = reducer.fold(state if own else reducer.copy_state(state), events) if events else state
+        self._state = (reducer.fold(state, events) if own else tailfold.on_copy(state, events)) if events else state
         self._offset += end + 1 if end >= 0 else 0
         self._read_at = time.monotonic()
         return self._state

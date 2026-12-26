@@ -239,7 +239,7 @@ def singleton_listens(profile):
     s.settimeout(1)
     try:
         s.connect(target)
-    except TimeoutError:   # the backlog is full: someone listens
+    except (TimeoutError, BlockingIOError):   # the backlog is full (Linux says so at once, EAGAIN): someone listens
         return True
     except OSError:
         return False

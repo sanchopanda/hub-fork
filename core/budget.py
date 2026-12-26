@@ -25,7 +25,7 @@ withdrawn (core/reducer.py, owner.settings).
 """
 import os
 
-from core import coretext, forms, i18n
+from core import coretext, forms, i18n, sessionrows
 from core.coretext import T
 
 ECONOMY_AT = 0.85   # the default economy threshold (budget.economy_at in hub.json)
@@ -89,7 +89,7 @@ def mode(st):
     """The mode in effect - or None: there are no mini-hubs (a journal from before parallelism, N = 0, all on "self",
     nobody has switched over yet; a departed session is not a mini-hub), the economy rule does not apply."""
     from core import minihub
-    if not any(s["state"] not in minihub.GONE and minihub.on(st, s) for s in st["sessions"].values()):
+    if not any(s["state"] not in minihub.GONE and minihub.on(st, s) for _, s in sessionrows.listed(st)):
         return None
     return (st.get("budget") or {}).get("mode") or "normal"
 

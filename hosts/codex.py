@@ -134,6 +134,8 @@ def codex_env(env):
 
 # the mark of a Codex session for the hook (hooks/deny_hint.on_codex): its CODEX_HOME may be an account folder of the pool
 ON_CODEX_ENV = {"HUB_ON_CODEX": "1"}
+# a session under a guard (hooks/deny_hint.guarded): a hook that did not answer is a refusal there, and only there
+GUARD_ENV = "HUB_CODEX_GUARD"
 
 # the Codex account pool (core/codexslot.py): what an account folder shares with the hub folder — the threads' store,
 # its writer locks (without the shared one Codex lets a second writer in: probe 2026-11-05) and the MCP sign-ins' locks
@@ -457,6 +459,9 @@ class CodexHost(StreamHost):
                 raise RuntimeError(why)
         env = self._env(name, agent_file, {"cwd": cwd, "kind": kind, "model": model, "account": None, "agent": profile,
                                             "resume": bool(resume)}, home=where)
+        env.pop(GUARD_ENV, None)
+        if liaison or (spec or {}).get("open"):   # as the guards in claude's settings (streamjson): these two kinds only
+            env[GUARD_ENV] = "1"
         text = self.instructions(name, session_id, agent_file, executor_of=executor_of, agents=agents, cwd=cwd,
                                  lang=lang, minihub=minihub, uncommitted=uncommitted, bus=bus, liaison=liaison,
                                  spec=spec, spec_boss=spec_boss, project_rules=project_rules)   # the spec line and the raiser's rule: as with claude

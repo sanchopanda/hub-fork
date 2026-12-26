@@ -121,6 +121,7 @@ $ hub session pin maps move
 hub session cwd <name> <folder>
 : the session's folder moved: same session and conversation — in the new folder
   Move the folder first, then run this command.
+  A crashed or closed session: only recorded, hub session revive starts it there.
 @ owner, hub
 $ hub session cwd maps /home/x/maps-new
 

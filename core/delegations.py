@@ -1571,6 +1571,8 @@ def pending(st, now=None):
     nudged_at = last_nudged(st)
     out = []
     for d in st["delegations"].values():
+        if d["state"] not in ("stopped", "replied", "working", "waiting-owner"):
+            continue   # ended: most of the tasks a hub ever had
         if d.get("held") and d["state"] == "stopped":
             out.append((d["held"]["ts"] + MONITOR_HOLD, d["id"], None))
             continue

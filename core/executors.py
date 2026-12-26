@@ -9,7 +9,7 @@ the report the executor leaves (retiring below); whoever raised it gets "add the
 import re
 import uuid
 
-from core import askexpired, coretext, forms, langdata, minihub, owner, specmode, tools
+from core import askexpired, coretext, forms, langdata, minihub, owner, sessionrows, specmode, tools
 from core.coretext import T
 from core.tools import Rejected
 from core.machines import LIVE, SLEEP
@@ -689,7 +689,7 @@ def retiring(st, now, keep=EXECUTOR_KEEP):
     backlog) leave only on "finish?"."""
     from core.guards import closable
     out = []
-    for name, s in st["sessions"].items():
+    for name, s in sessionrows.listed(st):
         if not minihub.runner(s):
             continue
         if s.get("adopted_at") and now - s["adopted_at"] < RETIRE_AFTER:

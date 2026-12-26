@@ -7,12 +7,15 @@ them). The mode comes from the projection the daemon writes (<state>/sessions/<n
 "Accept" (open: false) the edits are open at once, without a restart. A projection that cannot be read is a refusal;
 no projection (the task is not recorded yet, or the session is not in spec mode) — the edit goes.
 On a hub's Codex session the same block stands in the core's hook (hooks/deny_hint.py -> codex_reason, apply_patch)."""
-import json
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+if __name__ == "__main__":   # before the hub's code is imported
+    sys.excepthook = lambda *_: os._exit(2)   # until answer.arm puts its own, with a word
+    from hooks import answer
+    answer.arm()
 from core import specmode   # noqa: E402
 
 TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
@@ -69,17 +72,6 @@ def codex_reason(tool, tool_input, state_dir, name, cwd=None):
     return _guard(state_dir, name, cwd if isinstance(cwd, str) else None, targets)
 
 
-def main():
-    try:
-        hook = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
-        why = reason(hook.get("tool_name"), hook.get("tool_input") or {}, os.environ.get("HUB_STATE_DIR"),
-                     os.environ.get("HUB_SESSION"), hook.get("cwd"))
-    except (ValueError, AttributeError) as e:
-        why = specmode.UNREADABLE.format(why=f"the hook's input: {e}")
-    if why:
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
-                                                 "permissionDecisionReason": why}}))
-
-
 if __name__ == "__main__":
-    main()
+    answer.give(lambda tool, tool_input, hook: reason(tool, tool_input, os.environ.get("HUB_STATE_DIR"),
+                                                      os.environ.get("HUB_SESSION"), hook.get("cwd")))

@@ -14,6 +14,14 @@ attaches to each session's next message only what it has not seen yet; the page 
   - After a long absence the chat no longer has a gap, and a step above the newest rows shows how it ended.
   - On a phone a tap beside a menu's sheet only closes it, the header's "More" too.
   - In Safari and on an iPhone moving between chats no longer piles up memory.
+- 2026-12-26 — Speed and fixes ported from upstream `icons8/hub` (1.20.3). Restart the hub after the update.
+  - The core, `hub` commands, the schedule clock and the page's first load do less work on a long history. A page
+    checkpoint also serves a restart after a code change.
+  - The feed gives a page every row changed while it was away, so a step no longer stays "running" there.
+  - `hub session cwd` also moves a crashed or closed session; `hub session revive` then starts it in the new folder.
+  - The browser module starts no second Chrome on a profile in use when it cannot list the processes.
+  - The guards of the bus liaison and a spec executor refuse the call when they fail or hang. Ordinary sessions get no
+    new refusals.
 - 2026-12-25 — A card for a password or a key, right in the session's chat: a session that lacks one runs `hub secret ask
   <name> --why "…"`, and you see a card with a login field (optional), a "Password or key" field, "Save" and "Won't give
   it". The value goes straight into the hub's vault: not into the chat, the journal or the session. In Telegram the card

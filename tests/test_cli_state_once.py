@@ -21,7 +21,7 @@ OWN = {"channel": "cli", "owner": True}
 
 # bin/hub in-process with an audit hook that counts the opens of state.json; the count goes to stderr last
 PROBE = """
-import os, runpy, sys
+import gc, os, runpy, sys
 n = [0]
 def hook(ev, args):
     if ev == "open" and isinstance(args[0], str) and os.path.basename(args[0]) == "state.json":
@@ -31,7 +31,7 @@ sys.argv = [sys.argv[1]] + sys.argv[2:]
 try:
     runpy.run_path(sys.argv[0], run_name="__main__")
 finally:
-    sys.stderr.write("\\nSTATE_OPENS=%d\\n" % n[0])
+    sys.stderr.write("\\nSTATE_OPENS=%d\\nFROZEN=%d\\n" % (n[0], gc.get_freeze_count()))
 """
 
 
@@ -55,6 +55,8 @@ class ReadCommandsParseTheStateOnce(unittest.TestCase):
                    HUB_CONFIG_DIR=cfg, HUB_CLI_WAIT="0")
         p = subprocess.run([sys.executable, "-c", PROBE, HUB, *args], cwd=ROOT, env=env, capture_output=True,
                            text=True, timeout=60)
+        # what the command holds is left to the end of the process: the exit does not go over the state to free it
+        self.assertGreater(int(re.search(r"^FROZEN=(\d+)$", p.stderr, re.M)[1]), 1000, args)
         found = re.findall(r"^STATE_OPENS=(\d+)$", p.stderr, re.M)
         self.assertEqual(len(found), 1, p.stderr)
         return int(found[0])

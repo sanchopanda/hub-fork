@@ -92,7 +92,8 @@ def _hook():
     if hook.get("args"):   # Claude Code's exec form (Windows) — Codex does not know args
         line, why = _line([hook["command"], *hook["args"]])
         return ({"type": "command", "command": line}, None) if line else (None, why)
-    return hook, None
+    from hosts import common
+    return {**hook, "command": hook["command"] + common.CODEX_ENDS}, None
 
 
 # a word of a hook line that both cmd /C "…" and PowerShell -Command "…" read as itself (Codex runs the line in the
