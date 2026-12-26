@@ -158,5 +158,22 @@ class FeedRedraw(PageInChrome):
         self.assertEqual(got[-1]["eval"], [1, 1], got)
 
 
+    def test_a_guessed_picture_that_failed_after_its_row_was_built_ahead_stays_out(self):
+        # the row is built with a marker for the picture on the page; before it is put in, the picture turns out not to be there
+        # and goes (feed.js thumbs): the marker and its empty box go too, and a picture that is there takes its place
+        go = r"""import('/static/js/lent.js').then((m) => {
+          const make = (html) => { const n = document.createElement('div'); n.innerHTML = html; document.body.append(n); return n; };
+          const feed = make('<div class="thumbs"><img alt="gone"></div><div class="thumbs"><img alt="here"></div>'), [gone, here] = feed.querySelectorAll('img');
+          const row = document.createElement('div');
+          m.lending(feed, () => { for (const i of [gone, here]) { const box = document.createElement('div'); box.className = 'thumbs'; box.append(m.lent(i)); row.append(box); } });
+          gone.dataset.gone = '1'; gone.remove();
+          m.takeMedia([row], new Map(), false);
+          window.__row = [...row.children].map((b) => [...b.children].map((x) => x.tagName + ' ' + (x.alt ?? 'marker')).join());
+        }), 1"""
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/"}, {"until": "!!document.querySelector('#list')"},
+                        {"eval": go}, {"until": "!!window.__row"}, {"eval": "window.__row"})
+        self.assertEqual(got[-1]["eval"], ["IMG here"])
+
+
 def load_tests(loader, standard, pattern):   # only its own tests, not the ones inherited from the page
     return unittest.TestSuite(FeedRedraw(name) for name in FeedRedraw.__dict__ if name.startswith("test_"))

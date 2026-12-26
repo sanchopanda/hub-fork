@@ -50,7 +50,13 @@ export function takeMedia(rows, was, hold) {
     const h = o.getBoundingClientRect().height;
     if (h > 0) held.set(n, { h, since });
   }
-  for (const n of rows) for (const m of n.querySelectorAll?.("span[data-lent]") || []) if (m.standFor) m.replaceWith(m.standFor);
+  for (const n of rows) for (const m of n.querySelectorAll?.("span[data-lent]") || []) {
+    if (!m.standFor) continue;
+    if (!m.standFor.dataset.gone) { m.replaceWith(m.standFor); continue; }
+    const box = m.parentElement;   // a guess at a picture that failed after its row was built ahead (feed.js thumbs): it stays out
+    m.remove();
+    if (!box.children.length) box.remove();
+  }
   for (const [n, { h, since }] of held) { n.style.minHeight = h + "px"; n.__holdSince = since; }
   for (const t of new Set([...held.values()].map((x) => x.since))) untilLaidOut([...held.keys()].filter((n) => n.__holdSince === t), t);
 }
