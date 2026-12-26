@@ -105,6 +105,22 @@ class PageMemory(PageInChrome):
                         {"until": "!!document.querySelector('.feed .row.newdiv')", "ms": 4000})
         self.assertTrue(got[2]["until"] and got[3]["until"])
 
+    def test_a_picture_kept_from_a_left_chat_does_not_keep_its_feed(self):
+        self.chat("a", 2)
+        self.chat("b", 1)
+        shot = os.path.join(self.state, "shot.png")
+        with open(shot, "wb") as f:
+            f.write(PNG)
+        self.ev("owner.file", None, path=shot, caption="the picture", channel="session", owner=False, sender="a")
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a"}, {"until": "!!document.querySelector('.feed img')", "ms": 8000},
+                        {"eval": "(window.__img = document.querySelector('.feed img'), window.__img.getRootNode() === document)"},
+                        {"eval": "(location.hash = '#/s/b', 1)"}, {"until": "document.body.innerText.includes('b answer 0')"},
+                        {"until": "window.__img.parentNode === null", "ms": 4000},
+                        {"eval": "(location.hash = '#/s/a', 1)"}, {"until": "document.querySelector('.feed img') === window.__img", "ms": 4000})
+        self.assertTrue(got[2]["eval"])
+        self.assertTrue(got[5]["until"], "the picture still holds the rows it stood in")
+        self.assertTrue(got[7]["until"], "going back loaded the picture anew")
+
     def test_a_plugin_gets_every_snapshot_in_the_background_too(self):
         self.chat("a", 1)
         self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a"}, {"wait": "a answer 0", "ms": 15000},

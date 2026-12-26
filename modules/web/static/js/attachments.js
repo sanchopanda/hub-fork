@@ -75,6 +75,16 @@ async function upload(f, name, mime) {
   return post(`${up.raw}?name=${encodeURIComponent(name)}&mime=${encodeURIComponent(mime)}`, f, mime);
 }
 
+// a picture's address for its chip and its bubble holds the file until it is let go: of the pictures sent since the page
+// opened only the last few keep theirs, any still in use, and those of the last minutes: a send on its way holds its files
+// nowhere the page can see, and one that fails gives them back to the field
+const PREVIEWS = 8, PREVIEW_MS = 600000, previews = [];   // {url, at}
+function previewOf(file) {
+  const used = (url) => Object.values(S.pending).some((list) => list?.some((p) => p.preview === url)) || [...document.images].some((i) => i.src === url);
+  for (const p of previews.slice(0, -PREVIEWS + 1)) if (Date.now() - p.at > PREVIEW_MS && !used(p.url)) { URL.revokeObjectURL(p.url); previews.splice(previews.indexOf(p), 1); }
+  previews.push({ url: URL.createObjectURL(file), at: Date.now() });
+  return previews.at(-1).url;
+}
 export function addFiles(name, files) {
   const dirs = files.filter((f) => folders.has(f));
   const note = dirs.length ? t("web.attachments.folder", { name: dirs.map((f) => f.name).join(", ") }) : "";
@@ -84,7 +94,7 @@ export function addFiles(name, files) {
     const list = (S.pending[name] = S.pending[name] || []);
     const n = image ? 1 + Math.max(0, ...list.map((q) => Number((q.label || "").split("#")[1]) || 0)) : 0;
     const p = { key: ++seq, name: f.name || (image ? t("web.attachments.image_name") : t("web.attachments.file_name")), size: f.size,
-                meta: null, preview: image ? URL.createObjectURL(f) : null, label: image ? `Image #${n}` : null, text: f.pasted || null };
+                meta: null, preview: image ? previewOf(f) : null, label: image ? `Image #${n}` : null, text: f.pasted || null };
     list.push(p);
     boxes.get(name)?.flash?.(p.name);   // briefly highlight the field
     if (p.label) insertMark(name, p.label);

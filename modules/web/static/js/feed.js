@@ -1,4 +1,5 @@
 // The session feed is a document, like a Claude Code transcript: › you, ● model, ● Tool(argument) ⎿ result.
+import { pics, players, tidySoon } from "./medianodes.js";
 import { fileNames, quotedBy } from "./quotefind.js";
 import { $, el, icon, time, kb, elapsed, SPIN, REASONS, CHANNELS, stamp, kit, avatarNode, stepNode, chevron, OWN, marked } from "./dom.js";
 import { S, renderPane, renderLive, foldOn, runningStep, msgOf } from "./state.js";
@@ -179,21 +180,20 @@ function picture(img, path, ver, failed = null) {
 // second), and /api/file serves no-store, so Safari reloaded a new <img> and showed it blank for a frame or two (the
 // image flickered). The same image twice in one feed gets a second node: a node can sit in only one place.
 // One that failed to load (a badge, a removed guess) gets a new node every time, as before: the file may have appeared
-const pics = new Map(), picUses = new Map();   // key → nodes; key → how many were taken in this re-render
+const picUses = new Map();   // key → how many were taken in this re-render (the nodes: medianodes.js)
 function pic(key, ver, make) {
   key += verQuery(ver);
   if (!picUses.size) queueMicrotask(() => picUses.clear());   // the feed is built synchronously — the re-render is over
   const n = picUses.get(key) || 0, list = pics.get(key) || [];
   picUses.set(key, n + 1);
   if (!list[n] || list[n].classList.contains("broken") || list[n].dataset.gone) list[n] = make();
+  if (pics.size > 300 && !pics.has(key)) tidySoon();
   pics.delete(key);
   pics.set(key, list);
-  if (pics.size > 300) pics.delete(pics.keys().next().value);
   return list[n];
 }
 
 // the player of a sent video is the same node between feed re-renders: a new node would interrupt playback and seeking
-const players = new Map();   // event seq → <video>
 function player(it) {
   const k = String(it.seq ?? it.path);
   let v = players.get(k);
@@ -204,8 +204,7 @@ function player(it) {
     v.playsInline = true;
     v.src = "/api/file?path=" + encodeURIComponent(it.path);
     v.title = it.caption || it.name;
-    players.set(k, v);
-    if (players.size > 50) players.delete(players.keys().next().value);
+    players.set(k, v); if (players.size > 50) tidySoon();
   }
   return sized(v, it);   // on every call: a player kept from before the size was known gets its box now
 }

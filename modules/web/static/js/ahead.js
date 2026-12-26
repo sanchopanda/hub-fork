@@ -38,6 +38,7 @@ export function row(it, make) {
 }
 export const usedAhead = () => using && !!rows;   // this redraw takes rows built ahead
 export function drop() { rows = null; }
+export const building = () => !!rows;   // rows wait off the page for their redraw
 // done() runs with the rows ready; dropped on the way, it does not run. make(it) builds a row, within(portion, first) runs a
 // portion of them the way the feed's build runs (lent.js)
 // Entries made for one redraw (a group, a thread joined with its answer) are not built ahead
