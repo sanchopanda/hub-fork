@@ -12,7 +12,7 @@ import tempfile
 import time
 
 import platforms
-from core import archivefile, coretext, forms, i18n, modrun, redact
+from core import archivefile, coretext, forms, i18n, modrun, redact, tailfold
 
 REJECTED = coretext.T("core.journal.rejected", "rejected")   # a refusal without a reason (core.rejected without one)
 
@@ -875,9 +875,10 @@ def read_state_file(state_dir):
     before it was kept — and state). Read whole and closed before parsing: while a reader holds it,
     Windows refuses hubd the replace, and parsing tens of MB takes longer than reading them. OSError, ValueError."""
     path = os.path.join(state_dir, STATE_FILE)
-    with open(path, encoding="utf-8") as f:
+    with open(path, "rb") as f:   # bytes, decoded at once: a text file decodes piece by piece (0.17 s of 64 MB, not 0.08)
         text = f.read()
         stat = os.fstat(f.fileno())
+    text = text.decode("utf-8")   # under the same name: the bytes are not kept through the parsing
     data = json.loads(text)
     i18n.read_state(path, stat, data.get("state") if isinstance(data, dict) else None)   # its language: not parsed again
     return data
@@ -926,6 +927,16 @@ def load_state(state_dir, decisions=False):
     decisions (hubd at start): a state not yet searched for `hub decided list` records (reducer.decisions_pending) gets
     them from the live journal and the newest archives; commands read the state often and skip that."""
     from core import reducer
+    for fold in (tailfold.in_place, reducer.fold):   # without a copy of the state; the last event refused - anew, with it
+        state = _load(state_dir, decisions, fold)
+        if state is not None:
+            break
+    return state
+
+
+def _load(state_dir, decisions, fold):
+    """load_state with this fold of the tail; None - what the fold gave."""
+    from core import reducer
     path = os.path.join(state_dir, "journal.jsonl")
     try:
         snap = read_state_file(state_dir)
@@ -947,13 +958,31 @@ def load_state(state_dir, decisions=False):
     rotated = _rotated(path)
     if decisions and reducer.decisions_pending(state, rotated):
         reducer.backfill_decisions(state, decided_events(state_dir, reducer.DECISIONS_KEPT, archived=rotated), complete=True)
-    return reducer.fold(state, tail)
+    return fold(state, tail)
 
 
 AHEAD = object()   # state_at: the state file is further along the journal than the reader - the reader will get there
 
 
-def state_at(state_dir, seq, snap=None):
+def _tail_to(path, snap, seq):
+    """The whole events of the journal after the state file, up to seq (None - to the end); None - they do not join it."""
+    tail = []
+    with open(path, "rb") as f:
+        if snap["offset"] > f.seek(0, 2) or not of_this_journal(snap, path):
+            return None
+        f.seek(snap["offset"])
+        for line in f:
+            if not line.endswith(b"\n"):
+                break   # an unfinished line: hubd is writing it
+            if line.strip():
+                event = json.loads(line)
+                if seq is not None and event["seq"] > seq:
+                    break
+                tail.append(event)
+    return None if tail and tail[0]["seq"] != snap["seq"] + 1 else tail
+
+
+def state_at(state_dir, seq, snap=None, fold=tailfold.in_place):
     """The core's state exactly at event seq: the state file + the journal events after it up to seq; None - no file, a
     file of another journal, one that does not join the journal; AHEAD - the file is ahead of seq. For a reader that has
     read the journal only to seq and wants the core's decisions up to the same place - load_state gives the state at the
@@ -961,33 +990,23 @@ def state_at(state_dir, seq, snap=None):
     replay of the whole journal instead: a reader has its own). snap - the state file already read (read_state_file),
     taken outside the reader's lock; it is consumed (folded in place). seq None - up to the journal's last whole line: a
     reader of the state file alone that needs it fresh (a large state file is minutes behind, daemon.state_due) and
-    has no reader of its own to fall back on."""
-    path = os.path.join(state_dir, "journal.jsonl")
+    has no reader of its own to fall back on. fold - of the tail; the one without a copy of the state gives None when the
+    last event is refused: the file is read again, for reducer.fold."""
+    from core import reducer
     try:
         snap = snap or read_state_file(state_dir)
         if seq is not None and snap["seq"] > seq:
             return AHEAD
-        tail = []
-        with open(path, "rb") as f:
-            if snap["offset"] > f.seek(0, 2) or not of_this_journal(snap, path):
-                return None
-            f.seek(snap["offset"])
-            for line in f:
-                if not line.endswith(b"\n"):
-                    break   # an unfinished line: hubd is writing it
-                if line.strip():
-                    event = json.loads(line)
-                    if seq is not None and event["seq"] > seq:
-                        break
-                    tail.append(event)
-        if tail and tail[0]["seq"] != snap["seq"] + 1:
+        tail = _tail_to(os.path.join(state_dir, "journal.jsonl"), snap, seq)
+        if tail is None:
             return None
-        from core import reducer
         state = reducer.loaded({**reducer.empty(), **snap["state"]})
         state["seq"] = snap["seq"]
-        state = reducer.fold(state, tail)
+        state = fold(state, tail)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
+    if state is None:
+        return state_at(state_dir, seq, fold=reducer.fold)
     return state if seq is None or state.get("seq") == seq else None
 
 

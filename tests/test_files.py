@@ -1576,13 +1576,13 @@ class FilesTest(unittest.TestCase):
         wrote events all the time; the page's one open makes four such requests in a row under one lock. Reads that only
         look (the language, the session list, a spec's strip) take the state of a moment ago; an action and a comment
         thread read the journal on as before."""
-        from core import reducer
+        from core import tailfold
         j = journal.Journal(os.path.join(self.dir, "journal.jsonl"))
         j.append("session.requested", "w", {"session_id": "s", "cwd": self.proj})
         self.files.state()
         folds = []
-        real = reducer.fold
-        with mock.patch.object(reducer, "fold", lambda st, evs: folds.append(len(evs)) or real(st, evs)):
+        real = tailfold.on_copy
+        with mock.patch.object(tailfold, "on_copy", lambda st, evs: folds.append(len(evs)) or real(st, evs)):
             j.append("session.requested", "late", {"session_id": "s9", "cwd": self.proj})
             self.assertNotIn("late", self.files.state(stale_ok=True)["sessions"])   # a moment ago: not folded
             self.assertEqual(folds, [])
@@ -1596,13 +1596,13 @@ class FilesTest(unittest.TestCase):
         """11-10: the comments panel asks for the threads every 4 s while a file is open; each ask folded the journal into
         the state (a copy of the whole of it). Session replies come from the events themselves: the poll reads them and
         leaves the folding to the next request that needs the state, which then sees everything the poll read."""
-        from core import reducer
+        from core import tailfold
         j = journal.Journal(os.path.join(self.dir, "journal.jsonl"))
         j.append("session.requested", "w", {"session_id": "s", "cwd": self.proj})
         self.files.state()
         folds = []
-        real = reducer.fold
-        with mock.patch.object(reducer, "fold", lambda st, evs: folds.append(len(evs)) or real(st, evs)):
+        real = tailfold.on_copy
+        with mock.patch.object(tailfold, "on_copy", lambda st, evs: folds.append(len(evs)) or real(st, evs)):
             j.append("session.requested", "late", {"session_id": "s9", "cwd": self.proj})
             self.files.track()
             j.append("session.requested", "later", {"session_id": "s8", "cwd": self.proj})

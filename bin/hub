@@ -20,7 +20,7 @@ platforms.current.nested_args()   # the Git Bash wrapper's switch is not for wha
 platforms.current.utf8_mode([os.path.realpath(__file__)] + sys.argv[1:])
 from core import perms  # noqa: E402
 perms.private()   # hub files are for its user only (core/perms.py)
-from core import clispeaker, engines, journal, layout, minihub, parking, reducer, restart, spool, workspace  # noqa: E402
+from core import cliexit, clispeaker, engines, journal, layout, minihub, parking, reducer, restart, spool, workspace  # noqa: E402
 from core.daemon import claude_command, default_state_dir  # noqa: E402
 
 STATE = default_state_dir()
@@ -3463,10 +3463,4 @@ if __name__ == "__main__":
     # everything the command prints may carry text from sessions, tools and chats: without terminal control characters,
     # in errors too (sys.exit(text) and tracebacks write to sys.stderr)
     sys.stdout, sys.stderr = Printable(sys.stdout), Printable(sys.stderr)
-    try:
-        main(sys.argv[1:])
-    except SystemExit as e:
-        if REJECTED and e.code in (None, 0):   # the core refused the fact: the command did not do what it claims
-            sys.exit(1)
-        raise
-    sys.exit(1 if REJECTED else 0)
+    cliexit.run(lambda: main(sys.argv[1:]), REJECTED)
