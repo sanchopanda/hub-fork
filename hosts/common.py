@@ -23,6 +23,24 @@ DENY = [f"Bash({path}{tool}:*)" for tool in ("pkill", "killall") for path in (""
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+# the end of a hook's line where a shell runs it (sh, zsh, fish: Codex takes the user's): any ending but 0 is exit 2 with
+# a word on stderr, which Codex asks for (0.177.3)
+_REFUSE = """echo "The hook of the hub did not answer: the call was not run." >&2; exit 2"""
+ENDS = f" || /bin/sh -c '{_REFUSE}'"
+# Codex has one hook for every session of the hub: the refusal is for a guarded one (hooks/deny_hint.guarded), any other
+# keeps a failed hook (exit 1: Codex goes on)
+CODEX_ENDS = f""" || /bin/sh -c '[ "$HUB_CODEX_GUARD" = 1 ] || [ "$HUB_CORE_MODEL" = 1 ] || exit 1; {_REFUSE}'"""
+
+
+def _guard(python, script):
+    """A guard's entry (hooks/answer.py): its own limit is the one that counts, the settings' is a day. The exec form of
+    Windows has no shell: there the guard's own exit code is all."""
+    hook = platforms.current.hook_command(python, os.path.join(REPO, "hooks", script))
+    if "args" not in hook:
+        hook["command"] += ENDS
+    return {**hook, "timeout": 24 * 3600}
+
+
 def write_hook_settings(path, python=None, liaison=False, spec=False):
     """The core's hooks for four moments, the DENY ban and a refusal with a hint (hooks/deny_hint.py), nothing else.
     Python is the same as the core's (there is no `python3` on Windows). liaison — the settings of the bus's liaison
@@ -40,12 +58,10 @@ def write_hook_settings(path, python=None, liaison=False, spec=False):
     # Monitor runs a shell script as Bash does: without its entry a pkill in it was refused by deny with no reason
     hooks["PreToolUse"] = [{"matcher": "Bash|Monitor", "hooks": [{**hint, "timeout": 10}]}]
     if liaison:
-        guard = platforms.current.hook_command(python, os.path.join(REPO, "hooks", "liaison_guard.py"))
-        hooks["PreToolUse"].insert(0, {"matcher": "*", "hooks": [{**guard, "timeout": 10}]})
+        hooks["PreToolUse"].insert(0, {"matcher": "*", "hooks": [_guard(python, "liaison_guard.py")]})
     if spec:
-        guard = platforms.current.hook_command(python, os.path.join(REPO, "hooks", "spec_guard.py"))
         hooks["PreToolUse"].insert(0, {"matcher": "Edit|Write|MultiEdit|NotebookEdit",
-                                       "hooks": [{**guard, "timeout": 10}]})
+                                       "hooks": [_guard(python, "spec_guard.py")]})
     # the PowerShell tool (Claude Code on Windows): Stop-Process -Name gets the same refusal, there are no `if` rules for it
     hooks["PreToolUse"].append({"matcher": "PowerShell", "hooks": [{**hint, "timeout": 10}]})
     settings = {"hooks": hooks, "permissions": {"deny": DENY}}

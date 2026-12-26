@@ -79,6 +79,13 @@ def on_codex():
     return bool(state and home) and os.path.abspath(home) == os.path.abspath(os.path.join(state, "codex-home"))
 
 
+def guarded():
+    """A Codex call of a session under a guard: the bus's liaison and a spec executor (HUB_CODEX_GUARD=1, hosts/codex.py
+    at the spawn) and the core's own model. Only there a hook that did not answer in time or could not end by itself is a
+    refusal (LIMIT here, hosts/common.CODEX_ENDS); every other session keeps Codex's own rules. Stdlib only."""
+    return os.environ.get("HUB_CODEX_GUARD") == "1" or os.environ.get("HUB_CORE_MODEL") == "1"
+
+
 def quiet(raw):
     """Nothing to say about this call, from its raw input alone, before json, re and the hub's code are imported: on
     Windows under load a start of python takes seconds and the hook's timeout is 10 s. Only for a Claude session with no
@@ -98,6 +105,7 @@ def read_input():
     return sys.stdin.buffer.read().decode("utf-8", "replace")
 
 
+LIMIT = 120    # s of a guarded call on Codex, as hooks/answer.LIMIT
 GIVEN = None   # the input read before the imports, for main()
 if __name__ == "__main__" and not on_codex():
     GIVEN = read_input()
@@ -121,8 +129,9 @@ def _refuse_uncaught(kind, e, tb):
     try:
         deny(f"The hub's ban hook failed ({kind.__name__}: {e}) — the call was not run. Retry; the refusal repeats — "
              "tell the hub.")
-    finally:
-        os._exit(0)
+    except BaseException:  # noqa: BLE001 — not said
+        os._exit(2)
+    os._exit(0)
 
 
 def core_model():
@@ -138,6 +147,12 @@ CORE_MODEL_HINT = ("The core's model has no tools: it only answers the question 
 
 if __name__ == "__main__" and on_codex():
     sys.excepthook = _refuse_uncaught   # before any import of the hub's code
+    if guarded():
+        import threading
+        # Codex's own limit is 600 s, and after it the call runs
+        _late = threading.Timer(LIMIT, _refuse_uncaught, (TimeoutError, f"{LIMIT} s", None))
+        _late.daemon = True
+        _late.start()
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
