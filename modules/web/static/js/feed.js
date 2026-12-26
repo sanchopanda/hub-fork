@@ -1445,7 +1445,7 @@ function build(it) {
   if (node?.dataset && it.news) node.dataset.news = "1";   // a result that is new for the owner (the core): the "New" count and the mark go by it
   if (node?.classList && jump.flash === keyOf(it) && Date.now() < jump.until) node.classList.add("flash");
   if (node?.classList && jump.arrive === keyOf(it) && Date.now() - jump.arriveAt < ARRIVE_MS) {   // the "To the latest" button led here: the highlight goes on from where it was
-    node.classList.add("arrive");
+    node.classList.add("arrive"); again(node, ARRIVE_MS - (Date.now() - jump.arriveAt));   // and goes off when it is over
     node.style.animationDelay = `-${Date.now() - jump.arriveAt}ms`;
   }
   if (it.mod && node?.querySelector) modBadge(node, it.mod);

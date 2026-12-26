@@ -3,6 +3,7 @@
 // itself then takes the ready rows (row) and only puts them in. Rows built ahead are good for that one redraw: an action of
 // the owner draws everything anew (drop). What came from the hub in the meantime gets a redraw of its own right after
 import { steady } from "./keptturns.js";
+import { S } from "./state.js";
 
 const SLICE_MS = 12;
 let drawn = [], rows = null, using = false, inside = false, collecting = false;
@@ -30,11 +31,16 @@ export function row(it, make) {
   inside = true;
   try { return make(it); } finally { inside = false; }
 }
+// something has come since the rows were begun (data, or a redraw asked for): they may say what was before it
+let snap = null, asked = 0;
+export const aged = () => using && !!rows && (S.snap !== snap || S.anew !== asked);
 export function drop() { rows = null; }
 // done() runs with the rows ready; dropped on the way, it does not run. make(it) builds a row, within(portion, first) runs a
 // portion of them the way the feed's build runs (lent.js)
 // Entries made for one redraw (a group, a thread joined with its answer) are not built ahead
 export function ahead(make, within, done) {
+  snap = S.snap;
+  asked = S.anew;
   const mine = rows = new Map(), list = steady() ? [] : drawn.filter((it) => it.kind !== "group" && !it._req);
   let i = 0;
   const step = () => {
