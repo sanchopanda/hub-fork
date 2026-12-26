@@ -252,6 +252,12 @@ class PageMemory(PageInChrome):
         self.ev("session.said", "a", text="the picture will be `out/shot.png`, the text `out/plan.md`")
         self.ev("turn.started", "a", marker=None, prompt_head="x")
         self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a", "init": self.CLOCK}, {"wait": "the picture will be", "ms": 15000}, {"sleep": 1500})
+        # still not there: asked about every minute, and the row stands as it is — an opened output would scroll back to its top
+        self.ev("session.said", "a", text="nothing in `out/gone.md`")
+        self.page({"wait": "nothing in", "ms": 5000}, {"sleep": 1500},
+                  {"eval": "(window.__gone = [...document.querySelectorAll('.feed .md')].find((n) => n.textContent.includes('nothing in')).closest('.row'), 1)"})
+        self.later("b", 3)
+        self.assertTrue(self.page({"eval": "window.__gone.isConnected"})[0]["eval"], "the row was replaced for a path that is still not there")
         os.makedirs(os.path.join(work, "out"))
         with open(os.path.join(work, "out", "shot.png"), "wb") as f:
             f.write(PNG)

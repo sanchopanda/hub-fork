@@ -86,12 +86,16 @@ const onItsWay = (it) => { const m = it.kind === "in" && it.id != null && msgOf(
 // load, a helper's steps while it works), and building the row is the try. again(node, every): the turn node stands in is
 // built once more by a redraw that comes `every` ms later, and so on while the node is on the page. Asked for while the row is
 // built, before the outcome: a build of the same markup is thrown away for the row on the page, and the outcome with it
-const tries = new Map();   // node → {every, due, off: redraws it has been off the page}
+const tries = new Map();   // node → {every, due, off: redraws it has been off the page, at: when it was asked for}
+let sweepAt = 0;
 export const again = (node, every) => {   // of two for one node the sooner
   if (!S.snap) return;   // not the hub's page: "Files" draws its documents with the same code and has no turns
-  if (tries.size > 500) for (const n of tries.keys()) if (!n.isConnected) tries.delete(n);
-  const had = tries.get(node);
-  tries.set(node, { every: Math.min(every, had?.every ?? every), due: Math.min(Date.now() + every, had?.due ?? Infinity), off: 0 });
+  const now = Date.now(), had = tries.get(node);
+  if (now > sweepAt) {   // of texts drawn outside a chat, that no redraw of a feed counts; a row being built is younger
+    sweepAt = now + 60000;
+    for (const [n, x] of tries) if (!n.isConnected && now - x.at > 60000) tries.delete(n);
+  }
+  tries.set(node, { every: Math.min(every, had?.every ?? every), due: Math.min(now + every, had?.due ?? Infinity), off: 0, at: now });
 };
 function dueRows(live) {
   const rows = new Set(), now = Date.now();

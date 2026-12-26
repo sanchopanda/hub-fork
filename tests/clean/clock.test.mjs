@@ -46,7 +46,8 @@ test("a time that is not a time writes nothing, and a number in a string is seco
   assert.equal(clock(String(at(1, 9)), "ru"), "01:09");   // the old ts * 1000 took a number in a string
 });
 
-test("the clock follows the computer to another time zone, as the feed's dates do (a minute at most)", (t) => {
+test("the clock follows the computer to another time zone, as the feed's dates do at once", (t) => {
+  // at once: a kept row of a chat is built anew when the zone changes, once (js/keptturns.js), and by the new one
   const zone = process.env.TZ, now = 1000000000000;   // the fixture's "now": the clock's formatters live a minute of it
   t.after(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; });
   t.mock.method(Date, "now", () => now);
@@ -54,9 +55,7 @@ test("the clock follows the computer to another time zone, as the feed's dates d
   process.env.TZ = "UTC";
   assert.equal(clock(ts, "ru"), "01:09");
   process.env.TZ = "Asia/Tokyo";
-  assert.equal(clock(ts, "ru"), "01:09");   // within the minute — the formatter made in UTC
-  Date.now.mock.mockImplementation(() => now + 60001);
-  assert.equal(clock(ts, "ru"), "10:09");   // a minute later — made again, in the new zone
+  assert.equal(clock(ts, "ru"), "10:09");
 });
 
 test("no file of the page or of a bundled view builds its own hour format", () => {

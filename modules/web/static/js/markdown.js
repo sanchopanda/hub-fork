@@ -72,6 +72,7 @@ const where = new Map();   // path, folder, hint → {open: "#/root/path"} | {we
 const asked = new Map();
 let asking = null;
 const MISS_MS = 60000;
+const leads = (got) => got.open || got.web || got.file;
 function filesHref(hash, line, session) {
   // "155-166" (a range in the text) — open at its start, not the whole range, which Files does not understand
   const at = line ? String(line).split("-")[0] : "";
@@ -113,9 +114,11 @@ async function ask() {
     items = r.ok ? (await r.json()).items : null;
   } catch { items = null; }
   if (!Array.isArray(items)) return;   // no connection — stays as text, we ask again on the next redraw
+  const news = batch.some(([k], i) => !where.has(k) || !!leads(where.get(k)) !== !!leads(items[i] || {}));
   batch.forEach(([k], i) => where.set(k, { ...(items[i] || {}), at: Date.now() }));
   for (const [k] of batch) for (const done of waiters.get(k) || []) done(where.get(k));
   for (const [k] of batch) waiters.delete(k);
+  if (!news) return;   // still nowhere: the rows on the page say so already
   for (const span of document.querySelectorAll("span.path-wait")) {
     const got = where.get(span.dataset.key);
     if (!got) continue;
@@ -153,16 +156,18 @@ export function pathRef(path, cwd, line, session, hint, stop = false, short = nu
   const key = [path, cwd || "", hint || ""].join("\n"), got = where.get(key);
   const data = { path: hint || path, line: line || "", session: session || "", stop: stop ? "1" : "",
                  orig: path, short: short || "" };
-  if (got && (got.open || got.web || got.file || Date.now() - got.at < MISS_MS)) {
-    if (!(got.open || got.web || got.file)) unsure ||= MISS_MS;
-    return refLink(got, data);
+  if (got && leads(got)) return refLink(got, data);
+  if (!got || Date.now() - got.at >= MISS_MS) {
+    if (!asked.has(key)) asked.set(key, { path, cwd: cwd || "", hint: hint || "" });
+    asking ||= setTimeout(ask, 0);
   }
+  // it led nowhere a minute ago: asked about once more with the text left as it is, or its row would be replaced every
+  // minute, and an opened output scrolled back to its top
+  if (got) { unsure ||= MISS_MS + 1000; return null; }
   unsure = 3000;
   const span = document.createElement("span");
   span.className = "path-wait";
   Object.assign(span.dataset, data, { key });
-  if (!asked.has(key)) asked.set(key, { path, cwd: cwd || "", hint: hint || "" });
-  asking ||= setTimeout(ask, 0);
   return span;
 }
 

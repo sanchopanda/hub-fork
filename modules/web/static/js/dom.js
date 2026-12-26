@@ -105,14 +105,16 @@ export function icon(name, alt) {
 
 // dates are drawn for every feed and list row on every snapshot: toLocale*String builds a formatter for each call (the
 // most expensive part of a row), these are made once a minute — the text is the same, and a formatter keeps the time zone
-// it was made in (the computer moved to another zone: in a minute the times follow)
+// it was made in (the computer moved to another zone: they are made anew)
 const FMT = { hm: clockOptions(locale), dm: { day: "2-digit", month: "2-digit" },
   dmhm: clockOptions(locale, { day: "numeric", month: "long" }) };
-let fmts = null, fmtsAt = 0;
+let fmts = null, fmtsAt = 0, fmtsZone = 0;
 const fmt = (k) => {
-  if (!fmts || Date.now() - fmtsAt > 60000) {
+  const zone = new Date().getTimezoneOffset();   // a kept row is built anew once when it changes: by the new one (keptturns.js)
+  if (!fmts || zone !== fmtsZone || Date.now() - fmtsAt > 60000) {
     fmts = Object.fromEntries(Object.entries(FMT).map(([n, o]) => [n, new Intl.DateTimeFormat(locale, o)]));
     fmtsAt = Date.now();
+    fmtsZone = zone;
   }
   return fmts[k];
 };

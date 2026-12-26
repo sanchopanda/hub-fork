@@ -19,7 +19,7 @@ export const clockOptions = (locale, date) => ({ ...date, hour: hour(locale), mi
 
 // one formatter per locale and date parts: Flow's replay asks every frame, a settings list once a row; made again after a
 // minute, as dom.js does with its own: a formatter keeps the time zone it was made in (the computer moved to another zone)
-let formats = new Map(), formatsAt = 0;
+let formats = new Map(), formatsAt = 0, formatsZone = 0;
 // ts — seconds (a number, or one in a string, as the old ts * 1000 took it), or an ISO string (a plugin may hold those:
 // hub.clock); date — the date parts before the time, none for the time alone. Not a time — "" (Intl throws on it, and one
 // row would break the whole list)
@@ -27,7 +27,8 @@ export function clock(ts, locale, date) {
   if (typeof ts === "string" && ts.trim() && Number.isFinite(Number(ts))) ts = Number(ts);
   const d = typeof ts === "number" ? new Date(ts * 1000) : typeof ts === "string" ? new Date(ts) : null;
   if (!d || Number.isNaN(d.getTime())) return "";
-  if (Math.abs(Date.now() - formatsAt) > 60000) { formats = new Map(); formatsAt = Date.now(); }
+  const zone = new Date().getTimezoneOffset();
+  if (zone !== formatsZone || Math.abs(Date.now() - formatsAt) > 60000) { formats = new Map(); formatsAt = Date.now(); formatsZone = zone; }
   const key = `${locale || ""}|${date ? JSON.stringify(date) : ""}`;
   let f = formats.get(key);
   if (!f) formats.set(key, f = new Intl.DateTimeFormat(locale || undefined, clockOptions(locale, date)));
