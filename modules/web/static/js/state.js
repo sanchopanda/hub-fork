@@ -17,6 +17,7 @@ export const S = {
   brief: {},            // what else is visible in "Brief" — checkboxes on the "View" tab
   shortPaths: false,    // file paths show only the name with extension, the full path is the link and the title
   feedAtEnd: false,     // a session with unread opens at the end of the feed, not at the "New" line
+  anew: true,           // the next feed is built whole, not only its changed turns (keptturns.js)
   msgs: {},             // delivery records that came with feed rows (/api/timeline, /api/history): msgOf
 };
 
@@ -203,6 +204,7 @@ export function onRender(fn, pane, parts) { renderer = fn; paneRenderer = pane |
 // as it did
 export function render() {
   if (!S.snap) return;
+  S.anew = true;
   dropFeedSelection();
   notSoon();
   noParts();
@@ -213,6 +215,7 @@ export function render() {
 // machine the press took seconds to show (the list does not read any of this state)
 export function renderPane() {
   if (!S.snap) return;
+  S.anew = true;
   dropFeedSelection();
   const cut = noParts();
   paneRenderer();
@@ -275,7 +278,8 @@ document.addEventListener("pointerdown", () => { pressedAt = Date.now(); }, true
 document.addEventListener("pointerup", released, true);
 document.addEventListener("pointercancel", released, true);
 addEventListener("blur", released);
-export function renderLive() { unheld(() => { noParts(); renderer(); }); }
+export function renderLive() { S.anew = true; drawLive(); }
+function drawLive() { unheld(() => { noParts(); renderer(); }); }
 function unheld(draw) {
   if (!S.snap) return;
   if (pressing()) {
@@ -321,7 +325,7 @@ function noParts() { const was = busy; turn++; busy = more = false; drop(); retu
 function stopParts() { const again = more; noParts(); if (again) renderSoon(); }
 function inParts() {
   if (!S.snap) return;
-  if (!live || pressing() || selecting() || scrolling()) return renderLive();
+  if (!live || pressing() || selecting() || scrolling()) return drawLive();
   const mine = ++turn;
   busy = true;
   more = false;

@@ -1,0 +1,102 @@
+// The turns of a feed that have not changed are not built again. The feed is redrawn on every event of the hub, most of them
+// other sessions', and a row built only to find its markup the same is a hundred nodes and tens of KB of strings thrown away:
+// on a long chat, megabytes a second. So the feed is cut into turns — each begins with the owner's word — and a turn keeps its
+// rows while everything they are made of is the same: its entries, the delivery records of its messages, and what all rows
+// share (world). Only a redraw the hub asked for keeps them: an action of the owner, or an answer the page was waiting for (a
+// link checked, a step's output), changes what no list here names, and builds them all anew (S.anew, state.js).
+import { lookSig } from "./dom.js";
+import { liveFeed } from "./lent.js";
+import { S, msgOf } from "./state.js";
+
+// The parts of the snapshot no row is made of; of sessions and linked hubs — what rows show of them (person, contact), of messages — each turn's own.
+// Any other part, one a later core adds too, builds the feed anew when it changes. The second line: the engines' limits and
+// balances, the queue and the schedule's counters — the list and the panels draw them, and they change while sessions work.
+// A row shows no engine or model of a session
+const ASIDE = new Set(["seq", "sessions", "messages", "timelines", "timeline_rev", "schedule", "delegations", "browsers", "bus", "limits", "account",
+  "provider_limits", "opencode_balance", "engines_installed", "claude_routable", "switch_pending", "cuts", "budget", "queue", "queue_paused", "parallel",
+  "mcp_waits", "schedule_ended", "clock"]);
+const person = (s) => [s.name, s.icon, s.kind, s.role, s.cwd, s.system, s.state === "removed", ...(s.pending || []).map((r) => r.id)];
+const contact = (c) => [c.name, c.alias, c.label, c.verified];
+const same = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+let world = [], people = [], contacts = [], turns = new Map(), loose = false;
+const alike = (was, now, shown) => was.length === now.length && now.every((x, i) => x === was[i] || same(shown(x), shown(was[i])));
+function worldNow() {
+  const parts = [S.cur?.name, S.compact, S.brief, S.shortPaths, lookSig(), new Date().toDateString()];
+  for (const k of Object.keys(S.snap)) if (!ASIDE.has(k)) parts.push(k, S.snap[k]);
+  const who = S.snap.sessions || [], hubs = S.snap.bus?.contacts || [];
+  return { parts, who, hubs, same: !S.anew && same(world, parts) && alike(people, who, person) && alike(contacts, hubs, contact) };
+}
+// whether the next build keeps the turns that have not changed: their rows need not be built ahead of it (ahead.js)
+export const steady = () => worldNow().same;
+function worldSame() {
+  const now = worldNow();
+  world = now.parts;
+  people = now.who;
+  contacts = now.hubs;
+  S.anew = false;
+  return now.same;
+}
+
+// the files the session touched since the last build: an earlier text that names one gets its link now
+let touched = new WeakSet();
+function freshFiles() {
+  const names = [];
+  for (const it of S.snap.timelines?.[S.cur?.name] || []) {
+    if (it.kind !== "tool" || touched.has(it)) continue;
+    touched.add(it);
+    const path = it.input?.file_path || it.input?.notebook_path;
+    if (typeof path === "string") names.push(path.split("/").pop());
+  }
+  return names;
+}
+
+const entries = (part) => part.flatMap((x) => (x.kind === "group" ? x.items : [x]));
+// what the rows of a turn are made of; an entry made for one redraw (a hidden message, a thread joined with its answer) — by
+// what it was made of
+function factsOf(part) {
+  const out = [];
+  for (const x of part) {
+    if (x.kind === "cut") { out.push("cut", x.seq); continue; }
+    if (x.kind === "group") out.push("group");
+    for (const it of x.kind === "group" ? x.items : [x]) out.push(it._of || it, it._req, it._resolved, it.id != null ? msgOf(it.id) : null);
+  }
+  return out;
+}
+// a message still on its way to the session: its row says what it waits for, and that changes with no change of its own
+const onItsWay = (it) => { const m = it.kind === "in" && it.id != null && msgOf(it.id); return !!m && (m.state !== "delivered" || !!m.inserted_unread); };
+// the row being built will look different by itself later (a picture that is not there yet): its turn is built every time
+export const notKept = () => { loose = true; };
+
+// list — the feed's entries in order; begins(x) — a turn begins with it; make(part, first, last, before) — the rows
+// of one turn; before — the kind of the entry above it
+export function byTurns(list, begins, running, make) {
+  const keep = worldSame(), files = freshFiles(), live = liveFeed(), was = turns, parts = [];
+  for (const x of list) if (!parts.length || begins(x)) parts.push([x]); else parts.at(-1).push(x);
+  turns = new Map();
+  return parts.flatMap((part, i) => {
+    const first = !i, last = i === parts.length - 1, key = `${part[0].kind}:${part[0].seq}`, before = first ? null : parts[i - 1].at(-1).kind, facts = [before, ...factsOf(part)];
+    const old = keep && live ? was.get(key) : null;
+    const named = files.length && entries(part).some((it) => typeof it.text === "string" && files.some((n) => it.text.includes(n)));
+    if (old && !old.loose && !named && old.first === first && old.last === last && (!last || old.running === running)
+        && same(old.facts, facts) && old.nodes.every((n) => n.parentNode === live && !n.querySelector(".broken")))   // (a broken picture is tried again)
+        { turns.set(key, old); return old.nodes; }
+    loose = entries(part).some(onItsWay);
+    const nodes = make(part, first, last, before);
+    turns.set(key, { facts, first, last, running, nodes: [...nodes], loose });
+    return nodes;
+  });
+}
+
+// A kept row is on the page and must not leave it for the feed being built: a mark goes there in its place, and the merge
+// (feedmerge.js) reads the row from the mark
+export const standIn = (n) => {
+  if (!liveFeed() || n.parentNode !== liveFeed()) return n;
+  const m = document.createComment("");
+  m.kept = n;
+  return m;
+};
+// the merge kept the row on the page instead of its fresh build (n.__at): the turn's rows are those on the page
+export function settle() {
+  for (const turn of turns.values()) turn.nodes = turn.nodes.map((n) => { const o = n.__at || n; delete n.__at; return o; });
+}

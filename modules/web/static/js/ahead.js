@@ -2,6 +2,8 @@
 // kept the page busy for a tenth of a second and more on a loaded machine, and a click or a key waited for it. The redraw
 // itself then takes the ready rows (row) and only puts them in. Rows built ahead are good for that one redraw: an action of
 // the owner draws everything anew (drop). What came from the hub in the meantime gets a redraw of its own right after
+import { steady } from "./keptturns.js";
+
 const SLICE_MS = 12;
 let drawn = [], rows = null, using = false, inside = false, collecting = false;
 let port = null;
@@ -33,7 +35,7 @@ export function drop() { rows = null; }
 // portion of them the way the feed's build runs (lent.js)
 // Entries made for one redraw (a group, a thread joined with its answer) are not built ahead
 export function ahead(make, within, done) {
-  const mine = rows = new Map(), list = drawn.filter((it) => it.kind !== "group" && !it._req);
+  const mine = rows = new Map(), list = steady() ? [] : drawn.filter((it) => it.kind !== "group" && !it._req);
   let i = 0;
   const step = () => {
     if (rows !== mine) return;

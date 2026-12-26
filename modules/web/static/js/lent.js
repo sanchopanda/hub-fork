@@ -12,6 +12,7 @@ export function lending(feed, make, on) {
   if (!on) nodes = [];
   try { return make(); } finally { live = null; }
 }
+export const liveFeed = () => live;
 export function lent(node) {
   if (!live?.contains(node)) return node;
   const m = document.createElement("span");

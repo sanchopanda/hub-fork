@@ -22,7 +22,7 @@ export function joinBus(list) {
     if (it.kind === "in" && it.hubbus) {
       let i = out.length - 1;
       while (i >= 0 && !(out[i].kind === "bus" && out[i].contact === it.hubbus.contact)) i--;
-      if (i >= 0) { out.push({ ...it, _req: out[i] }); out.splice(i, 1); continue; }
+      if (i >= 0) { out.push({ ...it, _req: out[i], _of: it }); out.splice(i, 1); continue; }
     }
     out.push(it);
   }

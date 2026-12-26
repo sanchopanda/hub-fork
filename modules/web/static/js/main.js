@@ -1,9 +1,9 @@
 // Entry point: the address, session rendering (header, feed, bottom), keys, the spinner and the turn stopwatch.
-import { $, el, icon, kit, elapsed, SPIN, ago, avatarNode, dayTime, lookSig, placeNodes, stepText, unticked, OWN } from "./dom.js";
+import { $, el, icon, kit, elapsed, SPIN, ago, avatarNode, dayTime, lookSig, placeNodes, stepText, OWN } from "./dom.js";
 import { S, isRunner, resting, onRender, render, renderPane, renderLive, setCompact, setScroll, ownerScrolled, crewOf, crewNote, notDelivered, sessionLabel, sessionName, msgOf, pastRows } from "./state.js";
 import { isFolded, unfold } from "./askfold.js";
 import { banner, caughtUp, connect, post } from "./api.js";
-import { adopt, foldTall, item as feedItem, items as feedItems, jump, keyOf, textBlock, textsIn } from "./feed.js";
+import { foldTall, item as feedItem, items as feedItems, jump, keyOf, textBlock, textsIn } from "./feed.js";
 import { quoteSource } from "./quotefind.js";
 import { isOpen as searching, open as openSearch, painted, setup as setupSearch, toggle as toggleSearch, trimmed as searchTrimmed } from "./feedsearch.js";
 import { dock, dockKey, ownerCards, refreshTodosAndStatus } from "./dock.js";
@@ -17,7 +17,9 @@ import { followSecret, landSecret, secretLink } from "./secrets.js";
 import { hubView, busNews } from "./hubs.js";
 import { fadeIn, keepsSnapshots } from "./panefade.js";
 import { jumpDown } from "./jumpdown.js";
-import { lending, sameMedia, takeMedia, wholeMarkup } from "./lent.js";
+import { lending } from "./lent.js";
+import { mergeFeed, stamp } from "./feedmerge.js";
+import { standIn } from "./keptturns.js";
 import { ahead, collect, hasRows } from "./ahead.js";
 import { boardChoices, boardFrame, boardOpen, boardSwitch, markOpen } from "./boards.js";
 import { extView, extToolbar, extHide, extLoading, focusSearch, loadExtensions, registerBuiltIn, routeOf, slotNodes } from "./ext.js";
@@ -897,7 +899,7 @@ function feed(s, live) {
     ? t("web.main.feed_empty_hub")
     : t("web.main.feed_empty")));
   // a bubble after another row has the gap of a new message above it (feed.js: "turn"), as the core's row that takes its place
-  inner.append(...nodes, ...outs.map((it, i) => { const n = feedItem(it); if (nodes.length || i) n.classList.add("turn"); return n; }));
+  inner.append(...nodes.map(standIn), ...outs.map((it, i) => { const n = feedItem(it); if (nodes.length || i) n.classList.add("turn"); return n; }));
   if (stale) inner.append(stale);
   // the session's background commands and agents, as in Claude Code (otherwise it is unclear whether it is waiting or stuck)
   for (const b of s.background || []) {
@@ -937,53 +939,6 @@ function withCards(f, inner, s, live) {
   else inner.append(...cards);
   f.append(inner);
   return f;
-}
-// The feed's rows are built anew on every snapshot (during a turn — once a second), and most of them are the same. Put in
-// whole, a feed of a few thousand nodes was styled and laid out again each time, and the page stayed busy. A row whose
-// new markup equals the markup it was put in with stays the same node (its layout, its images and a theme's marks stay);
-// a changed one is replaced by the new one. Rows are matched by the entry key, the working rows, the "New" line and "Show
-// earlier" by kind and order; the stopwatch's text does not count (it ticks by itself, main.js), the look does (a theme marks the rows
-// it shows and does not take its marks off: another look puts the feed in anew). A row with an image or a video stays too, if the
-// build used the very same media nodes: they stay where they are, and the build has markers for them (lent.js); a row whose
-// media node is another one (a failed picture is made anew) is the new one. The other rows
-// (the reconnect countdown) are always new.
-// Question cards stay in place: new cards and those that changed order are placed from the end — a card already standing
-// where it should does not move (a second question in the middle of answering the first does not pull the first out).
-// aria-live matches the freshly built feed (an excerpt has none), set before insertion: otherwise entering an excerpt would
-// be read out in full
-// the sessions' icons are a part of the look: a theme draws a replier's icon from the snapshot (Clean's reply avatars)
-const faces = () => (S.snap?.sessions || []).filter((s) => s.icon).map((s) => s.name + "=" + s.icon).sort().join("|");
-function stamp(nodes) {
-  const seen = new Map(), look = lookSig() + "\0" + faces();
-  for (const n of nodes) {
-    if (n.nodeType !== 1 || !(n.dataset.key || n.matches(".row.working, .row.newdiv, .row.older"))) continue;
-    const i = seen.get(n.className) || 0;
-    if (!n.dataset.key) seen.set(n.className, i + 1);
-    n.__slot = n.dataset.key ? "k" + n.dataset.key : n.className + "#" + i;
-    n.__built = look + "\0" + unticked(wholeMarkup(n.outerHTML));
-  }
-}
-function mergeFeed(live, inner, cards) {
-  if (inner.hasAttribute("aria-live")) live.setAttribute("aria-live", "polite"); else live.removeAttribute("aria-live");
-  const had = new Map();
-  for (const o of live.children) if (o.__slot && !cards.includes(o)) had.set(o.__slot, o);
-  const want = [...inner.childNodes];
-  stamp(want);
-  want.forEach((n, i) => {
-    const o = had.get(n.__slot);
-    if (o && o.__built === n.__built && sameMedia(n, o)) { adopt(o, n); want[i] = o; had.delete(n.__slot); }
-  });
-  takeMedia([...want.filter((n) => n.parentNode !== live), ...cards], had, ANCHORLESS);
-  const keep = new Set([...want, ...cards]);
-  for (const o of [...live.childNodes]) if (!keep.has(o)) o.remove();
-  let at = live.firstChild;
-  for (const n of want) {
-    if (n === at) at = at.nextSibling;
-    else live.insertBefore(n, at);
-  }
-  for (let i = cards.length - 1, next = null; i >= 0; next = cards[i--]) {
-    if (cards[i].parentNode !== live || cards[i].nextSibling !== next) live.insertBefore(cards[i], next);
-  }
 }
 
 // an open session on a visible tab — its results count as read
@@ -1415,7 +1370,7 @@ function renderMain0() {
   // the same session — the feed stays the same node, only its content changes: scrolling (and trackpad inertia)
   // continues by itself, the position is neither read nor set anew. Previously every event of a working session
   // replaced the feed with a new node at a position read with a lag, and a step up was rolled back
-  if (same && liveInner) mergeFeed(liveInner, fresh.firstElementChild, fresh.__stay || []);
+  if (same && liveInner) mergeFeed(liveInner, fresh.firstElementChild, fresh.__stay || [], ANCHORLESS);
   else if (same) same.replaceChildren(...fresh.childNodes);
   else if (!board) stamp(fresh.firstElementChild.children);   // a feed put in anew: its rows are matched from the next snapshot
   const f = same || fresh, stay = kept || same;

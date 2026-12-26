@@ -12,6 +12,7 @@ import { chipRow } from "./mention.js";
 import { castOf, castClock } from "./cast.js";
 import { busRow, joinBus } from "./busthread.js";
 import { picked } from "./cards.js";
+import { byTurns, notKept } from "./keptturns.js";
 import { lent } from "./lent.js";
 import { cutAt } from "./cutat.js";
 import { row as rowOf } from "./ahead.js";
@@ -95,7 +96,7 @@ function thumbs(root, cwd, ver) {
   for (const path of seen) {
     // a guess already known to be missing — no preview and no three requests on every snapshot: its placeholder
     // flickered and pushed the text around (the chat text jumped); the file may appear — a background recheck, at most once per MISS_RECHECK
-    if (guessed.has(path) && pictureFrom.get(path) === "none") { recheck(path); continue; }
+    if (guessed.has(path) && pictureFrom.get(path) === "none") { recheck(path); notKept(); continue; }
     const img = pic("thumb:" + path, ver, () => {
       const img = el("img");
       img.alt = path.split("/").pop();
@@ -1198,16 +1199,16 @@ KINDS.outgoing = (it) => {
 };
 
 // Several service rows in a row (restarts, "in the schedule…") form one dense block, not a string of dots
-function detailed(list) {
+const service = (it) => !KINDS[it.kind] && it.code !== "stopped";   // a stop is the owner's act: a row of its own
+function detailed(list, first, last, prev) {
   const out = [];
-  let group = null, prev = null;
+  let group = null;
   for (const it of list) {
-    if (silent(it)) continue;
-    const sys = !KINDS[it.kind] && it.code !== "stopped";   // a stop is the owner's act: a row of its own
+    const sys = service(it);
     if (sys && group) { group.append(el("div", null, `${it.text} · ${time(it.ts)}`)); continue; }
     const node = item(it);
     group = sys ? node.querySelector(".b") : null;
-    if (it.kind === "in" && out.length) node.classList.add("turn");  // a new message is a new turn: top margin
+    if (it.kind === "in" && (out.length || !first)) node.classList.add("turn");  // a new message is a new turn: top margin
     if (it.kind === "out" && prev !== "out") authored(node);
     prev = it.kind;
     out.push(node);
@@ -1318,7 +1319,13 @@ export function items(list, compact = S.compact, running = false) {
   list = joinBus(list);
   markResolved(list, compact);
   for (const x of list) if (x.kind === "ask" && x.request_id) remember(x);   // what an answer row chose from
-  if (!compact) return detailed(list);
+  // turn by turn: one that has not changed keeps its rows (keptturns.js)
+  if (!compact) return byTurns(list.filter((x) => !silent(x)), (x) => !service(x), running, detailed);   // here an entry is a turn
+  return byTurns(groupRuns(unidle(unrelay(list), running)), (x) => x.kind === "in" && !x.relayed && !x.command && ownerAsk(x), running,
+    (part, first, last) => briefTurn(part, first, last && running));
+}
+// the rows of one turn in "Brief"; first — nothing stands above it
+function briefTurn(list, first, running) {
   const out = [];
   let mid = [];
   const chats = new Set();   // conversation groups in out — a line at the end, once the contents are known
@@ -1352,7 +1359,7 @@ export function items(list, compact = S.compact, running = false) {
     if (steps) out.push(steps);
     mid = [];
   };
-  for (const it of groupRuns(unidle(unrelay(list), running))) {
+  for (const it of list) {
     if (it.kind === "reply" && silent(it)) continue;   // an executor's "—" under your message is not a reply
     if (it.kind === "cut") { close(false); continue; }   // a hidden message is a new turn, with no row
     if ((it.command && it.midturn) || it.relayed) {
@@ -1360,12 +1367,12 @@ export function items(list, compact = S.compact, running = false) {
       // here — after a finished turn its reply is drawn above them (they are not a request it answered)
       if (!it.midturn) close(false);
       const node = item(it);
-      if (!it.midturn && out.length) node.classList.add("turn");
+      if (!it.midturn && (out.length || !first)) node.classList.add("turn");
       out.push(node);
     } else if (it.command) {
       close(false);
       const node = item(it);
-      if (it.kind === "in" && out.length) node.classList.add("turn");
+      if (it.kind === "in" && (out.length || !first)) node.classList.add("turn");
       out.push(node);
     } else if (ANCHORS.has(it.kind) && ownerAsk(it) && !serviceNote(it)) {
       close(false);
@@ -1379,7 +1386,7 @@ export function items(list, compact = S.compact, running = false) {
         continue;
       }
       const node = item(it);
-      if (it.kind === "in" && out.length) node.classList.add("turn");
+      if (it.kind === "in" && (out.length || !first)) node.classList.add("turn");
       out.push(node);
     } else {
       if (it.kind === "in") close(false);  // someone else's message is a new turn: the previous reply stays in view
@@ -1390,7 +1397,7 @@ export function items(list, compact = S.compact, running = false) {
   return out.map((x, i) => {
     if (!chats.has(x)) return x;
     const node = item(x);
-    if (i) node.classList.add("turn");
+    if (i || !first) node.classList.add("turn");
     return node;
   });
 }
