@@ -93,7 +93,7 @@ def running(profile, procs=None):
     return None
 
 
-def alive(profile):
+def alive(profile, running=running):
     """A Chrome of this profile is running: by the process listing, or by the profile's own lock when the listing cannot
     tell (no `ps` on Windows, a `ps` timeout on a loaded machine). pid or True; only for a yes/no, never to kill."""
     return running(profile) or browsers.profile_held(profile)
@@ -270,10 +270,9 @@ class Supervisor:
         self.seen.pop(name, None)
         if b["kind"] != "local":
             return {**status, "problem": i18n.tr(i18n.owner(), "cli.browser.no_cdp")}
-        now = self.clock()
-        proc = self.procs.get(name)
-        if proc is not None and proc.poll() is not None and name in self.started and not self.running(
-                browsers.profile_dir(self.state_dir, name, b)):
+        now, proc = self.clock(), self.procs.get(name)
+        if proc is not None and proc.poll() is not None and name in self.started and not alive(
+                browsers.profile_dir(self.state_dir, name, b), self.running):   # taken: it handed its start to that Chrome
             self.start_failed(cfg, name, b, proc)   # died before it ever answered
             proc = None
         if proc is not None and proc.poll() is None:
@@ -285,14 +284,15 @@ class Supervisor:
             self.kill_tree(proc)  # alive but never answered: the whole Chrome, not only the main process
             self.procs.pop(name, None)
             self.started.pop(name, None)   # headless on demand: no window to lose; the next tool call starts a new one
-        elif proc is None or b.get("start") in ("demand", "login"):
-            other = self.running(browsers.profile_dir(self.state_dir, name, b))
+        else:
+            other = alive(browsers.profile_dir(self.state_dir, name, b), self.running)   # True: its pid is unknown
             if other:  # a Chrome with this profile is already running: never start a second one on the same profile
                 if now - self.started.setdefault(name, now) < LAUNCH_GRACE:
                     return {**status, "problem": i18n.tr(i18n.owner(), "cli.browser.starting")}
                 if b.get("start") not in ("demand", "login") or not self.headless(other, b["port"]):
                     # a window on the screen may be the owner's; and only a demand or login browser is not restarted otherwise
-                    return {**status, "problem": i18n.tr(i18n.owner(), "cli.browser.profile_running_no_cdp", pid=other)}
+                    return {**status, "problem": i18n.tr(i18n.owner(), "cli.browser.no_cdp" if other is True else
+                                                         "cli.browser.profile_running_no_cdp", pid=other)}
                 print(f"hub-browser: {name}: headless Chrome {other} does not answer over CDP — stopping it", flush=True)
                 self.kill_pid(other)
                 self.started.pop(name, None)
@@ -375,9 +375,9 @@ class Supervisor:
     def headless(self, pid, port):
         """Is this Chrome (of our profile) a headless one that was started for this browser's port: it has no window,
         so no owner's work in it to lose, and it is the hung Chrome of a past life of this supervisor. One without our
-        port may be another program's (a pipe, another port): not ours to stop."""
-        on_port = _flag("remote-debugging-port", port)
-        return any(p == pid and "--headless" in cmd and on_port.search(cmd) for p, cmd in self.listed() or [])
+        port may be another program's (a pipe, another port): not ours to stop. True for a pid (alive()) names no process."""
+        on_port, procs = _flag("remote-debugging-port", port), [] if pid is True else self.listed() or []
+        return any(p == pid and "--headless" in cmd and on_port.search(cmd) for p, cmd in procs)
 
     def foreign(self, name, b):
         """Another program's Chrome answers on this browser's port (foreign()): the line why it is not taken, or None.
