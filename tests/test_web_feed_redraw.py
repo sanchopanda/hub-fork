@@ -201,6 +201,34 @@ class FeedRedraw(PageInChrome):
                         {"eval": self.DIVIDER})
         self.assertFalse(0.45 <= got[-1]["eval"]["at"] <= 0.55, got[-1]["eval"])
 
+    def test_what_comes_under_a_hand_is_drawn_after_it(self):
+        # the redraw is held while the owner presses, selects or scrolls; the chat and the list both get what came, with no
+        # later event to ask for it
+        self.chat()
+        shown = ("[document.querySelector('main .feed').textContent.includes('%s-row'),"
+                 " document.querySelector('#list').textContent.includes('%s-new')]")
+
+        def came(what):
+            self.ev("session.said", "maps", text=f"{what}-row")
+            self.ev("session.requested", f"{what}-new", session_id=f"s-{what}", cwd="/w", channel="cli", owner=True)
+
+        press = "(document.querySelector('main .feed').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })), 1)"
+        lift = "(document.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })), 1)"
+        select = ("(() => { const n = document.querySelector('main .feed [data-key]'), r = document.createRange(); r.selectNodeContents(n);"
+                  " document.getSelection().removeAllRanges(); document.getSelection().addRange(r); return document.getSelection().toString().length; })()")
+        unselect = "(document.getSelection().removeAllRanges(), 1)"
+        scroll = ("(() => { const f = document.querySelector('main .feed'); let i = 0; window.__rolled = false;"
+                  " const t = setInterval(() => { f.scrollTop += i % 2 ? -30 : 30; if (++i > 15) { clearInterval(t); window.__rolled = true; } }, 100); return 1; })()")
+        self.page({"go": f"http://127.0.0.1:{self.port}/#/s/maps"}, {"until": "!!document.querySelector('main .feed [data-key]')", "ms": 15000}, {"sleep": 800})
+        for what, start, stop in (("press", press, lift), ("select", select, unselect), ("scroll", scroll, None)):
+            with self.subTest(what):
+                self.page({"eval": start})
+                came(what)
+                got = self.page({"sleep": 500}, {"eval": shown % (what, what)}, *([{"eval": stop}] if stop else [{"until": "window.__rolled", "ms": 6000}]),
+                                {"until": f"{shown % (what, what)}.every(Boolean)", "ms": 6000})
+                self.assertEqual(got[1]["eval"], [False, False], "the page was not held")
+                self.assertTrue(got[-1]["until"], "what came is lost")
+
 
 def load_tests(loader, standard, pattern):   # only its own tests, not the ones inherited from the page
     return unittest.TestSuite(FeedRedraw(name) for name in FeedRedraw.__dict__ if name.startswith("test_"))
