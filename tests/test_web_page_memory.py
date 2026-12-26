@@ -81,7 +81,9 @@ class PageMemory(PageInChrome):
     def same_as_whole(self, what, sender="b"):
         """After a change, with another session's event on top: the rows say what a whole build of the feed says."""
         self.ev("turn.tool", sender, id=f"other-{what}", name="Bash", input={"command": "x"})
-        got = self.page({"sleep": 900}, {"eval": "(window.__kept = window.__rowsNow(), window.st.render(), window.__whole = window.__rowsNow(), 1)"},
+        # the page has this event and the open chat's own rows of before it: on a slow machine a pause alone compares too early
+        got = self.page({"until": f"window.st.S.snap.seq >= {self.j.seq} && !performance.getEntriesByType('resource').some((r) => r.name.includes('/api/timeline') && !r.responseEnd)", "ms": 15000},
+                        {"sleep": 900}, {"eval": "(window.__kept = window.__rowsNow(), window.st.render(), window.__whole = window.__rowsNow(), 1)"},
                         {"eval": "(() => { const a = window.__kept, b = window.__whole; if (a.length !== b.length) return [a.length, b.length]; const i = a.findIndex((x, k) => x !== b[k]);"
                                  " if (i < 0) return null; let k = 0; while (a[i][k] === b[i][k]) k++; return [i, a[i].slice(Math.max(0, k - 80), k + 160), b[i].slice(Math.max(0, k - 80), k + 160)]; })()"})
         with self.subTest(what):

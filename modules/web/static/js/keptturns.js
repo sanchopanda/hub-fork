@@ -4,7 +4,7 @@
 // rows while everything they are made of is the same: its entries, the delivery records of its messages, and what all rows
 // share (world). Only a redraw the hub asked for keeps them: an action of the owner, or an answer the page was waiting for (a
 // link checked, a step's output), changes what no list here names, and builds them all anew (S.anew, state.js).
-import { usedAhead } from "./ahead.js";
+import { keptOf, made, madeSince, usedAhead } from "./ahead.js";
 import { lookSig } from "./dom.js";
 import { liveFeed } from "./lent.js";
 import { S, msgOf } from "./state.js";
@@ -113,10 +113,10 @@ export function byTurns(list, begins, running, make) {
     const old = keep && live ? was.get(key) : null;
     if (old && !old.loose && old.first === first && old.last === last && (!last || old.running === running)
         && same(old.facts, facts) && old.nodes.every((n) => n.parentNode === live && !due.has(n))
-        && !(files.length && names(part, files))) { turns.set(key, old); return old.nodes; }
+        && !(files.length && names(part, files))) { turns.set(key, old); keptOf(old.made); return old.nodes; }
     loose = old0 || entries(part).some(onItsWay);   // built ahead of what has come since: once more, by the redraw that is to follow
-    const nodes = make(part, first, last, before);
-    turns.set(key, { facts, first, last, running, nodes: [...nodes], loose });
+    const n = made(), nodes = make(part, first, last, before);
+    turns.set(key, { made: madeSince(n), facts, first, last, running, nodes: [...nodes], loose });
     return nodes;
   });
 }

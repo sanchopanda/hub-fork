@@ -22,6 +22,11 @@ export function collect(make) {
   collecting = true;
   try { return make(); } finally { collecting = false; }
 }
+// a turn that keeps its rows (keptturns.js) has made none in this build, but a later redraw may need them all: its entries stay
+// among those to build ahead. made() — how many were made so far; madeSince(n) — which; keptOf(list) — a kept turn's
+export const made = () => drawn.length;
+export const madeSince = (n) => drawn.slice(n);
+export const keptOf = (list) => { drawn.push(...list); };
 // the row of an entry: the one built ahead, if there is one, or a new one. A row inside another row (a group's) is its part
 export function row(it, make) {
   if (inside) return make(it);

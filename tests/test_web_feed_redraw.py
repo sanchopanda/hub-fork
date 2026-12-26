@@ -33,12 +33,14 @@ class FeedRedraw(PageInChrome):
           // the turns the page gives between two rows of one redraw
           w.__between = 0; let at = -1;
           document.createElement = (...a) => { if (at >= 0 && w.__turns > at) w.__between++; at = w.__turns; return was(...a); };
-          st.S.snap = {...st.S.snap};
+          st.S.snap = {...st.S.snap, a_new_part: {}};   // what every row may be made of: the turns are not kept (keptturns.js)
           (st.renderSoon || st.renderLive)();
           ch.port2.postMessage(0);
           return 1;
         })()"""
-        got = self.page(*self.chat(), {"eval": go}, {"until": "window.__done"}, {"eval": "window.__between"},
+        # (a redraw with nothing new goes first: the turns it kept are built in portions too when a later one needs them all)
+        still = "(window.__st.S.snap = {...window.__st.S.snap}, window.__st.renderSoon(), 1)"
+        got = self.page(*self.chat(), {"eval": still}, {"sleep": 600}, {"eval": still}, {"sleep": 600}, {"eval": go}, {"until": "window.__done"}, {"eval": "window.__between"},
                         {"eval": "document.querySelectorAll('main .feed [data-key]').length"})
         self.assertGreaterEqual(got[-2]["eval"], ROWS // 2, got[-2:])
         self.assertGreaterEqual(got[-1]["eval"], ROWS)
@@ -68,7 +70,7 @@ class FeedRedraw(PageInChrome):
             if (!window.__failed && new Error().stack.includes('/ahead.js')) { window.__failed = 1; throw new Error('a row that fails once'); }
             return was.apply(this, a);
           };
-          st.S.snap = {...st.S.snap};
+          st.S.snap = {...st.S.snap, a_new_part: {}};   // what every row may be made of: the turns are not kept (keptturns.js)
           (st.renderSoon || st.renderLive)();
           setTimeout(() => {
             document.createElement = was;
@@ -120,7 +122,7 @@ class FeedRedraw(PageInChrome):
             }
             return was;
           }});
-          st.S.snap = {...st.S.snap};
+          st.S.snap = {...st.S.snap, a_new_part: {}};   // what every row may be made of: the turns are not kept (keptturns.js)
           (st.renderSoon || st.renderLive)();
           return 1;
         })()"""
