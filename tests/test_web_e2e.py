@@ -9897,6 +9897,57 @@ class PageInChrome(test_web.WebTest):
                         {"until": "!document.querySelector('.feed .ask-card:not(.sent)')", "ms": 5000})
         self.assertEqual([d["answers"] for d in self.spooled_answers(settle=0.5)], [{"Only one?": "Yes"}])
 
+    # /api/timeline held until window.__release(): the feed is "on its way" for as long as the test wants
+    FEED_HOLD = ("(() => { window.__fetch = window.fetch; window.__held = []; window.fetch = (u, ...r) => String(u).startsWith('/api/timeline') "
+                 "? new Promise((go) => window.__held.push(() => go(window.__fetch(u, ...r)))) : window.__fetch(u, ...r);"
+                 " window.__release = () => window.__held.splice(0).forEach((f) => f()); return 1; })()")
+    CARD_TOPS = ("window.__tops = []; { const f = () => { const c = document.querySelector('main .ask-card'), y = c && Math.round(c.getBoundingClientRect().top); "
+                 "if (c?.checkVisibility({ opacityProperty: true }) && window.__tops.at(-1) !== y) window.__tops.push(y); requestAnimationFrame(f); }; f(); }")
+    CARD_SEEN = "document.querySelector('main .ask-card')?.checkVisibility({ opacityProperty: true })"
+
+    def test_a_question_card_comes_with_the_feed_and_does_not_move_under_the_pointer(self):
+        # the card was drawn under "Loading the feed\u2026", and the rows that came a moment later pushed it down: a click aimed
+        # at one option answered with another. The feed is held here, so no timing is involved
+        self.one_question()
+        for n in range(8):
+            self.ev("turn.tool", "a", id=f"t{n}", name="Bash", input={"command": f"ls {n}"})
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a", "init": self.FEED_HOLD + ";" + self.CARD_TOPS},
+                        {"until": "!!document.querySelector('main .feed-loading') && window.__held.length > 0", "ms": 9000}, {"sleep": 400},
+                        {"eval": "window.__tops.slice()"}, {"eval": "window.fetch = window.__fetch, window.__release(), 1"},
+                        {"until": "!!document.querySelector('main .ask-card') && !document.querySelector('main .feed-loading')", "ms": 9000},
+                        {"sleep": 700}, {"eval": "window.__tops"})
+        self.assertEqual(got[3]["eval"], [], got[3])             # not seen while the rows are on their way
+        self.assertEqual(len(got[-1]["eval"]), 1, got[-1])       # then drawn once, in its place
+
+    def test_a_question_card_is_shown_when_the_feed_does_not_load(self):
+        # the card waits for the feed only while the feed is on its way: with a feed that failed it is there to be answered
+        self.one_question()
+        broken = ("{ const of = window.fetch; window.fetch = (u, ...r) => String(u).startsWith('/api/timeline') "
+                  "? Promise.reject(new TypeError('no network')) : of(u, ...r); }")
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a", "init": broken},
+                        {"until": f"!!document.querySelector('main .feed-wait') && !!{self.CARD_SEEN}", "ms": 9000})
+        self.assertTrue(got[-1]["until"], got[-1])
+
+    def test_a_question_card_opened_from_the_strip_while_the_feed_loads_is_seen(self):
+        # the cursor is never in a card nobody sees: "To the question" shows it at once, a key there answers what is on the screen
+        self.one_question()
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a", "init": self.FEED_HOLD},
+                        {"until": "!!document.querySelector('main .feed-loading') && !!document.querySelector('.strip-row[data-q] button')", "ms": 9000},
+                        {"eval": self.CARD_SEEN}, {"click": "To the question"},
+                        {"eval": f"[{self.CARD_SEEN}, !!document.activeElement.closest('.ask-card')]"})
+        self.assertEqual((got[2]["eval"], got[4]["eval"]), (False, [True, True]), got)
+
+    def test_esc_while_the_feed_loads_closes_the_question_and_not_the_turn(self):
+        # the card is not seen until the feed is here, but it is the open question all the same: without its node Esc cut the turn
+        self.one_question()
+        posts = (";(() => { window.__posts = []; const of = window.fetch; window.fetch = (u, o) => { if (o?.method === 'POST') "
+                 "window.__posts.push(String(u)); return of(u, o); }; })()")
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a", "init": self.FEED_HOLD + posts},
+                        {"until": "!!document.querySelector('main .feed-loading') && window.__held.length > 0", "ms": 9000},
+                        {"key": "Escape"}, {"until": "window.__posts.some((u) => /dismiss|interrupt/.test(u))", "ms": 5000},
+                        {"eval": "window.__posts.filter((u) => /dismiss|interrupt/.test(u))"})
+        self.assertEqual(got[-1]["eval"], ["/api/question/dismiss"], got)
+
     def test_arrow_keys_only_move_the_choice_and_enter_answers(self):
         # arrows in an option group change the choice and the browser sends change: the down arrow used to send the answer
         self.ev("session.requested", "a", session_id="s-a", cwd="/w", channel="cli", owner=True)

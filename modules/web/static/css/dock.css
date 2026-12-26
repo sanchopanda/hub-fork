@@ -17,6 +17,11 @@
   the header corners follow the card corners, whatever the theme made them */
 /* the question card goes last in the feed, inside its scroll (so the context before it can be seen) */
 .feed .card { margin: var(--space-4) 0 var(--space-2); }
+/* while the feed's rows are on their way ("Loading the feed…") a card keeps its node (Esc), but is not seen or pressed: the rows
+   pushed it down a moment later, and a press aimed at one option (or at the microphone) answered with another. One with the
+   cursor in it is seen (typed in, opened by the strip's button, the field of a secret). A feed that failed has no such line:
+   there the card is seen */
+.feed-loading ~ .card:not(:focus-within) { opacity: 0; pointer-events: none; }
 .card h3 { margin: 0; font-size: var(--text-sm); font-weight: 600; }
 /* card header: the title (and × — close without answering, on questions only). The button is moved toward the corner
    by 4px: 8px to the card edge, radius 12 − 8 = 4 (--radius-sm) — concentric with the card corner */
