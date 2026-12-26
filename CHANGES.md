@@ -10,6 +10,11 @@ attaches to each session's next message only what it has not seen yet; the page 
   - A click or a key does not wait while sessions write: updates of one frame are drawn once, and the rows of a long chat
     are prepared in portions with input in between. Your own action is drawn at once.
   - A turn of the chat that has not changed is not built again on every update of the hub.
+  - A tab in the background draws nothing until you look at it. The folded group of sleeping sessions builds no rows,
+    and pictures and videos of a chat you left no longer keep it in memory.
+  - A missing picture leaves no empty preview in the chat.
+  - A page that loads anew (the hub updated, the browser dropped the tab) returns you to the message you were reading,
+    hours later too. A jump, a search find or leaving the chat calls that off.
 - 2026-12-26 — Page fixes ported from upstream `icons8/hub` (1.20.3). Reload the page after the update.
   - A question card sends the option you tap, not the text you typed before and left in the field. Typing takes the
     pick off; take the pick off and your text is back. A chosen option pressed again is taken back where the card waits
