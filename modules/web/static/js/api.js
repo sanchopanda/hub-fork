@@ -9,6 +9,7 @@ import { failedOnce, showWait } from "./backoff.js";
 import { applyPatch } from "./stream-delta.js";
 import { shareTextScale } from "./textscale.js";
 import { lead, leads, setLive } from "./tabs.js";
+import { forget } from "./unseen.js";
 
 let bannerTimer, bannerStays = false;
 // another banner faded or was closed while there is no connection: the connection status comes back at once, not with
@@ -150,6 +151,7 @@ function letGo() {
   es = null;
   idle = true;
   behind = true;
+  forget();
   setLive(false);
 }
 function resume() {

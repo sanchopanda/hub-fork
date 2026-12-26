@@ -10761,9 +10761,9 @@ class PageInChrome(test_web.WebTest):
         chips = "(() => [...document.querySelectorAll('.react-chip')].map((x) => x.closest('.row').className + ' ' + x.textContent))()"
         url = f"http://127.0.0.1:{self.port}/#/s/a"
         on = self.page({"go": url}, {"wait": "Report ready"}, {"sleep": 300}, {"eval": chips})
-        self.assertEqual(on[-1]["eval"], ["row me mine 👍", "row out 👍"], on)   # the receipt on his message, his reaction on the reply
+        self.assertEqual(on[-1]["eval"], ["row me mine 👍", "row out has-byline 👍"], on)   # the receipt on his message, his reaction on the reply
         off = self.page({"go": "about:blank"}, {"go": url, "brief": {"receipts": False}}, {"wait": "Report ready"}, {"sleep": 300}, {"eval": chips})
-        self.assertEqual(off[-1]["eval"], ["row out 👍"], off)                  # only the reply's one
+        self.assertEqual(off[-1]["eval"], ["row out has-byline 👍"], off)                  # only the reply's one
 
     def test_reactions_core_marks_the_own_message_and_the_owner_reacts_to_a_reply(self):
         """Emoji reactions as in Telegram: 👀 "took it" → 👍 "answered" on the owner's own message; a session reply carries one
@@ -11874,7 +11874,7 @@ class PageInChrome(test_web.WebTest):
         row = ("(() => { const r = [...document.querySelectorAll('.srow')].find((x) => x.querySelector('.nm')?.textContent.trim() === 'x'); "
                "return r ? [r.classList.contains('blocked'), !!r.querySelector('.tag'), !!r.closest('details.resting')] : 'none'; })()")
         got = self.page({"go": f"http://127.0.0.1:{self.port}/#/"}, {"until": "document.querySelector('.fork-toggle')"},
-                        {"sleep": 500}, {"eval": row}, {"eval": "document.querySelector('.wpill').textContent"},
+                        {"eval": "document.querySelector('#list details.resting > summary').click()"}, {"eval": row}, {"eval": "document.querySelector('.wpill').textContent"},
                         {"eval": "document.querySelector('.counts').textContent"},
                         {"eval": "document.querySelector('.fork-toggle').title"})
         self.assertEqual(got[3]["eval"], [False, False, True])          # x: failed, in the collapsed group

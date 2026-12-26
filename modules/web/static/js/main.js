@@ -1,6 +1,6 @@
 // Entry point: the address, session rendering (header, feed, bottom), keys, the spinner and the turn stopwatch.
 import { $, el, icon, kit, elapsed, SPIN, ago, avatarNode, dayTime, lookSig, placeNodes, stepText, OWN } from "./dom.js";
-import { S, isRunner, resting, onRender, render, renderPane, renderLive, setCompact, setScroll, ownerScrolled, crewOf, crewNote, notDelivered, sessionLabel, sessionName, msgOf, pastRows } from "./state.js";
+import { S, isRunner, resting, onRender, render, renderPane, renderLive, setCompact, setScroll, ownerScrolled, crewOf, crewNote, notDelivered, sessionLabel, sessionName, sessionOf, msgOf, pastRows } from "./state.js";
 import { isFolded, unfold } from "./askfold.js";
 import { banner, caughtUp, connect, post } from "./api.js";
 import { foldTall, item as feedItem, items as feedItems, jump, keyOf, textBlock, textsIn } from "./feed.js";
@@ -957,7 +957,7 @@ function markSeen(s) {
 let backTo = null;
 const cameBack = (s) => !newMark[s.name] && shownFeed === s.name && isUnread(s) && s.seen > 0 && (openUnread(s), true);
 document.addEventListener("visibilitychange", () => {
-  const s = S.cur;
+  const s = S.cur && (sessionOf(S.cur.name) || S.cur);   // what came while the tab was behind is not drawn yet (unseen.js)
   if (!s) return;
   if (document.visibilityState === "visible" && !caughtUp()) { backTo = s.name; return; }
   if (document.visibilityState === "visible" && cameBack(s)) render();

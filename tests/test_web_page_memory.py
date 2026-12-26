@@ -9,6 +9,7 @@ import unittest
 import tests  # noqa: F401
 from tests.test_web_e2e import PageInChrome
 
+ASLEEP = 40
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
 
 
@@ -20,6 +21,98 @@ class PageMemory(PageInChrome):
             self.ev("turn.started", name, marker=None, prompt_head="x")
             self.ev("session.said", name, text=f"{name} answer {i}\n\n" + "a line of the answer\n\n" * 6)
             self.ev("turn.result", name, text=f"{name} answer {i}")
+
+    def fleet(self):
+        self.ev("session.requested", "hub", session_id="s-h", cwd="/h", kind="hub", channel="cli", owner=True)
+        self.ev("session.started", "hub", session_id="s-h")
+        for i in range(ASLEEP):
+            n = f"old-{i}"
+            self.ev("session.requested", n, session_id=f"s-{n}", cwd="/w", executor=True, raised_by="hub", about="old task")
+            self.ev("session.started", n, session_id=f"s-{n}")
+            self.ev("session.close_requested", n, retire=True)
+            self.ev("session.exited", n, why="sleep")
+
+    def test_the_folded_group_of_sleeping_sessions_builds_no_rows(self):
+        self.fleet()
+        nodes = "document.querySelectorAll('#list details.resting *').length"
+        rows = "document.querySelectorAll('#list details.resting li[data-m]').length"
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/"}, {"until": "!!document.querySelector('#list details.resting')"},
+                        {"eval": nodes}, {"eval": "document.querySelector('#list details.resting > summary').innerText"},
+                        # a press opens it with its rows in the same step, not a frame later
+                        {"eval": f"(document.querySelector('#list details.resting > summary').click(), {rows})"},
+                        {"sleep": 300}, {"eval": f"[document.querySelector('#list details.resting').open, {rows}]"},
+                        {"eval": f"(document.querySelector('#list details.resting > summary').click(), {rows})"},
+                        {"sleep": 300}, {"eval": f"[document.querySelector('#list details.resting').open, {rows}]"},
+                        # opened by something else than a press: the rows come too
+                        {"eval": "(document.querySelector('#list details.resting').open = true, 1)"}, {"until": f"{rows} === {ASLEEP}"})
+        self.assertLess(got[2]["eval"], 12)
+        self.assertIn(str(ASLEEP), got[3]["eval"])
+        self.assertEqual(got[4]["eval"], ASLEEP)
+        self.assertEqual(got[6]["eval"], [True, ASLEEP])
+        self.assertEqual(got[7]["eval"], 0)
+        self.assertEqual(got[9]["eval"], [False, 0])
+        self.assertTrue(got[-1]["until"])
+
+    def test_the_sleeping_group_folds_by_hand_with_its_session_open(self):
+        self.fleet()
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/old-3"}, {"until": "document.querySelector('#list details.resting')?.open === true", "ms": 8000},
+                        {"eval": "(document.querySelector('#list details.resting > summary').click(), 1)"}, {"sleep": 300},
+                        {"eval": "document.querySelector('#list details.resting').open"},
+                        {"eval": "(document.querySelector('#list details.resting > summary').click(), 1)"}, {"sleep": 300},
+                        {"eval": "[document.querySelector('#list details.resting').open, document.querySelectorAll('#list details.resting li[data-m]').length]"})
+        self.assertTrue(got[1]["until"])
+        self.assertFalse(got[4]["eval"])
+        self.assertEqual(got[7]["eval"], [True, ASLEEP])
+
+    def test_the_heading_of_the_sleeping_group_keeps_the_focus(self):
+        self.fleet()
+        focus = "document.activeElement === document.querySelector('#list details.resting > summary')"
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/"}, {"until": "!!document.querySelector('#list details.resting')"},
+                        {"eval": "(document.querySelector('#list details.resting > summary').focus(), document.activeElement.click(), 1)"}, {"eval": focus},
+                        {"eval": "(document.activeElement.click(), 1)"}, {"eval": f"[{focus}, document.querySelector('#list details.resting').open]"})
+        self.assertTrue(got[3]["eval"])
+        self.assertEqual(got[5]["eval"], [True, False])
+
+    HIDE = ("Object.defineProperty(document, 'hidden', { configurable: true, get: () => %s });"
+            " Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (document.hidden ? 'hidden' : 'visible') });"
+            " document.dispatchEvent(new Event('visibilitychange', { bubbles: true })), 1")
+
+    def test_a_tab_in_the_background_draws_nothing_until_it_is_seen(self):
+        self.chat("a", 2)
+        count = ("(window.__made = 0, window.__mo = new MutationObserver((l) => { for (const m of l) window.__made += m.addedNodes.length; }),"
+                 " window.__mo.observe(document.getElementById('app'), { subtree: true, childList: true }), 1)")
+        self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a"}, {"wait": "a answer 1", "ms": 15000}, {"sleep": 500}, {"eval": self.HIDE % "true"}, {"eval": count})
+        for i in range(5):
+            self.ev("session.said", "a", text=f"written behind {i}")
+        self.ev("permission.requested", "a", request_id="r1", tool="AskUserQuestion", interactive=True, input={
+            "questions": [{"question": "Go ahead?", "options": [{"label": "Yes"}, {"label": "No"}]}]})
+        got = self.page({"until": "document.title.startsWith('(1)')"}, {"sleep": 700}, {"eval": "window.__made"},   # the title speaks without the page
+                        {"eval": self.HIDE % "false"}, {"until": "document.body.innerText.includes('written behind 4')"},
+                        {"until": "!!document.querySelector('.ask-card')"})
+        self.assertTrue(got[0]["until"])
+        self.assertEqual(got[2]["eval"], 0)
+        self.assertTrue(got[4]["until"] and got[5]["until"])
+
+    def test_back_in_the_tab_what_came_meanwhile_stands_under_the_new_line(self):
+        self.chat("a", 2)
+        self.ev("owner.seen", "a", seq=self.j.seq)
+        self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a"}, {"wait": "a answer 1", "ms": 15000}, {"sleep": 1500}, {"eval": self.HIDE % "true"}, {"sleep": 200})
+        m = self.j.append("message.received", None, {"to": "a", "text": "a question", "channel": "web", "owner": True})
+        self.ev("turn.started", "a", marker=f"m{m['seq']}", prompt_head="x")
+        self.ev("session.said", "a", text="came behind")
+        self.ev("turn.result", "a", text="came behind")
+        got = self.page({"sleep": 1500}, {"eval": self.HIDE % "false"}, {"until": "document.body.innerText.includes('came behind')"},
+                        {"until": "!!document.querySelector('.feed .row.newdiv')", "ms": 4000})
+        self.assertTrue(got[2]["until"] and got[3]["until"])
+
+    def test_a_plugin_gets_every_snapshot_in_the_background_too(self):
+        self.chat("a", 1)
+        self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a"}, {"wait": "a answer 0", "ms": 15000},
+                  {"eval": "import('/static/js/ext.js').then((m) => m.registerBuiltIn('probe', '/', (hub) => hub.addSlot('sidebar.footer',"
+                           " { id: 'probe', render: (root, snap) => { root.textContent = 'p'; window.__told = snap.sessions.find((s) => s.name === 'a').state; } }))), 1"},
+                  {"eval": "import('/static/js/state.js').then((m) => m.render()), 1"}, {"until": "window.__told === 'idle'"}, {"eval": self.HIDE % "true"})
+        self.ev("turn.started", "a", marker=None, prompt_head="x")
+        self.assertTrue(self.page({"until": "window.__told === 'busy'", "ms": 5000})[0]["until"])
 
     def test_a_row_that_has_not_changed_is_not_built(self, mode="compact"):
         """Counted at document.createElement: an event of another session builds nothing of the feed, one of this session —

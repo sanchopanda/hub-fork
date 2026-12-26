@@ -100,7 +100,7 @@ class SameData(PageInChrome):
     def written(self, **go):
         self.fleet()
         got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a", **go},
-                        {"until": "document.querySelectorAll('#list .srow').length >= 4 && !!document.querySelector('.feed-inner [data-key]')", "ms": 10000},
+                        {"until": "document.querySelectorAll('#list .srow').length >= 3 && !!document.querySelector('.feed-inner [data-key]')", "ms": 10000},
                         {"sleep": 800}, {"eval": REDRAW}, {"until": "window.__seen", "ms": 8000})
         self.assertTrue(got[1]["until"], got)
         self.assertIsInstance(got[-1].get("until"), dict, got)
@@ -127,7 +127,7 @@ class SameData(PageInChrome):
         chip = "document.querySelector('#active-bar button').title"
         foot = "document.querySelector('#aside-foot .counts').textContent"
         got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a"},
-                        {"until": "document.querySelectorAll('#list .srow').length >= 4", "ms": 10000}, {"eval": f"[{chip}, {foot}]"},
+                        {"until": "document.querySelectorAll('#list .srow').length >= 3", "ms": 10000}, {"eval": f"[{chip}, {foot}]"},
                         {"eval": f"window.__was = [{chip}, {foot}], 1"})
         self.ev("session.requested", "e", session_id="s-e", cwd="/w")
         self.ev("session.started", "e")
@@ -140,7 +140,7 @@ class SameData(PageInChrome):
         select = "(getSelection().selectAllChildren(document.querySelector('.feed-inner [data-key] .b')), String(getSelection()))"
         rows = "document.querySelectorAll('#list .srow').length"
         got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a", "init": "window.__hubHoldMs = 2500"},
-                        {"until": f"{rows} >= 4 && !!document.querySelector('.feed-inner [data-key] .b')", "ms": 10000}, {"sleep": 500},
+                        {"until": f"{rows} >= 3 && !!document.querySelector('.feed-inner [data-key] .b')", "ms": 10000}, {"sleep": 500},
                         {"eval": select}, {"eval": f"window.__n = {rows}"})
         self.assertTrue(got[3]["eval"], got)
         self.ev("session.requested", "e", session_id="s-e", cwd="/w")

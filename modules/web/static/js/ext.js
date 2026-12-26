@@ -122,6 +122,7 @@
 //   The core adds no handler: a plugin listens to the click (capture) and, when it opens the card itself, calls
 //   preventDefault — then the page does not go to the card; else the link works as before. To check: hub.capabilities.cardAt === 1.
 import { el, icon, kit } from "./dom.js";
+import { skipped } from "./unseen.js";
 import { inputBox } from "./inputbox.js";
 import { dictateButton, dictable, fieldMic } from "./dictate.js";
 import { S, render, renderLive, msgOf } from "./state.js";
@@ -597,6 +598,16 @@ export function subgroups(group, rows) {
   return null;
 }
 
+// the page of a tab in the background is not drawn (unseen.js), but a plugin gets every snapshot, as it was promised: its
+// elements that stand on the page and its open view
+skipped(() => {
+  const by = new Map((S.snap.sessions || []).map((s) => [s.name, s]));
+  for (const [slot, items] of slots) for (const it of items) for (const [key, root] of it.roots) {
+    if (root.isConnected && (!key || by.has(key))) draw(it.ext, t("web.ext.slot_failed", { slot }), () => it.render(root, S.snap, key ? { ...root.__own, session: by.get(key) } : root.__own));
+  }
+  if (S.selected?.startsWith(":x:")) extView(S.selected.slice(3));
+});
+
 // nodes of a slot: each element has its own root (and each session has one for session slots); empty means an empty list
 export function slotNodes(slot, ctx = {}) {
   const key = ctx.session?.name || "";
@@ -611,6 +622,7 @@ export function slotNodes(slot, ctx = {}) {
       it.render(root, S.snap, ctx);
       if (it.title) root.dataset.title = typeof it.title === "function" ? it.title(S.snap, ctx) || "" : it.title;
     });
+    root.__own = ctx;
     return root;
   });
 }

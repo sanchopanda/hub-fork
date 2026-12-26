@@ -1,6 +1,7 @@
 // Shared page state and re-rendering. All modules read and change it here, not in their own copies.
 import { t } from "./i18n.js";
 import { drop, nextTask, withRows } from "./ahead.js";
+import { unseen } from "./unseen.js";
 export const S = {
   snap: null,          // core snapshot from /api/stream
   unread: [],          // plugins: (session, snapshot) → "unread" instead of the core (hub.addUnread)
@@ -281,7 +282,7 @@ addEventListener("blur", released);
 export function renderLive() { S.anew++; drawLive(); }
 function drawLive() { unheld(() => { noParts(); renderer(); }); }
 function unheld(draw) {
-  if (!S.snap) return;
+  if (!S.snap || unseen(renderSoon)) return;
   if (pressing()) {
     pressHeld = true;
     clearTimeout(pressTimer);
@@ -345,6 +346,7 @@ function inParts() {
   try { live.ahead(chat); } catch (e) { stopParts(); throw e; }
 }
 export function renderSoon() {
+  if (S.snap && unseen(renderSoon)) return;
   if (busy) { more = true; return; }
   if (soonTimer) return;
   const draw = () => { notSoon(); inParts(); };
