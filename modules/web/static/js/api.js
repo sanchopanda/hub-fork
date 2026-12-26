@@ -245,6 +245,7 @@ export function connect() {
     me.close();
     failedOnce(wait, connect);
     setConn(false);
+    if (behind) renderLive();   // back in the tab with no hub: what came before the stream was let go is on the page at least
     // a stream refused for the sign-in looks like any drop to EventSource: ask once what it was (core/pagepass.py)
     fetch("/api/signin").then(async (r) => signinGone(r.status, await r.json().catch(() => ({})))).catch(() => {});
   };

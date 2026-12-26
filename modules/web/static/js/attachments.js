@@ -5,6 +5,7 @@ import { post } from "./api.js";
 import { boxes, refreshBoxes } from "./boxes.js";
 import { t } from "./i18n.js";
 import { picker } from "./recorder.js";
+import { previewHeld } from "./outgoing.js";
 
 const taOf = (name) => boxes.get(name)?.ta || $("msg");   // a plugin has its own field, the session field is #msg
 const redraw = () => { render(); refreshBoxes(); };
@@ -80,7 +81,7 @@ async function upload(f, name, mime) {
 // nowhere the page can see, and one that fails gives them back to the field
 const PREVIEWS = 8, PREVIEW_MS = 600000, previews = [];   // {url, at}
 function previewOf(file) {
-  const used = (url) => Object.values(S.pending).some((list) => list?.some((p) => p.preview === url)) || [...document.images].some((i) => i.src === url);
+  const used = (url) => previewHeld(url) || Object.values(S.pending).some((list) => list?.some((p) => p.preview === url)) || [...document.images].some((i) => i.src === url);
   for (const p of previews.slice(0, -PREVIEWS + 1)) if (Date.now() - p.at > PREVIEW_MS && !used(p.url)) { URL.revokeObjectURL(p.url); previews.splice(previews.indexOf(p), 1); }
   previews.push({ url: URL.createObjectURL(file), at: Date.now() });
   return previews.at(-1).url;

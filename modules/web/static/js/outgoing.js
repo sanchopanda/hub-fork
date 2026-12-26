@@ -12,6 +12,7 @@ import { memberOf } from "./who.js";
 const SEEN_MS = 30000;
 // client_id -> {cid, session, ts, text, quote, tasks, files, seq, at (accepted at), after, claimed, order, left (sent at)}
 const held = new Map();
+export const previewHeld = (url) => [...held.values()].some((h) => h.files.some((f) => f.preview === url));
 let ver = 0;   // bumped on every change of held: inBubble's answer for a redraw is reused until it changes
 let sends = 0;   // the order the sends left in: a row of the same words goes to the bubble whose send left first
 
