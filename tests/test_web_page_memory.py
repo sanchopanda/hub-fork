@@ -130,6 +130,54 @@ class PageMemory(PageInChrome):
         self.ev("turn.started", "a", marker=None, prompt_head="x")
         self.assertTrue(self.page({"until": "window.__told === 'busy'", "ms": 5000})[0]["until"])
 
+    def test_a_tab_behind_still_calls_the_owner_and_shows_the_limits_when_seen(self):
+        # behind: the title and the icons say there is a question; seen again: the question, the limit line and the card of
+        # the turn a limit cut are what the hub says now
+        self.chat("a", 2)
+        self.chat("b", 1)
+        self.ev("account.limits", None, status="allowed", windows={"five_hour": {"used": 0.42, "resets": time.time() + 3600}})
+        badge = "(window.__badge = [], navigator.setAppBadge = (n) => (window.__badge.push(n), Promise.resolve()), 1)"
+        look = ("[document.title, !!document.querySelector('link[rel=\"icon\"][href*=\"-alert\"]'), (window.__badge || []).slice(-1)[0] || 0,"
+                " (document.querySelector('.limline') || {}).textContent || '', !!document.querySelector('#cutcards .cutcard'),"
+                " document.body.innerText.includes('Which one?'), (document.querySelector('.limhead') || {}).parentNode?.textContent || '']")
+        was = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a"}, {"until": "!!document.querySelector('.limline')", "ms": 15000}, {"sleep": 800},
+                        {"eval": badge}, {"eval": look}, {"eval": self.HIDE % "true"})[4]["eval"]
+        self.assertEqual(was[1:3] + was[4:6], [False, 0, False, False], was)
+        self.assertIn("42%", was[3])
+        self.assertIn("42%", was[6])   # the engines' plates in the side column
+        self.ev("turn.started", "b", marker=None, prompt_head="x")
+        self.j.append("account.limits", None, {"status": "rejected", "type": "five_hour", "channel": "cli", "owner": True,
+                                               "windows": {"five_hour": {"used": 1, "resets": time.time() + 3600}}})
+        self.ev("turn.result", "b", text="You've hit your session limit", is_error=True)
+        self.ev("turn.stopped", "b")
+        self.ev("permission.requested", "a", request_id="r1", tool="AskUserQuestion", interactive=True,
+                input={"questions": [{"question": "Which one?", "options": [{"label": "One"}, {"label": "Two"}]}]})
+        behind = self.page({"until": "document.title.startsWith('(') && window.__badge.length > 0", "ms": 8000}, {"sleep": 500}, {"eval": look})
+        self.assertTrue(behind[0]["until"], behind)
+        self.assertEqual(behind[-1]["eval"][1], True, behind)
+        self.assertGreater(behind[-1]["eval"][2], 0)
+        self.assertEqual(behind[-1]["eval"][3:], was[3:], "a tab behind drew the page")
+        seen = self.page({"eval": self.HIDE % "false"}, {"sleep": 800}, {"eval": look})[-1]["eval"]
+        self.assertIn("100%", seen[3], seen)
+        self.assertEqual(seen[4:6], [True, True], seen)
+        self.assertIn("100%", seen[6], seen)
+
+    def test_a_window_that_is_seen_but_has_no_focus_is_drawn_as_usual(self):
+        # a browser inside another app: visibilityState is "visible" and hasFocus() false for as long as the page is there
+        self.chat("a", 2)
+        self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a",
+                   "init": "Document.prototype.hasFocus = () => false"}, {"wait": "a answer 1", "ms": 15000}, {"sleep": 800})
+        for i in range(3):
+            self.ev("turn.started", "a", marker=None, prompt_head="x")
+            self.ev("session.said", "a", text=f"unfocused {i}")
+            self.ev("turn.result", "a", text=f"unfocused {i}")
+            self.ev("session.requested", f"new-{i}", session_id=f"s-new-{i}", cwd="/w", channel="cli", owner=True)
+            got = self.page({"until": f"document.querySelector('main .feed').textContent.includes('unfocused {i}')"
+                                      f" && document.querySelector('#list').textContent.includes('new-{i}')", "ms": 6000},
+                            {"eval": "[document.hasFocus(), document.visibilityState]"})
+            self.assertTrue(got[0]["until"], f"update {i} is not drawn")
+            self.assertEqual(got[1]["eval"], [False, "visible"])
+
     def test_a_row_that_has_not_changed_is_not_built(self, mode="compact"):
         """Counted at document.createElement: an event of another session builds nothing of the feed, one of this session —
         its own rows, however long the feed is."""
