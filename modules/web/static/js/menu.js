@@ -133,6 +133,14 @@ export function moreMenu(key, items, label = t("web.menu.more"), { up = false, f
     e.preventDefault();
     seen[to]?.focus();
   });
+  // the header's menu is a sheet on a phone in Clean (clean.css): this layer takes the press beside it, so it closes the
+  // sheet and reaches nothing under the finger (the dimming is only the sheet's shadow). Elsewhere the style hides it
+  if (key.startsWith("head:")) {
+    const dim = el("div", "menu-dim");
+    dim.addEventListener("click", (e) => { e.stopPropagation(); close(false); });
+    dim.addEventListener("contextmenu", (e) => e.preventDefault());
+    wrap.append(dim);
+  }
   wrap.append(menu);
   // the menu is aligned to the button's right edge; if the button wrapped to the start of the line and there is no room
   // on the left, open it to the right of the button (in a narrow window the menu went under the side panel and its items were clipped)

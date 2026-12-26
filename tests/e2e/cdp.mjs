@@ -29,6 +29,7 @@
 //   hits); an element covered by another one at its middle is a step error ("hit": what covers it)
 //   "clicks": 3 — a double or triple click there (each press with its click count, as a person clicks)
 //   {"tap": "<css>"} — the same with a finger tap (touch stays on, as after "press")
+//   "under": "<css>" with mclick or tap — the press goes to the place of the element while this layer covers it (a step error if it does not)
 //   {"mdown": "<css>"} — a real left press in the middle of the element, held (the :active state); {"drop": 1} releases it
 //   {"rclick": "<css>"} — right click   {"press": "<css>", "ms": 650} — long finger press (touch)
 //   {"touch": true} — the page as on a touch screen (pointer: coarse, hover: none); false — the mouse again
@@ -243,7 +244,7 @@ for (const [n, s] of JSON.parse(stepsJson).entries()) {
     const sel = s.mclick || s.tap;
     const a = await js(`(() => { const n = document.querySelector(${JSON.stringify(sel)}); if (!n) return null; n.scrollIntoView({ block: "nearest" });
       const r = n.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2, h = document.elementFromPoint(x, y);
-      return [x, y, h ? h.tagName.toLowerCase() + "." + [...h.classList].join(".") : null, h === n || n.contains(h)]; })()`);
+      return [x, y, h ? h.tagName.toLowerCase() + "." + [...h.classList].join(".") : null, ${s.under ? `!!h?.matches(${JSON.stringify(s.under)})` : "h === n || n.contains(h)"}]; })()`);
     if (!a || !a[3]) fail({ [s.mclick ? "mclick" : "tap"]: sel, hit: a && a[2] });   // not found, or covered by another element
     if (s.tap) {
       await send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });

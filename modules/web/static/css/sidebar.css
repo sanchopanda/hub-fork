@@ -297,6 +297,7 @@ li.dragging, .sgroup.dragging { opacity: .35; }
 /* menu and palette */
 .gpop { position: fixed; z-index: 100; min-width: 220px; max-width: 320px; padding: var(--space-1); border-radius: var(--radius); background: var(--background); color: var(--foreground);
   box-shadow: 0 14px 40px -10px rgb(0 0 0 / .4), 0 0 0 1px var(--border); font-size: var(--text-sm); }
+.gpop-dim, .menu-dim { display: none; }
 .gpop-t { padding: 6px var(--space-2); color: var(--muted-foreground); font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gpop hr { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
 .gpop-i { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); width: 100%; padding: 7px var(--space-2); border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
@@ -318,6 +319,7 @@ li.dragging, .sgroup.dragging { opacity: .35; }
 .pal-reset { width: 100%; padding: 7px var(--space-2); border: 0; border-top: 1px solid var(--border); background: none; color: var(--muted-foreground); font: inherit; font-size: var(--text-xs); cursor: pointer; }
 .pal-reset:disabled { opacity: .5; cursor: default; }
 @media (max-width: 760px) {   /* phone: a full-width bottom sheet */
+  .gpop-dim { display: block; position: fixed; inset: 0; z-index: 100; touch-action: none; }   /* takes the taps beside the sheet (groups.js) */
   .gpop { inset-inline-start: 0 !important; inset-inline-end: 0; top: auto !important; bottom: 0; max-width: none; border-radius: 16px 16px 0 0; padding: var(--space-2) var(--space-2) calc(var(--space-4) + env(safe-area-inset-bottom)); }
   .gpop-i { padding: 13px var(--space-3); font-size: var(--text-md); }
   .palette { width: auto; }

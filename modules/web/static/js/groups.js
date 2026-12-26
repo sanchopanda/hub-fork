@@ -221,14 +221,29 @@ export function keepingEditor(build) {
 }
 
 // ---- popup menus and the palette ----
-let pop = null;
-export function closePop() { pop?.remove(); pop = null; }
+let pop = null, dim = null;
+// On a phone the menu is a sheet over the page (css/sidebar.css): this layer takes the presses beside it, so one there closes the
+// sheet and reaches nothing under the finger. It outlives the sheet until the click of that press, which would find the page;
+// a scroll or a long press has no click. A finger that was down before the sheet came (the long press that opened it) is not one
+const CLICK_WAIT = 400;
+function dimmed() {
+  const n = el("div", "gpop-dim");
+  let down = false;
+  const lift = () => { if (!down) return; if (dim === n) { dim = null; closePop(); } setTimeout(() => n.remove(), CLICK_WAIT); };
+  n.addEventListener("pointerdown", () => { down = true; });
+  n.addEventListener("pointerup", lift);
+  n.addEventListener("pointercancel", lift);
+  n.addEventListener("click", () => { if (down) n.remove(); });
+  n.addEventListener("contextmenu", (e) => e.preventDefault());
+  return n;
+}
+export function closePop() { pop?.remove(); dim?.remove(); pop = dim = null; }
 function popup(cls, anchor, title) {
   closePop();
   pop = el("div", "gpop " + cls);
   pop.setAttribute("role", "menu");
   if (title) pop.append(el("div", "gpop-t", title));
-  document.body.append(pop);
+  document.body.append(dim = dimmed(), pop);
   const place = () => {
     if (matchMedia("(max-width: 760px)").matches) return;   // on a phone it is a bottom sheet, via CSS
     const r = pop.getBoundingClientRect(), x = anchor.x ?? anchor.left, y = anchor.y ?? anchor.bottom + 4;
@@ -238,7 +253,7 @@ function popup(cls, anchor, title) {
   pop._place = place;
   return pop;
 }
-const outside = (e) => { if (pop && !e.target.closest(".gpop") && !e.target.closest(".avatar, .head-av")) closePop(); };
+const outside = (e) => { if (pop && !e.target.closest(".gpop, .gpop-dim") && !e.target.closest(".avatar, .head-av")) closePop(); };
 document.addEventListener("pointerdown", outside, true);
 addEventListener("keydown", (e) => { if (e.key === "Escape" && pop) { if (!pop._esc?.()) closePop(); e.stopPropagation(); } }, true);
 

@@ -9948,6 +9948,51 @@ class PageInChrome(test_web.WebTest):
                         {"eval": "window.__posts.filter((u) => /dismiss|interrupt/.test(u))"})
         self.assertEqual(got[-1]["eval"], ["/api/question/dismiss"], got)
 
+    def test_a_tap_on_the_dimmed_page_under_a_row_menu_only_closes_it(self):
+        # the dimming was only the sheet's shadow and took no tap: the tap that closed it also pressed what lay under it
+        for n in ("maps-dev", "maps-ui"):
+            self.ev("session.requested", n, session_id=n, cwd="/w", channel="cli", owner=True)
+            self.ev("session.started", n, session_id=n)
+        row = lambda n: '#list li:is([data-s="%s"], [data-m="%s"]) > .srow' % (n, n)
+        state = {"eval": "[document.querySelectorAll('.gpop').length, document.querySelectorAll('.gpop-dim').length, location.hash]"}
+        for look in ("clean", "classic"):
+            base = [{"go": "about:blank", "look": None}, {"size": [390, 844]}]
+            on = {"look": None} if look == "clean" else {}
+            got = self.page(*base, {"go": f"http://127.0.0.1:{self.port}/#/sessions", **on},
+                            {"until": "!!document.querySelector('%s')" % row("maps-dev"), "ms": 10000},
+                            {"press": row("maps-ui"), "ms": 700}, {"sleep": 700}, state,
+                            {"tap": row("maps-dev"), "under": ".gpop-dim"}, {"sleep": 600}, state,
+                            {"tap": row("maps-dev")}, {"until": "location.hash === '#/s/maps-dev'", "ms": 5000}, state)
+            with self.subTest(look=look, sheet="row, a phone"):   # the first tap closes, the next one is a tap on the page again
+                self.assertEqual([x["eval"] for x in got if "eval" in x],
+                                 [[1, 1, "#/sessions"], [0, 0, "#/sessions"], [0, 0, "#/s/maps-dev"]], got)
+            got = self.page(base[0], {"size": [1300, 844]}, {"go": f"http://127.0.0.1:{self.port}/#/s/maps-ui", **on},
+                            {"until": "!!document.querySelector('%s')" % row("maps-dev"), "ms": 10000},
+                            {"rclick": row("maps-ui")}, state, {"mclick": row("maps-dev")},
+                            {"until": "location.hash === '#/s/maps-dev'", "ms": 5000}, state)
+            with self.subTest(look=look, sheet="a menu on a wide screen"):   # as before: it closes, and the click counts
+                self.assertEqual([x["eval"][::2] for x in got if "eval" in x], [[1, "#/s/maps-ui"], [0, "#/s/maps-dev"]], got)
+
+    def test_a_tap_on_the_dimmed_page_under_the_header_sheet_only_closes_it(self):
+        # ours: in Clean on a phone the header's "More" is a sheet too, and the tap that closed it opened the tool row under it
+        self.ev("session.requested", "a", session_id="s-a", cwd="/w", channel="cli", owner=True)
+        self.ev("session.started", "a", session_id="s-a")
+        self.ev("turn.started", "a", marker=None, prompt_head="x")
+        for i in range(30):
+            self.ev("turn.tool", "a", id=f"t{i}", name="Bash", input={"command": f"echo {i}"})
+        more, menu = "main > .head .menu-btn", "main > .head .menu-wrap > .menu"
+        # the row under the point of the dimmed page, far above the sheet
+        mark = ("(() => { const t = document.elementFromPoint(120, 200)?.closest('.row.tool'); if (!t) return false; "
+                "t.id = 'under'; return true; })()")
+        state = {"eval": f"[!!document.querySelector('{menu}'), document.querySelectorAll('.row.tool[aria-expanded=true]').length]"}
+        got = self.page({"go": "about:blank", "look": None}, {"size": [390, 844]},
+                        {"go": f"http://127.0.0.1:{self.port}/#/s/a", "look": None},
+                        {"until": "!!document.querySelector('main .feed .row.tool')", "ms": 9000}, {"sleep": 500},
+                        {"eval": mark}, {"tap": more}, {"until": f"!!document.querySelector('{menu}')", "ms": 3000},
+                        {"tap": "#under", "under": ".menu-dim"}, {"sleep": 600}, state,
+                        {"tap": "#under"}, {"sleep": 600}, state)
+        self.assertEqual([x.get("eval") for x in got if "eval" in x], [True, [False, 0], [False, 1]], got)
+
     def test_arrow_keys_only_move_the_choice_and_enter_answers(self):
         # arrows in an option group change the choice and the browser sends change: the down arrow used to send the answer
         self.ev("session.requested", "a", session_id="s-a", cwd="/w", channel="cli", owner=True)
