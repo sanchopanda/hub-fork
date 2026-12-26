@@ -10340,7 +10340,7 @@ class PageInChrome(test_web.WebTest):
         self.ev("session.close_requested", "old-task", retire=True)
         self.ev("session.exited", "old-task", why="sleep")
         got = self.page({"go": f"http://127.0.0.1:{self.port}/#/"}, {"sleep": 1500}, {"errors": 2500},
-                        {"eval": "[...document.querySelectorAll('details.resting .srow .nm')].map(n => n.textContent)"})
+                        {"eval": "(document.querySelector('details.resting > summary').click(), [...document.querySelectorAll('details.resting .srow .nm')].map(n => n.textContent))"})
         self.assertEqual(got[2]["errors"], [])
         self.assertEqual(got[3]["eval"], ["old-task"])                           # asleep — in "Asleep or failed"
 
@@ -20147,7 +20147,8 @@ class PageInChrome(test_web.WebTest):
         self.assertEqual(json.loads(got[3]["eval"]), ["q"])
         self.assertFalse(got[4]["eval"])
         # in "All" — as before: the sleeping one is in "Asleep or failed"
-        got = self.page({"click": "All"}, {"until": "!!document.querySelector('#list details.resting li[data-m=\"notes\"]')"})
+        got = self.page({"click": "All"}, {"until": "!!document.querySelector('#list details.resting')"},
+                        {"eval": "document.querySelector('#list details.resting > summary').click()"}, {"until": "!!document.querySelector('#list details.resting li[data-m=\"notes\"]')"})
         self.assertTrue(got[-1]["until"])
 
     def test_active_only_on_the_phone_list(self):
