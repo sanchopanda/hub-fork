@@ -71,6 +71,7 @@ export function fileLink(path, cwd, line, session) {
 // may get created). While there is no answer the text sits in span.path-wait; once it arrives, a link takes its place
 const where = new Map();   // path, folder, hint → {open: "#/root/path"} | {web: "https://…"} | {} and when
 const asked = new Map();
+const guessed = new Set();   // of the keys, those drawn as a guess (span.path-wait) since their last answer
 let asking = null;
 const MISS_MS = 60000;
 const leads = (got) => got.open || got.web || got.file;
@@ -115,7 +116,7 @@ async function ask() {
     items = r.ok ? (await r.json()).items : null;
   } catch { items = null; }
   if (!Array.isArray(items)) return;   // no connection — stays as text, we ask again on the next redraw
-  const news = batch.some(([k], i) => !where.has(k) || !!leads(where.get(k)) !== !!leads(items[i] || {}));
+  const news = batch.filter(([k]) => guessed.delete(k)).length > 0 || batch.some(([k], i) => !where.has(k) || !!leads(where.get(k)) !== !!leads(items[i] || {}));
   batch.forEach(([k], i) => where.set(k, { ...(items[i] || {}), at: Date.now() }));
   for (const [k] of batch) for (const done of waiters.get(k) || []) done(where.get(k));
   for (const [k] of batch) waiters.delete(k);
@@ -166,6 +167,7 @@ export function pathRef(path, cwd, line, session, hint, stop = false, short = nu
   // be replaced every minute, and an opened output scrolled back to its top; the answer redraws the feed
   if (got && madeAnew()) { unsure ||= MISS_MS + 1000; return null; }
   unsure = 3000;
+  guessed.add(key);
   const span = document.createElement("span");
   span.className = "path-wait";
   Object.assign(span.dataset, data, { key });

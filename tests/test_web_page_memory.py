@@ -387,6 +387,31 @@ class PageMemory(PageInChrome):
                         {"eval": "document.querySelector('.feed .md').outerHTML.slice(0, 900)"})
         self.assertTrue(got[0]["until"], got[1]["eval"])
 
+    def test_a_picture_that_is_still_not_there_leaves_no_broken_preview(self):
+        # the chat is opened again after more than a minute: the row is drawn before the answer, which says the same as before
+        self.chat("a", 1)
+        self.chat("b", 1)
+        self.ev("session.said", "a", text="it was in `/home/x/maps/gone.png`")
+        path = "(() => { const n = [...document.querySelectorAll('main .feed .md')].find((x) => x.textContent.includes('it was in')); return %s; })()"
+        text = {"until": path % "!!n && n.textContent.includes('gone.png') && !n.querySelector('.thumbs, .path-wait')", "ms": 6000}
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a", "init": self.CLOCK}, {"wait": "it was in", "ms": 15000}, text,
+                        {"eval": "(location.hash = '#/s/b', 1)"}, {"wait": "b answer 0", "ms": 8000}, {"eval": "(window.__shift = 61000, location.hash = '#/s/a', 1)"},
+                        {"wait": "it was in", "ms": 8000}, text, {"eval": path % "n?.outerHTML.slice(0, 600)"})
+        self.assertTrue(got[2]["until"], "the path is not plain text at first")
+        self.assertTrue(got[7]["until"], got[8]["eval"])
+
+    def test_a_diagram_whose_library_did_not_load_is_drawn_later(self):
+        lost = ("{ const d = Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype, 'src'); Object.defineProperty(HTMLScriptElement.prototype, 'src',"
+                " { get: d.get, set(v) { d.set.call(this, /mermaid/.test(v) && !window.__up ? '/vendor/none.js' : v); } }); }")
+        self.chat("a", 1)
+        self.chat("b", 1)
+        self.ev("session.said", "a", text="```mermaid\ngraph TD\n  A-->B\n```")
+        self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a", "init": self.CLOCK + lost}, {"until": "!!document.querySelector('.mermaid-box .warn')", "ms": 15000}, {"sleep": 500},
+                  {"eval": "(window.__up = 1, 1)"})
+        self.later("b")
+        got = self.page({"until": "!!document.querySelector('.mermaid-box svg')", "ms": 8000}, {"eval": "document.querySelector('.mermaid-box')?.outerHTML.slice(0, 300)"})
+        self.assertTrue(got[0]["until"], got[1]["eval"])
+
     def test_the_rows_stay_in_the_page_while_events_come(self):
         self.chat("a", 12)
         self.chat("b", 1)
