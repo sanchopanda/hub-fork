@@ -17,7 +17,7 @@ a quiet repair wakes nobody. Waiting for sign-in (needs-auth) cannot be fixed by
 
 import re
 
-from core import coretext, forms
+from core import coretext, forms, sessionrows
 from core.coretext import T
 from core.machines import LIVE, SLEEP
 
@@ -142,14 +142,14 @@ def new_process(st, ev, sess, actions):
     login_gone(st, ev, sess["name"], started=actions)
     for server in (sess.get("mcp_watch") or {}).get("fix") or {}:
         try_again(sess, server)
-    if any(refused(x, server) for x in st["sessions"].values() for server in (x.get("mcp_watch") or {}).get("fix") or {}):
+    if any(refused(x, server) for _, x in sessionrows.listed(st) for server in (x.get("mcp_watch") or {}).get("fix") or {}):
         sess.setdefault("mcp_watch", {})["since"] = ev["ts"]   # kept only for signed_in: a later refusal is newer anyway
 
 
 def signed_in(st, server, fp=None, since=None):
     """The server at this address (None — at any) got a sign-in: the sessions it refused for good try again, those whose
     address is not known too. since — only those refused before that time."""
-    for x in st["sessions"].values():
+    for _, x in sessionrows.listed(st):
         if refused(x, server) and (fp is None or fp_of(x, server) in ("", fp)) \
                 and (since is None or x["mcp_watch"]["fix"][server]["final"] < since):
             try_again(x, server)
@@ -207,7 +207,7 @@ def due(st, asked, now):
     def retry(s, at):
         return any(at < f["next"] <= now for f in ((s.get("mcp_watch") or {}).get("fix") or {}).values()
                    if f.get("next") is not None)
-    return [n for n, s in st["sessions"].items()
+    return [n for n, s in sessionrows.listed(st)
             if s["state"] in ASKS and (s.get("info") or {}).get("mcp")
             and (now - asked.get(n, 0) >= EVERY or retry(s, asked.get(n, 0)))]
 

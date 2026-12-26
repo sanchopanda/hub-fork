@@ -11,7 +11,7 @@ import re
 import traceback
 
 from core import (projects, cutgroup, appcode, appwatch, askexpired, backbone, board, budget, busstate, catalog, chain, chats, codeedits, configwatch, coretext, corewrite, delegations, deputies, deputyroute, engines, executors, gitaccess, guards, hubrun, identity, journal, layout,
-                  langdata, i18n, lessons, liaison, forms, limitresume, limitsboard, mcpwatch, minihub, modelrule, modprompt, modrun, modstate, news, owner, parking, pathmap, profcap, questions, redact, refusals, restart, schedule, secretcard, specmode, switch,
+                  langdata, i18n, lessons, liaison, forms, limitresume, limitsboard, mcpwatch, minihub, modelrule, modprompt, modrun, modstate, news, owner, parking, pathmap, profcap, questions, redact, refusals, restart, schedule, secretcard, sessionrows, specmode, switch,
                   system, tools)
 from core.coretext import T
 from core.guards import checker
@@ -176,9 +176,9 @@ def reduce(state, event, known=None):
         state["seq"] = event.get("seq", state["seq"])
         return state, [], T("core.reducer.rejected_in_journal", "rejected in the journal")
     new = state if known == "accepted" else copy_state(state)
-    new["seq"] = event.get("seq", new["seq"])
-    actions = []
+    new["seq"], actions = event.get("seq", new["seq"]), []
     try:
+        sessionrows.follow(new, event)
         modstate.dedup_check(new, event)   # a repeat module fact with the same dedup_key is refused, citing the accepted one
         f = event.get("fold")   # a module's core.write decision on the same line (core/corewrite.py)
         if f is not None and f.get("mode") == "reject":
@@ -201,7 +201,7 @@ def reduce(state, event, known=None):
         for fact in new.pop("_facts", []):   # a fact the daemon writes after this one (schedule._drop: a milestone the core removed)
             actions.append({"session": None, **fact})
         questions.settle(new, event)   # the cards that left their session: answered or closed (core/questions.py)
-        pumped = _pumped(new)   # one pass over the sessions on every event for both
+        pumped = sessionrows.pumped(new, PUMPED)   # one pass over the sessions on every event for both
         _closing_after_turn(new, event, actions, pumped)
         _pump(new, event, actions, pumped)
         hubrun.follow(new, event)   # the runs (`hub run`) of a session that went stop with it
@@ -2343,7 +2343,7 @@ def _folder_forward(st, ev, data, kind):
 def _session_event(st, ev, data, actions):
     name, kind, ts = ev.get("entity"), ev["type"], ev["ts"]
     sess = st["sessions"].get(name)
-    current = sess["state"] if sess else SESSION["initial"]
+    current = sessionrows.state_of(st, name, SESSION["initial"])
     if kind == "turn.started" and data.get("marker"):
         data = _with_riders(st, name, data)
     guarded = kind in ("session.requested", "permission.requested", "permission.answered", "session.remove_requested",
@@ -3806,9 +3806,9 @@ def _closing(st, ev, data, actions, ctx):
 
 def _closing_after_turn(st, ev, actions, pumped=None):
     """A request to put to sleep made mid-turn: the turn ended and the session is free, so start the handover (or keep
-    waiting). pumped — _pumped(st), taken once per event for this and _pump: only a free session counts here, and no
-    session turns free in the loop."""
-    for _name, sess in _pumped(st) if pumped is None else pumped:
+    waiting). pumped — sessionrows.pumped, taken once per event for this and _pump: only a free session counts here, and
+    no session turns free in the loop."""
+    for _name, sess in sessionrows.pumped(st, PUMPED) if pumped is None else pumped:
         if sess.get("closing") == "ready" and sess["state"] == "idle":
             to, todo, _why = decide(CLOSING, "ready", "_turn_done", checker(st, {**sess, "_now": ev["ts"]}))
             if to is not None:
@@ -8194,21 +8194,12 @@ def queue_key(m):
     return not m.get("urgent"), m["created"], int(tail.group(1)) if tail else -1, m["id"]
 
 
-def _pumped(st):
-    """The sessions _pump (and _closing_after_turn) may act on, in the state's order: free or busy, or with an MCP grant
-    mark. The state keeps every session that ever was (12.26: 6,934, 98% removed): a full pass of each loop on every
-    event made hub show fold a day's journal for minutes. The list may be taken before those loops: no branch of theirs
-    turns another session free or busy or gives it the mark (a state moves by the session's own events; the mark — by
-    a grant, tools._grant), and each branch reads the state again."""
-    return [(n, s) for n, s in st["sessions"].items() if s["state"] in PUMPED or "mcp_live" in s]
-
-
 def _pump(st, ev, actions, pumped=None):
-    """For a free session with no message being typed, type the oldest from the queue. pumped — _pumped(st), when the
-    caller took it already."""
+    """For a free session with no message being typed, type the oldest from the queue. pumped — sessionrows.pumped, when
+    the caller took it already."""
     ts = ev["ts"]
     active = {}  # queue and typing per session: one pass over messages per event, not per session (01.10)
-    for m in st["messages"].values():
+    for m in sessionrows.pending(st):
         if m["state"] == "typing" and m.get("batch_of"):   # it rides in its carrier's input (_batch)
             carrier = st["messages"].get(m["batch_of"]) or {}
             if carrier.get("state") == "delivered":   # the input was read by a path other than a marked turn
@@ -8240,7 +8231,7 @@ def _pump(st, ev, actions, pumped=None):
                         if m["session"] in m.get("fyi_for", ()):
                             note = None   # a merged FYI already names every address (_merge_fyi)
                         m["routing_note"], m["session"] = _join_note(m.get("routing_note"), note), up
-    for name, sess in _pumped(st) if pumped is None else pumped:   # any other session takes no branch below
+    for name, sess in sessionrows.pumped(st, PUMPED) if pumped is None else pumped:   # any other session takes no branch below
         if sess.get("mcp_live") and sess["state"] == "idle" and any(m["state"] == "typing" for m in active.get(name, [])):
             pass   # granted while a line is typed (tools._grant): it joins the turn that line starts
         elif sess.pop("mcp_live", None) and sess["state"] in ("busy", "dialog") and engines.mcp_style(st, sess) == "config-file":

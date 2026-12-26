@@ -21,7 +21,7 @@ import time
 from collections import deque
 
 import platforms
-from core import archivefile, forms, i18n, modrun, modules, version
+from core import archivefile, forms, i18n, modrun, modules, sessionrows, version
 from core.coretext import T
 from core.modrun import BadResult
 from core.tools import Rejected
@@ -275,6 +275,7 @@ def folded(st, ev):
     f = ev.get("fold")
     if isinstance(f, dict) and f.get("mode") in ("after", "replace"):
         missed = patch(st, f.get("patch") or [])
+        sessionrows.forget(st)   # an edit reaches any session's record, a removed one's too
         if missed:   # not so in hubd (it does not write such an edit); in a reader — after a rotation
             st["_patch_missed"] = st.get("_patch_missed", 0) + missed
     who = author(ev)
