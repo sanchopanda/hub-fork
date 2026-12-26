@@ -246,10 +246,18 @@ function selecting() {
 // set by the page itself (setScroll) is not counted — otherwise every re-render would postpone the next one
 const SCROLL_IDLE = 300, SCROLL_HOLD_MS = 15000;
 let scrolledAt = 0, scrollHeld = 0, scrollTimer = 0;
+// a hand on the page: a press still held (a scrollbar), or input a moment ago
+let inputAt = -1e9, handDownAt = -1e9;
+for (const kind of ["wheel", "touchstart", "touchmove", "pointerdown", "pointerup", "pointercancel", "keydown"])
+  document.addEventListener(kind, (e) => { inputAt = performance.now(); if (e.type === "pointerdown") handDownAt = inputAt; else if (/^pointer(up|cancel)$/.test(e.type)) handDownAt = -1e9; }, { capture: true, passive: true });
+const noHand = () => performance.now() - handDownAt > 10000 && performance.now() - inputAt > 500;
 document.addEventListener("scroll", (e) => {
   const t = e.target;
   if (!t.classList?.contains("feed")) return;
-  if (t.__set === t.scrollTop) { t.__set = null; return; }
+  // the page's own scroll, also one the browser put right by a pixel or two before its event came: a redraw goes in parts
+  // (inParts), and a layout between them (a font that has arrived) moves the text above. A hand on the page (a scrollbar held,
+  // a flick that still runs) is never this
+  if (t.__set === t.scrollTop || (t.__set != null && Math.abs(t.__set - t.scrollTop) <= 4 && noHand() && !scrolling())) { t.__set = null; return; }
   t.__own = true;   // the feed's own scroll listener (main.js follow) will sort it out: the owner took the scroll
   scrolledAt = Date.now();
 }, true);

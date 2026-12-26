@@ -174,6 +174,33 @@ class FeedRedraw(PageInChrome):
                         {"eval": go}, {"until": "!!window.__row"}, {"eval": "window.__row"})
         self.assertEqual(got[-1]["eval"], ["IMG here"])
 
+    def test_a_pixel_the_browser_moves_after_the_pages_own_scroll_is_not_the_owners(self):
+        # a layout between two parts of a redraw (a font has arrived, the text above is 2 px shorter) moves the feed before the
+        # event of the page's own scroll comes: nobody has touched the page, so the "Last read" line keeps its place
+        self.unread_session(steps=3, before=6)
+        self.settle()
+        moved = ("import('/static/js/state.js').then((m) => { const f = document.querySelector('main .feed'), top = f.scrollTop; m.setScroll(f, top + 40);"
+                 " requestAnimationFrame(() => requestAnimationFrame(() => { m.setScroll(f, top); f.scrollTop = top - 2; window.__moved = 1; })); }), 1")
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a", "feed": "compact"}, {"wait": "New result about the beacon", "ms": 15000},
+                        {"until": "!!document.querySelector('.feed .row.newdiv')", "ms": 8000}, {"sleep": 700},
+                        {"eval": moved}, {"until": "window.__moved"}, {"sleep": 200}, {"eval": self.GROW % "1.5"}, {"sleep": 400},
+                        {"eval": self.DIVIDER})
+        self.assertTrue(0.45 <= got[-1]["eval"]["at"] <= 0.55, got[-1]["eval"])
+
+    def test_a_scrollbar_held_and_moved_by_a_pixel_or_two_is_the_owners(self):
+        # the button is down for longer than the input counts as fresh, the page sets the place, and the hand moves on by 2 px:
+        # the "Last read" line lets go, the next growth of the feed does not pull the view back to it
+        self.unread_session(steps=3, before=6)
+        self.settle()
+        moved = ("import('/static/js/state.js').then((m) => { const f = document.querySelector('main .feed'), top = f.scrollTop;"
+                 " document.dispatchEvent(new PointerEvent('pointerdown')); m.setScroll(f, top + 40);"
+                 " setTimeout(() => { m.setScroll(f, top); f.scrollTop = top - 2; window.__moved = 1; }, 700); }), 1")
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a", "feed": "compact"}, {"wait": "New result about the beacon", "ms": 15000},
+                        {"until": "!!document.querySelector('.feed .row.newdiv')", "ms": 8000}, {"sleep": 700},
+                        {"eval": moved}, {"until": "window.__moved"}, {"sleep": 200}, {"eval": self.GROW % "1.5"}, {"sleep": 400},
+                        {"eval": self.DIVIDER})
+        self.assertFalse(0.45 <= got[-1]["eval"]["at"] <= 0.55, got[-1]["eval"])
+
 
 def load_tests(loader, standard, pattern):   # only its own tests, not the ones inherited from the page
     return unittest.TestSuite(FeedRedraw(name) for name in FeedRedraw.__dict__ if name.startswith("test_"))
