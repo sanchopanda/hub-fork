@@ -148,7 +148,7 @@ class Background(unittest.TestCase):
             tree = ast.parse(f.read())
         above = [ast.literal_eval(n.value) for n in ast.walk(tree) if isinstance(n, ast.Assign)
                  and any(isinstance(t, ast.Name) and t.id == "ABOVE_HUB" for t in n.targets)]
-        self.assertEqual(above, [("hubd", "web", "telegram", "files", "gateway")])
+        self.assertEqual(above, [("hubd", "web", "telegram", "files", "gateway", "proxyrelay")])
         parts = sorted(ast.unparse(c.args[0]) for c in ast.walk(tree) if isinstance(c, ast.Call)
                        and isinstance(c.func, ast.Attribute) and c.func.attr == "spawn_part")
         self.assertEqual(parts, ["cmd", "cmd if name in ABOVE_HUB else plat.below_hub(cmd)",
