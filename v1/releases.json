@@ -1,15 +1,15 @@
 {
  "channels": {
   "stable": {
-   "version": "1.14.15",
-   "commit": "76ccf9153b96bf8de7db25c845362309629c2668",
+   "version": "1.14.16",
+   "commit": "a9e86b3e1a383b4435157a1ac7c842e0e4c66ac0",
    "runtime_min": 1,
-   "notes": "- A card for a password or a key, in the session's chat (`hub secret ask <name> --why \"…\"`): the value goes straight into the Hub's vault, not into the chat.\n- Fixes and speed improvements ported from upstream `icons8/hub` 1.20.1–1.20.2: the page no longer stalls while sessions work, and more.\n- Before a rollback to an earlier version, close an open secret card with \"Won't give it\" and type no value into it.\nRestart the Hub and reload the page after updating.",
-   "published_at": "2026-12-26T15:00:26Z",
+   "notes": "- Long chats answer clicks and typing while sessions write; a tab in the background draws nothing until you look at it.\n- A page that loads anew returns you to the message you were reading.\n- A question card sends the option you tap, not text left in the field, and comes together with the chat.\n- Speed fixes ported from upstream `icons8/hub` 1.20.3: less work on a long history.\n- `hub session cwd` also moves a crashed or closed session.\nRestart the Hub and reload the page after updating.",
+   "published_at": "2026-12-27T13:41:49Z",
    "layer": {
-    "url": "/v1/layer/code-1.14.15-open.tar.gz",
-    "sha256": "e2a244fec2c53bf06145c64ba97b48fce28682329ebc2d29ababffa6e96b0508",
-    "size": 17493979
+    "url": "/v1/layer/code-1.14.16-open.tar.gz",
+    "sha256": "ad8dc5174a8202edad9f0391a3511c29e9639e09bb4c0cb444b034bf9b05e075",
+    "size": 17538064
    }
   }
  },
