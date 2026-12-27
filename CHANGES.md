@@ -13,6 +13,8 @@ attaches to each session's next message only what it has not seen yet; the page 
   - A tab in the background draws nothing until you look at it. The folded group of sleeping sessions builds no rows,
     and pictures and videos of a chat you left no longer keep it in memory.
   - A missing picture leaves no empty preview in the chat.
+  - An address of a file or a picture whose name holds "&" (`file:///…/a%26b.png`) leads to that file again: it stayed
+    plain text, and the picture opened large under the name `a%26b.png`.
   - A page that loads anew (the hub updated, the browser dropped the tab) returns you to the message you were reading,
     hours later too. A jump, a search find or leaving the chat calls that off.
 - 2026-12-26 — Page fixes ported from upstream `icons8/hub` (1.20.3). Reload the page after the update.
