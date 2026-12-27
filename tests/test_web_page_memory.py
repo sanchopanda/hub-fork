@@ -36,7 +36,9 @@ class PageMemory(PageInChrome):
         self.fleet()
         nodes = "document.querySelectorAll('#list details.resting *').length"
         rows = "document.querySelectorAll('#list details.resting li[data-m]').length"
-        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/"}, {"until": "!!document.querySelector('#list details.resting')"},
+        # all of the fleet first: the group stands as soon as one sleeper has reached the page, with a smaller count in it
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/"},
+                        {"until": f"!!document.querySelector('#list details.resting > summary')?.textContent.endsWith('{ASLEEP}')", "ms": 8000},
                         {"eval": nodes}, {"eval": "document.querySelector('#list details.resting > summary').innerText"},
                         # a press opens it with its rows in the same step, not a frame later
                         {"eval": f"(document.querySelector('#list details.resting > summary').click(), {rows})"},
@@ -55,7 +57,10 @@ class PageMemory(PageInChrome):
 
     def test_the_sleeping_group_folds_by_hand_with_its_session_open(self):
         self.fleet()
-        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/old-3"}, {"until": "document.querySelector('#list details.resting')?.open === true", "ms": 8000},
+        # open with all its rows: it opens for old-3 while the rest of the fleet may still be on its way to the page
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/old-3"},
+                        {"until": "document.querySelector('#list details.resting')?.open === true"
+                                  f" && document.querySelectorAll('#list details.resting li[data-m]').length === {ASLEEP}", "ms": 8000},
                         {"eval": "(document.querySelector('#list details.resting > summary').click(), 1)"}, {"sleep": 300},
                         {"eval": "document.querySelector('#list details.resting').open"},
                         {"eval": "(document.querySelector('#list details.resting > summary').click(), 1)"}, {"sleep": 300},

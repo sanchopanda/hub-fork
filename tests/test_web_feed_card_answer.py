@@ -4,7 +4,6 @@ apart); what the page itself sent is known from its picks, so a comment after th
 that start with a label ("Yes — later") stay "Answer: …"; a card with several questions stays "Answer: …" too. The
 page's own pick counts only for the answer it really sent: a tap the core refused, or one that lost to the tap in
 flight, does not color an answer recorded from elsewhere."""
-import os
 import tests  # noqa: F401
 import unittest
 from unittest import mock
@@ -35,14 +34,19 @@ class FeedCardAnswer(PageInChrome):
                 channel="web", owner=True)
         self.ev("turn.stopped", "a")
 
-    def sent(self):
-        # what the page sent waits in the spool: into the journal, as the core would do
-        from core import spool
-        out = []
-        for path, item in spool.take(os.path.join(self.state, "spool")):
-            self.j.append(item["type"], item["entity"], item["data"], src="web")
-            os.unlink(path)
-            out.append(item)
+    def sent(self, rid="r1", settle=0.0):
+        # what the page sent waits in the spool: into the journal, as the core would do. The card folds at the tap, before
+        # its request goes, so the answer of card rid is waited for. An answer the page asks about again ("queued") has
+        # the same client_id: the core takes it as the same one, so does this
+        def arrived(got):
+            return any(e["type"] == "permission.answered" and e["data"].get("request_id") == rid for e in got)
+        seen, out = set(), []
+        for item in self.spooled_until(arrived, settle=settle):
+            cid = item["data"].get("client_id") if item["type"] == "permission.answered" else None
+            if cid is None or cid not in seen:
+                seen.add(cid)
+                self.j.append(item["type"], item["entity"], item["data"], src="web")
+                out.append(item)
         return out
 
     def test_an_answer_says_what_was_chosen_and_what_was_not(self):
@@ -113,7 +117,7 @@ class FeedCardAnswer(PageInChrome):
         got = self.page({"wait": "Later"}, {"eval": "document.querySelectorAll('.ask-card label.opt input')[2].click(), 1"},
                         {"until": "!!document.querySelector('.ask-card .sent-line')", "ms": 5000})
         self.assertTrue(got[-1]["until"], got)
-        self.sent()
+        self.sent("r3")
         got = self.page({"until": "document.querySelectorAll('.row.answer .own-text').length === 3", "ms": 10000}, {"eval": self.LINES})
         self.assertTrue(got[-1]["eval"][-1].startswith("Chose Later; not chosen: Yes · No ("), got)
 
@@ -171,7 +175,7 @@ class FeedCardAnswer(PageInChrome):
         got = self.page({"wait": "Coast road"}, {"eval": self.TAP.format(2)},
                         {"until": "!!document.querySelector('.ask-card .sent-line')", "ms": 5000})
         self.assertTrue(got[-1]["until"], got)
-        self.sent()
+        self.sent("r2")
         got = self.page({"until": "document.querySelectorAll('.row.answer .own-text').length === 2", "ms": 10000}, {"eval": self.LINES})
         self.assertTrue(got[-1]["eval"][-1].startswith("Chose Coast road; not chosen: Northern road · Southern road ("), got)
 
@@ -185,7 +189,8 @@ class FeedCardAnswer(PageInChrome):
                                  " o[0].click(); o[0].click(); o[1].click(); return 1; })()"},
                         {"until": "!!document.querySelector('.ask-card .sent-line')", "ms": 5000})
         self.assertTrue(got[-1]["until"], got)
-        sent = [e["data"]["answers"] for e in self.sent() if e["type"] == "permission.answered"]
+        # a moment more after the first: a second answer on its way would be counted
+        sent = [e["data"]["answers"] for e in self.sent(settle=0.5) if e["type"] == "permission.answered"]
         self.assertEqual(sent, [{"Which?": "Northern road"}])
         got = self.page(self.ROW, {"eval": self.LINE})
         self.assertTrue((got[-1]["eval"] or "").startswith("Chose Northern road; not chosen: Southern road · Coast road ("), got)
@@ -203,8 +208,9 @@ class FeedCardAnswer(PageInChrome):
                         {"eval": self.LINES})
         self.assertTrue(got[-1]["eval"][-1].startswith("Chose Yes, No; not chosen: Later ("), got)
 
-    def answered(self):
-        return [e["data"] for e in self.sent() if e["type"] == "permission.answered"][-1]
+    def answered(self, rid="r1"):
+        return [e["data"] for e in self.sent(rid)
+                if e["type"] == "permission.answered" and e["data"].get("request_id") == rid][-1]
 
     def test_the_answer_names_the_options_pressed_by_index(self):
         # the core counts the description of a pressed option as the owner's word (owner.chosen_notes): the page says
@@ -223,7 +229,7 @@ class FeedCardAnswer(PageInChrome):
                                  " t.dispatchEvent(new Event('input', {bubbles: true})); " + self.SUBMIT},
                         {"until": "!!document.querySelector('.ask-card .sent-line')", "ms": 5000})
         self.assertTrue(got[-1]["until"], got)
-        got = self.answered()
+        got = self.answered("r2")
         self.assertEqual(got["answers"], {"Which?": "Yes — later"})
         self.assertNotIn("picked", got)
 
@@ -264,7 +270,7 @@ class FeedCardAnswer(PageInChrome):
                                  + self.SUBMIT},
                         {"until": "!!document.querySelector('.ask-card .sent-line')", "ms": 5000})
         self.assertTrue(got[-1]["until"], got)
-        got = self.answered()
+        got = self.answered("r2")
         self.assertEqual((got["answers"], got["picked"]), ({"Which?": "Both, Maps"}, {"Which?": [1]}))
 
 
