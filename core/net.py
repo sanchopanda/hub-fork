@@ -227,17 +227,22 @@ class InnerTLS:
         return self._tunnel.fileno()
 
 
-def connect(proxy, host, port, timeout, ctx=None):
-    """A socket to host:port through the proxy's CONNECT (urlsplit): an https:// proxy — TLS up to it, the CONNECT
-    response is read byte by byte (TLS to the target will follow in the same socket — do not bite off extra). TLS to
-    the target is up to the caller (wrap_socket, or InnerTLS if the proxy is already TLS)."""
+def dial(proxy, timeout, ctx=None):
+    """A socket to the proxy itself (urlsplit): an https:// proxy — already in TLS with its certificate checked."""
     raw = socket.create_connection((proxy.hostname, proxy.port or (443 if proxy.scheme == "https" else 80)), timeout)
     try:
-        sock = (ctx or ssl.create_default_context()).wrap_socket(raw, server_hostname=proxy.hostname) \
+        return (ctx or ssl.create_default_context()).wrap_socket(raw, server_hostname=proxy.hostname) \
             if proxy.scheme == "https" else raw
     except BaseException:
         raw.close()   # TLS to the proxy did not work out — nobody needs the raw socket
         raise
+
+
+def connect(proxy, host, port, timeout, ctx=None, dialer=None):
+    """A socket to host:port through the proxy's CONNECT (urlsplit): an https:// proxy — TLS up to it, the CONNECT
+    response is read byte by byte (TLS to the target will follow in the same socket — do not bite off extra). TLS to
+    the target is up to the caller (wrap_socket, or InnerTLS if the proxy is already TLS). dialer: another `dial`."""
+    sock = (dialer or dial)(proxy, timeout, ctx)
     target = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"   # an IPv6 address — in brackets
     req = f"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n"
     auth = proxy_auth(proxy)
@@ -272,10 +277,14 @@ def tls_via(proxy, host, port, timeout, ctx=None):
         raise
 
 
+OWN = {}   # scheme -> the proxy of this process's own calls, kept out of its environment (core/proxyrelay.keep_own)
+
+
 def proxy_for(scheme, host):
-    """The proxy for a host, as in urllib: from the environment, except NO_PROXY hosts and the machine itself (urlsplit or
-    None). `host:port` without a scheme is an http:// proxy, as urllib takes it; a setting with no host — ValueError."""
-    url = urllib.request.getproxies().get(scheme)
+    """The proxy for a host, as in urllib: from the environment (or OWN), except NO_PROXY hosts and the machine itself
+    (urlsplit or None). `host:port` without a scheme is an http:// proxy, as urllib takes it; a setting with no host —
+    ValueError."""
+    url = OWN.get(scheme) or urllib.request.getproxies().get(scheme)
     if not url or urllib.request.proxy_bypass(host):
         return None
     proxy = urllib.parse.urlsplit(url if "://" in url else "http://" + url)
