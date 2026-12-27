@@ -770,7 +770,7 @@ def plugin_servers(path, key=None):
     for name, spec in (manifest.get("userConfig") or {}).items() if isinstance(manifest.get("userConfig"), dict) else ():
         if isinstance(spec, dict) and options.get(name) is None and spec.get("default") is not None:
             options = {**options, name: spec["default"]}   # an option never entered takes the default of plugin.json
-    session_vars = {**platforms.current.owner_env(os.environ), **user_env()}
+    session_vars = {**masked(platforms.current.owner_env(os.environ)), **user_env()}
     ref = re.compile(r"\$\{(?:user_config\.([^}]*)|([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?)\}")
     # a non-string option goes as JSON; null in the settings is the same as no value
     text = lambda x: x if isinstance(x, str) else json.dumps(x)  # noqa: E731
@@ -1081,16 +1081,41 @@ def user_env(claude_dir=None):
     and claude lost the login from there: under launchd every turn gave "Not logged in · Please run /login" (a
     contributor's PR of 2026-10-02: the login token is in the settings env). Plugins, hooks, permissions and the
     rest of the owner's env still do not reach sessions, except the names he listed himself in hub.json `user_env`
-    (credentials of work MCP and skills; the values come only from settings.json and are not copied into hub.json)."""
-    # claude_dir: the folder a launch was given (hub.json claude_config_dir, "" — the default one), else the process's
-    path = os.path.join(_claude_dir() if claude_dir is None else claude_dir or os.path.expanduser("~/.claude"), "settings.json")
+    (credentials of work MCP and skills; the values come only from settings.json and are not copied into hub.json).
+    A proxy with a login is given as the hub's local relay (core/proxyrelay.py): the password stays out."""
+    values = settings_env(claude_dir)
+    if not values:
+        return values
+    from core import proxyrelay
+    return proxyrelay.mask(values, folder=_folder_of(claude_dir))
+
+
+def _folder_of(claude_dir):
+    """claude_dir: the folder a launch was given (hub.json claude_config_dir, "" — the default one), else the process's."""
+    return os.path.abspath(_claude_dir() if claude_dir is None else claude_dir or os.path.expanduser("~/.claude"))
+
+
+def claude_folder(state_dir):
+    """The Claude settings folder launches of this hub take: hub.json's, else the process's."""
+    return _folder_of(claude_dir_setting(state_dir))
+
+
+def settings_env(claude_dir=None):
+    """user_env with the real proxy address: only for the core's own network code that calls through core/net in its own
+    process (netprobe, hub-up's telegram.proxy) — never for the environment of a program the hub starts."""
     try:
-        with open(path, encoding="utf-8-sig") as f:
+        with open(os.path.join(_folder_of(claude_dir), "settings.json"), encoding="utf-8-sig") as f:
             env = json.load(f).get("env")
     except (OSError, ValueError, AttributeError):
         return {}
     names = set(USER_ENV) | set(_more_user_env())
     return {k: str(v) for k, v in env.items() if k in names} if isinstance(env, dict) else {}
+
+
+def masked(env):
+    """A process environment with no proxy password in it: what the hub starts takes its proxy from the local relay."""
+    from core import proxyrelay
+    return proxyrelay.mask(env)
 
 
 def model_remap(name):
@@ -1107,7 +1132,7 @@ def service_env(base=None):
     sessions sent them all to another model (2026-10-27: `modelcall model=haiku` answered from opus). Sessions and
     executors keep user_env with it. A person's own provider in this environment (own_provider) keeps the names: there
     they are how the person names the provider's models."""
-    env = {**(base or {}), **user_env()}
+    env = {**masked(base or {}), **user_env()}
     return env if own_provider(env) else {k: v for k, v in env.items() if not model_remap(k)}
 
 

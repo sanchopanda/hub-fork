@@ -3490,6 +3490,9 @@ def serve():
     state_dir = default_state_dir()
     if not lock.hold(os.path.join(state_dir, "telegram.lock")):
         sys.exit(i18n.t("telegram.already_running"))
+    # hub-up's telegram.proxy is the real one: it stays in core/net for the Bot API, the bot's programs get the relay
+    from core import proxyrelay
+    proxyrelay.keep_own()
     cfg = load_config()
     if not cfg.get("token"):
         sys.stderr.write(i18n.t("telegram.waiting_token") + "\n")

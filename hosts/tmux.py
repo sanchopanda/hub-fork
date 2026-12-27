@@ -9,7 +9,7 @@ import time
 
 import platforms
 from core import ownclaude, perms
-from core.catalog import MCP_TIMEOUT, user_env, write_private
+from core.catalog import MCP_TIMEOUT, masked, user_env, write_private
 from hosts.common import Trees, carry_transcript, existing_cwd, resume_lost, resume_on_disk, write_hook_settings
 
 # The pane's program reads the session's environment and umask from a 0600 file and removes it before claude starts
@@ -97,7 +97,10 @@ class TmuxHost(Trees):
                                **({"deny": deny} if deny else {}))
         # the tmux server may outlive the hub-up that started it: the pane of the release's own copy turns its updates off
         own = ownclaude.ENV if self.claude and ownclaude.owned(self.claude[0], self.state_dir) else {}
-        env = {"MCP_TIMEOUT": MCP_TIMEOUT, **own, **user_env(), "HUB_SESSION": name, "HUB_STATE_DIR": self.state_dir,
+        # the pane takes the rest from the tmux server, which may have been started by an earlier life of the hub: the
+        # service's proxy is given here too, as the relay (no password)
+        service = {k: v for k, v in masked(os.environ).items() if k.lower().endswith("_proxy")}
+        env = {"MCP_TIMEOUT": MCP_TIMEOUT, **own, **service, **user_env(), "HUB_SESSION": name, "HUB_STATE_DIR": self.state_dir,
                **self.session_env(), **self.env,
                platforms.TREE_ENV: self.tree_tag(name)}
         # the pane takes umask from the tmux server, which the hub started with 077: session files in projects get the

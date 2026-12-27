@@ -30,7 +30,7 @@ from core.tools import Rejected
 
 # hubd is not restarted separately: only everything; a part whose built-in code is cut out of the tree is not there (core/cutout.py)
 PARTS = tuple(cutout.parts(("web", "scheduler", "browser", "telegram", "files", "tailnet", "watch", "update", "conduit",
-                            "stats", "gateway", "bus-relay", "cloudflare")))
+                            "stats", "gateway", "bus-relay", "cloudflare", "proxyrelay")))
 FLAG = "restart"
 # if the restart file lies longer (s), nobody is there to read it (the old service layout without hub-up, hub-up is
 # down): hubd writes the request over it. If younger, hub-up has not picked it up yet (polled once a second, stopping a

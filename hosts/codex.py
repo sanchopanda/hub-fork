@@ -128,8 +128,9 @@ def is_codex(model):
 
 
 def codex_env(env):
-    """The environment of the codex process: without Claude Code's sign-in and gateway."""
-    return {k: v for k, v in env.items() if not k.startswith(CLAUDE_ENV)}
+    """The environment of the codex process: without Claude Code's sign-in and gateway, and with no proxy password."""
+    from core import proxyrelay   # not catalog.masked: the page of the previous release keeps its own core.catalog
+    return proxyrelay.mask({k: v for k, v in env.items() if not k.startswith(CLAUDE_ENV)})
 
 
 # the mark of a Codex session for the hook (hooks/deny_hint.on_codex): its CODEX_HOME may be an account folder of the pool

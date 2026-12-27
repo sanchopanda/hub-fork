@@ -23,7 +23,7 @@ import platforms
 from core import backbone as _backbone
 from core import execprofile, forms, journal, lessons, profcap
 from core import catalog, coretext, kit, perms, redact
-from core.catalog import MCP_TIMEOUT, user_env
+from core.catalog import MCP_TIMEOUT, masked, user_env
 from core.coretext import T
 from hosts.common import LOST_NOTE, Trees, carry_transcript, existing_cwd, resume_lost, resume_on_disk, write_hook_settings
 
@@ -1366,7 +1366,7 @@ class StreamHost(Trees):
     def _launch_env(self, name, account, agent_file, added, token=None):
         from core import catalog, modlaunch
         folder = catalog.claude_dir_setting(self.state_dir)   # the Claude sign-in folder of hub.json, read at every launch
-        env = {"MCP_TIMEOUT": MCP_TIMEOUT, **platforms.current.owner_env(os.environ), **user_env(folder), "HUB_SESSION": name,
+        env = {"MCP_TIMEOUT": MCP_TIMEOUT, **masked(platforms.current.owner_env(os.environ)), **user_env(folder), "HUB_SESSION": name,
                "HUB_STATE_DIR": self.state_dir, **self.session_env(), **self.env,
                **({"HUB_AGENT_FILE": agent_file} if agent_file else {}),
                platforms.TREE_ENV: self.tree_tag(name),

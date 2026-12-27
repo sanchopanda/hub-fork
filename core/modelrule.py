@@ -144,7 +144,7 @@ def DEFAULTS(cfg=None, ids=None):   # noqa: N802 — read on every access: the h
     if codex_only(cfg):
         top = deep(codex_listed() if ids is None else ids)
         return {"normal": ("", "medium"), "risky": (f"codex/{top}" if top else "", "high")}
-    env = {**os.environ, **catalog.user_env()}
+    env = {**os.environ, **catalog.user_env()}   # read here, never given to a program
     own = env.get("ANTHROPIC_BASE_URL") and not _gateway_to_api(env)
     if own or env.get("ANTHROPIC_MODEL"):   # the person's own model — leave it alone
         return {"normal": ("", ""), "risky": ("", "")}

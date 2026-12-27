@@ -314,9 +314,9 @@ ACCOUNT = {"active": None}   # the pool account the sessions are on (the page se
 def _claude_env(state_dir):
     """The environment the hub's Claude sessions have (their sign-in folder, login, network and remaps of the aliases: the
     question is what an alias stands for there), before the pool account's login; nothing of a session that called us."""
-    from core import catalog
+    from core import catalog, proxyrelay
     folder = catalog.claude_dir_setting(state_dir)
-    env = {**platforms.current.owner_env(os.environ), **catalog.user_env(folder)}
+    env = {**proxyrelay.mask(platforms.current.owner_env(os.environ)), **catalog.user_env(folder)}
     env = {k: v for k, v in env.items() if k != "CLAUDECODE" and not k.startswith(
         ("HUB_", "CLAUDE_CODE_SESSION", "CLAUDE_CODE_MESSAGING_", "CLAUDE_CODE_CHILD_"))}
     if folder:

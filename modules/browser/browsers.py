@@ -411,6 +411,8 @@ def env(cfg):
     b = cfg.get("browser") or {}
     off = {} if b.get("usage_statistics") is True else {NO_USAGE_STATISTICS: "1"}
     base = redact.child_env(os.environ) if hasattr(redact, "child_env") else dict(os.environ)
+    from core import proxyrelay
+    base = proxyrelay.mask(base)   # no proxy password in the agents' Chrome and its MCP
     return {**base, **off, **expand_self_ref((b.get("env") or {}), os.environ)}
 
 

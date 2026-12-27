@@ -122,7 +122,7 @@ class Clock:
         os.makedirs(self.logs, exist_ok=True)
         # user_env (login, network and the names of hub.json `user_env`) as the sessions have it: a command or a check
         # of the schedule is the same work and called the owner's tools without their credentials
-        env = {**platforms.current.owner_env(os.environ), **catalog.user_env(), "HUB_SCHEDULE_JOB": job["id"],
+        env = {**catalog.masked(platforms.current.owner_env(os.environ)), **catalog.user_env(), "HUB_SCHEDULE_JOB": job["id"],
                "HUB_STATE_DIR": self.state_dir,
                "PATH": os.path.join(REPO, "bin") + os.pathsep + os.environ.get("PATH", "")}
         for k in ("HUB_SESSION", "HUB_EXTENSION", "HUB_MODULE"):

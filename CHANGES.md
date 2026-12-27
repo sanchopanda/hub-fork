@@ -6,6 +6,20 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-27 — A password of your proxy no longer goes into what the hub starts. Restart the whole hub after the update.
+  - If the `env` of your Claude Code settings (or of the hub's service) has `HTTPS_PROXY=https://login:password@host`,
+    sessions, schedule jobs, `hub run` and the hub's parts now get `http://…@127.0.0.1:<port>` in its place: a small local
+    relay of the hub holds the real address and goes to your proxy over TLS. Before, a Python script (urllib) sent the
+    password over the network in clear text.
+  - Nothing to turn on. Other proxy values (`http://`, SOCKS, without a login) and `NO_PROXY` stay as they are. A new
+    password in `settings.json` is taken up without a restart of sessions.
+  - It holds up to 256 connections at once; over them a program reads "503 too many connections".
+  - While the relay is not running, requests through the proxy fail; the password is never put back. `hub restart
+    proxyrelay` starts it again.
+  - A program that reads `settings.json` itself (a `claude` a session starts with your user settings) still gets the real
+    address.
+  - To roll back, return to the earlier version and restart the whole hub. A `hub run` started by this version loses the
+    proxy then: start it again.
 - 2026-12-26 — Long chats, ported from upstream `icons8/hub` (1.20.3). Reload the page after the update.
   - A click or a key does not wait while sessions write: updates of one frame are drawn once, and the rows of a long chat
     are prepared in portions with input in between. Your own action is drawn at once.

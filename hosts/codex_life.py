@@ -34,7 +34,7 @@ import threading
 import uuid
 
 import platforms
-from core import codexcli, codexhistory
+from core import catalog, codexcli, codexhistory
 
 BY = "codex"             # session.recap by: the host's recap after a big turn (as "claude" for Claude Code's /recap)
 LIFE = "hub/life"        # the method of the lines this module's threads put into the host's inbox (not a Codex method)
@@ -164,7 +164,7 @@ def _context(host, name, token):
     empty context releases the hold)."""
     text = ""
     try:
-        env = {**platforms.current.owner_env(os.environ), **(getattr(host, "env", None) or {}), "HUB_SESSION": name,
+        env = {**catalog.masked(platforms.current.owner_env(os.environ)), **(getattr(host, "env", None) or {}), "HUB_SESSION": name,
                "HUB_STATE_DIR": host.state_dir, "PYTHONIOENCODING": "utf-8"}
         r = platforms.current.run([*platforms.current.python(), HOOK, "--compacted"], CONTEXT_WAIT,
                                   capture_output=True, stdin=subprocess.DEVNULL, env=env, **platforms.current.apart())

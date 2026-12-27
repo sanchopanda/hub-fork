@@ -26,7 +26,7 @@ MAIN_WORDS = frozenset({"core", "main"})
 # such a name (a stand in ~/.hub-codex) is adopted under it: its command is its own
 RESERVED = MAIN_WORDS | frozenset({
     "up", "hubd", "browser", "bus-relay", "cloudflare", "conduit", "files", "gateway", "stats", "tailnet", "telegram",
-    "update", "watch", "open", "codex", "instance", "app",
+    "update", "watch", "open", "codex", "instance", "app", "proxyrelay",
 })
 
 FILE = "instance.json"

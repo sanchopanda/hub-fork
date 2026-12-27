@@ -272,7 +272,7 @@ def login_row(command, st, cfg, login):
     a key there signs sessions in, whatever the doctor's own process has."""
     import platforms
     from core import modlaunch, profiles, providers
-    env = dict(platforms.current.owner_env(os.environ))
+    env = dict(catalog.masked(platforms.current.owner_env(os.environ)))
     if env.get("HUB_SESSION"):   # its CLAUDE_CONFIG_DIR may be its profile's too: its settings are not the machine's
         for k in (*modlaunch.AUTH_ENV, "ANTHROPIC_BASE_URL", modlaunch.HEADERS, profiles.STUB_ENV, profiles.UPSTREAM_ENV):
             env.pop(k, None)

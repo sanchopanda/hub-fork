@@ -998,8 +998,8 @@ hub restart --cancel
 : restart the whole hub on new code, or only parts of it
   The whole hub waits until sessions are free (no longer than restart_wait_minutes); conversations are kept.
   A recording on the page (voice, plugin) holds it while it runs — up to 2 h from the request.
-  Parts: web scheduler browser telegram files tailnet watch update conduit stats gateway bus-relay cloudflare,
-  ext:<plugin>, mod:<module> — they do not touch sessions.
+  Parts: web scheduler browser telegram files tailnet watch update conduit stats gateway bus-relay cloudflare
+  proxyrelay, ext:<plugin>, mod:<module> — they do not touch sessions.
 --now  do not wait
 --cancel  cancel a pending restart
 @ owner, hub — parts: a session too

@@ -158,7 +158,7 @@ class Runner:
         """As a session job's pre-check of the schedule has it (modules/scheduler/clock.Clock.env), on behalf of the
         run's session; without the session's tree mark, so the session's end does not take it. st is the core state: with
         the account gateway on, the run's `claude -p` goes through it (core/profiles.job_env)."""
-        env = {**self.platform.owner_env(dict(self.env)), **catalog.user_env(), "HUB_STATE_DIR": self.state_dir,
+        env = {**catalog.masked(self.platform.owner_env(dict(self.env))), **catalog.user_env(), "HUB_STATE_DIR": self.state_dir,
                "PATH": os.path.join(REPO, "bin") + os.pathsep + self.env.get("PATH", ""),
                "HUB_SESSION": run["session"], "HUB_RUN": run["id"]}
         for k in (platforms.TREE_ENV, "HUB_SCHEDULE_JOB", "HUB_EXTENSION", "HUB_MODULE"):

@@ -1,0 +1,11 @@
+#!/usr/bin/env python3
+"""The local relay for a proxy with a login (core/proxyrelay.py). A part of hub-up, started while such a proxy is set."""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+import platforms  # noqa: E402
+platforms.current.utf8_mode([os.path.realpath(__file__)] + sys.argv[1:])   # output and files are UTF-8 under any locale
+from core.proxyrelay import main  # noqa: E402
+
+sys.exit(main())

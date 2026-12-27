@@ -48,11 +48,15 @@ PARTS = {
     "gateway": [os.path.join(REPO, "bin", "hub-part"), "gateway"],   # Claude accounts gateway; does nothing when disabled
     "bus-relay": [os.path.join(REPO, "bin", "hub-bus-relay")],   # the hub bus's relay transport; sleeps with the bus off
     "cloudflare": [os.path.join(REPO, "bin", "hub-cloudflare")],   # Cloudflare Access keys; off the network while off
+    # the local relay for a proxy with a login (core/proxyrelay.py): the password stays out of every other process. It
+    # starts by its own rule, whenever there is such a proxy, before the parts — `--only` does not list it
+    "proxyrelay": [os.path.join(REPO, "bin", "hub-proxyrelay")],
 }
 # the parts that answer the owner and the sessions at once keep the service's level; every other part, module and plugin
 # starts below them with all it launches — scheduled commands, the agents' Chrome, the self-check's tests (platforms
 # below_hub: macOS under the Interactive service; elsewhere unchanged)
-ABOVE_HUB = ("hubd", "web", "telegram", "files", "gateway")
+ABOVE_HUB = ("hubd", "web", "telegram", "files", "gateway", "proxyrelay")   # the sessions' network goes through the last
+RELAY_WAIT = 5   # s: how long the parts wait for the proxy relay to listen; they start anyway, with its address
 def _package_format():
     """format of the PACKAGED next to the code (core/packaged.py), "" for an unreadable one, None for a hub from git."""
     mark = os.environ.get("HUB_PACKAGED_MARK") or os.path.join(REPO, "PACKAGED")
@@ -84,7 +88,7 @@ else:
 perms.private()   # hub files are for its user only; hubd, the page and modules inherit it (core/perms.py)
 from platforms import TREE_ENV, current as plat  # noqa: E402
 UTF8 = ["-X", "utf8"] if sys.flags.utf8_mode else []   # parts start in UTF-8 at once, without a second launch (utf8_mode)
-from core import appcode, marketplaces, migrate, modlaunch, modrun, shellnext  # noqa: E402
+from core import appcode, marketplaces, migrate, modlaunch, modrun, proxyrelay, shellnext  # noqa: E402
 from core import lock  # noqa: E402
 from core.restart import CHILD, FLAG, HELD, RESTARTED, STOP, UP  # noqa: E402
 
@@ -132,7 +136,8 @@ def telegram_proxy():
     try:
         if (_catalog.load_config(default_state_dir()).get("telegram") or {}).get("proxy") is not True:
             return {}
-        env = _catalog.user_env()
+        # the real address: the bot calls through core/net itself and keeps it from its children (proxyrelay.keep_own)
+        env = _catalog.settings_env()
     except Exception as e:   # unreadable settings: the bot keeps the environment it has, and the log says why
         say(f"telegram.proxy: hub.json or Claude Code settings not read, the bot starts without the proxy: "
             f"{type(e).__name__}")
@@ -245,7 +250,7 @@ def main(argv):
     only = argv[argv.index("--only") + 1].split(",") if "--only" in argv else list(PARTS) + list(exts)
     # `modules` is not a process: it asks to keep the core's modules in a trimmed list (a stand runs without them)
     supervise_mods = "--only" not in argv or "modules" in only
-    only = [n for n in only if n != "modules"]
+    only = [n for n in only if n not in ("modules", "proxyrelay")]
     if not only:   # `--only modules`: there is no part to start, and modules do not run without one
         sys.exit("hub-up --only: no part to start (`modules` is a name to add to parts, e.g. --only hubd,web,modules)")
     procs, backoff, since, due, stopping = {}, {}, {}, {}, False
@@ -256,6 +261,23 @@ def main(argv):
     exits = {}
     core_life = {}  # marker of this core life (modrun.CORE_ENV): the want files must come from it, not from a previous run
     setup = {}      # "run": the app's steps (modules/setup/auto.py) while they go on — they stop with this hub-up
+    real = {}       # this environment's own proxies with a login: only the relay gets them (core/proxyrelay.py)
+
+    def start_relay():
+        """The relay, when there is a proxy with a login for it and it is not started yet: at the start and later (one
+        added to the settings needs no restart of the hub)."""
+        if "proxyrelay" not in PARTS or "proxyrelay" in procs:
+            return
+        try:
+            if not proxyrelay.needed(default_state_dir(), real):
+                return
+            start("proxyrelay")
+        except Exception as e:  # noqa: BLE001 — the hub comes up without it, the proxy stays closed
+            say(f"proxyrelay did not start: {type(e).__name__}")
+            return
+        until = time.time() + RELAY_WAIT
+        while time.time() < until and procs["proxyrelay"].poll() is None and not proxyrelay.listening(default_state_dir()):
+            time.sleep(0.1)
 
     def start(name, asked=False):
         if asked:
@@ -264,6 +286,8 @@ def main(argv):
             plat.stop_part(procs[name], handles.pop(name))
         # asked: a restart by `hub restart <part>`, not a hub start or a crash: the browser then stops its own Chrome too
         env = {**os.environ, **net_env(name), **({"HUB_RESTART_ASKED": "1"} if asked else {})}
+        if name == "proxyrelay":
+            env.update(real)
         if name == "hubd":
             core_life["id"] = env[modrun.CORE_ENV] = uuid.uuid4().hex
         if name in mods:  # core module: port, secret and launch file are in core/modrun.launch
@@ -469,6 +493,11 @@ def main(argv):
         say("migration rollback: the journal and state are restored from the backup")
 
     plat.on_hub_up_stop(stop)
+    # a proxy with a login: the relay comes first, then this environment gets its address — every child inherits that one.
+    # Fail closed: the address is put in even if the relay did not come up
+    real.update({k: v for k, v in os.environ.items() if proxyrelay.proxy_name(k) and proxyrelay.secret(v)})
+    start_relay()
+    os.environ.update(proxyrelay.mask(real, state=default_state_dir()))
     if "update" in only:
         boot_private()
     if "hubd" in only:
@@ -480,6 +509,7 @@ def main(argv):
     sync_mods()
     setup["run"] = start_setup()   # the app: Claude Code, its sign-in, Chrome, doctor by themselves (modules/setup/auto.py)
     catalogs, catalogs_at = None, 0   # marketplace catalog refresh (core/marketplaces.kick): the process and when to look
+    relay_at = 0   # when to look again for a proxy with a login that appeared while the hub was running
     while not stopping:
         time.sleep(1)
         now = time.time()
@@ -515,7 +545,11 @@ def main(argv):
             if gone is not None:
                 sys.exit(gone)
             next_layer()   # the app: a pressed "Update" moves the code's pointer now, while no part runs
+            os.environ.update(real)   # the new image starts its relay from them; with the relay's address it would loop
             plat.restart_hub_up(self_script(), argv)
+        if now >= relay_at and "proxyrelay" not in procs:
+            relay_at = now + RELAY_WAIT
+            start_relay()
         sync_mods()
         modrun.trim_logs()   # the dev module's log is over the limit: trim it, the process keeps writing
         if names and names is not ALL:

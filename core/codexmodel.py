@@ -121,8 +121,8 @@ def env(state_dir=None, base=None, at=None):
     """The environment of codex for the core's model and the critic: the hub's CODEX_HOME (at — another folder: the
     Codex pool's active account's, for ask), without Claude's sign-in and the hub's variables. A command a caller builds
     itself (the critic's codex exec, --version) runs in the hub folder: an account folder needs its arguments too."""
-    from core import codexcli
-    base = os.environ if base is None else base
+    from core import codexcli, proxyrelay
+    base = proxyrelay.mask(os.environ if base is None else base)
     return {**{k: v for k, v in base.items() if not k.startswith(CLAUDE_ENV)},
             "CODEX_HOME": at or codexcli.home_of(state_dir_of(state_dir))}
 
