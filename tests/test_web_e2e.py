@@ -13517,7 +13517,10 @@ class PageInChrome(test_web.WebTest):
                  " return r ? [!!r.closest('details.resting'), r.closest('li.forks')?.previousElementSibling?.dataset.m || null] : null; }))")
         under = ("JSON.stringify([...document.querySelectorAll('#list details.resting li[data-m=\"alpha\"] + li.forks .srow .nm')]"
                  ".map(x => x.textContent.trim().split(/\\s+/).pop()).sort())")
-        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/"}, self.STEADY,
+        # the group with both sleepers first: STEADY alone passes on a list the journal has not reached yet, the opening is
+        # then lost, and a folded group has no rows to find
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/"},
+                        {"until": "!!document.querySelector('#list details.resting > summary')?.textContent.endsWith('2')"}, self.STEADY,
                         {"eval": "(document.querySelector('#list details.resting').open = true, 1)"},
                         {"until": "!!document.querySelector('#list details.resting li[data-m=\"alpha\"] .fork-toggle')"},
                         {"eval": "(document.querySelector('#list details.resting .fork-toggle').click(), 1)"},
