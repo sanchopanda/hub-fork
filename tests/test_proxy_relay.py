@@ -173,6 +173,13 @@ class FakeProxy:
         length = [int(x.split(b":")[1]) for x in head.split(b"\r\n") if x.lower().startswith(b"content-length:")]
         while length and len(body) < length[0]:
             body += tls.recv(65536)
+        if b"\r\ntransfer-encoding: chunked" in head.lower():   # read to its end: a close with bytes unread is a reset
+            while not body.endswith(b"0\r\n\r\n"):
+                piece = tls.recv(65536)
+                if not piece:
+                    break
+                body += piece
+            self.chunked, body = body, b""
         answer = b"plain ok " + method + b" " + target + b" " + str(len(body)).encode()
         tls.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % len(answer) + answer)
 
@@ -560,6 +567,7 @@ class Relay(Stand):
         sock = self.raw(f"POST http://{PLAIN}/c HTTP/1.1\r\nHost: {PLAIN}\r\n"
                         "Transfer-Encoding: chunked\r\n\r\n".encode() + chunks)
         self.assertIn(f"plain ok POST http://{PLAIN}/c".encode(), self.everything(sock))
+        self.assertEqual(self.proxy.chunked, b"5\r\nabcde\r\n3\r\nfgh\r\n0\r\n\r\n")
         sent = self.proxy.heads[-1]
         self.assertNotIn(self.address()[1].encode(), sent)   # the local key does not go to the real proxy
         self.assertNotIn(base64.b64encode(":".join(self.address()[:2]).encode()), sent)
