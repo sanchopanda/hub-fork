@@ -1,15 +1,15 @@
 {
  "channels": {
   "stable": {
-   "version": "1.14.16",
-   "commit": "a9e86b3e1a383b4435157a1ac7c842e0e4c66ac0",
+   "version": "1.14.17",
+   "commit": "d9595c2e731a91de02df0336f7491c508e1df2cd",
    "runtime_min": 1,
-   "notes": "- Long chats answer clicks and typing while sessions write; a tab in the background draws nothing until you look at it.\n- A page that loads anew returns you to the message you were reading.\n- A question card sends the option you tap, not text left in the field, and comes together with the chat.\n- Speed fixes ported from upstream `icons8/hub` 1.20.3: less work on a long history.\n- `hub session cwd` also moves a crashed or closed session.\nRestart the Hub and reload the page after updating.",
-   "published_at": "2026-12-27T13:41:49Z",
+   "notes": "- A password of an https proxy no longer goes into what the Hub starts: sessions, schedule jobs, `hub run` and the Hub's parts get a local relay on 127.0.0.1 instead.\n- Nothing to turn on; proxies without a login and `NO_PROXY` stay as they are.\nRestart the whole Hub after updating. To roll back, return to v1.14.16 and restart the whole Hub.",
+   "published_at": "2026-12-28T07:03:08Z",
    "layer": {
-    "url": "/v1/layer/code-1.14.16-open.tar.gz",
-    "sha256": "ad8dc5174a8202edad9f0391a3511c29e9639e09bb4c0cb444b034bf9b05e075",
-    "size": 17538064
+    "url": "/v1/layer/code-1.14.17-open.tar.gz",
+    "sha256": "24d8d3ba876f0a217859cbb50d0126c26f666c3f6f01356af48c9e63e4bcfede",
+    "size": 17571817
    }
   }
  },
