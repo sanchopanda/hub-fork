@@ -6,6 +6,7 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-30 — Letters between sessions wait for the recipient's next turn instead of starting a new turn on every message (`letters.wake`: `"asked"` by default, `"all"` for the earlier behaviour). `hub send <session> --ask` wakes the recipient at once (one open ask per direction, up to `letters.pair_limit` = 4 asks per pair per hour); `hub send <session> --when <event>` holds a letter until a task (`dN`, `dN:done`, `dN:failed`), a `hub run` (`runN`), `<session>:idle` or a time, then delivers it waking the recipient (`--list`, `--cancel mN`). Waiting letters appear in `hub show` and in the page's queue with "Send now" and "Remove". `hub status`, `hub show` and `hub task show` also show what a session is waiting for, its current step and its last gist. Restart the hub and reload the page after the update.
 - 2026-12-30 — Antigravity recovers from an unavailable `--model` (restarts on `agy`'s default without changing the session's saved model) and from a 404/not-found `--conversation` on resume (forgets the dead conversation id and starts fresh with hub instructions). Restart the hub after the update.
 - 2026-12-30 — The session list does less work when it draws many executors. Reload the page after the update.
   - The instruction to sessions now says to use `hub secret fill` for a saved password without reading it. This changes
@@ -252,6 +253,11 @@ attaches to each session's next message only what it has not seen yet; the page 
 - 2026-12-07 — started from icons8/hub v1.13.0 (de97a60).
 
 ### For sessions
+- A plain `hub send <session> "…"` between sessions no longer wakes the recipient or starts a turn: it rides with the
+  recipient's next turn. When you need an answer or an action and your work stops, pass `--ask` (one open ask per
+  direction, up to 4 per pair per hour; the first answer wakes you). To deliver a message when an event happens, pass
+  `--when dN|dN:done|dN:failed|runN|<session>:idle|HH:MM` (`hub send --when --list`, `--cancel mN`). Read another
+  session's state without writing to it via `hub status`, `hub show <session>` and `hub task show <dN>`.
 - A password or a key you need and `hub secret list` lacks: `hub secret ask <name> --why "<what for>"` puts a card with a
   value field on the owner's screen; you get a message when it is in (then `hub secret fill`/`exec`, `<name>:login`) or
   declined (do not ask again in this task). Do not ask with a form or in words. An executor of a mini-hub asks its lead.
