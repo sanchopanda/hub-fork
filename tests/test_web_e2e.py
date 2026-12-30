@@ -8588,7 +8588,12 @@ class PageInChrome(test_web.WebTest):
     def test_the_lightbox_names_a_picture_whose_file_name_holds_an_ampersand_in_full(self):
         # the feed address ends with &v=<number>; the lightbox cut the decoded address at the first "&", so m&n.png was "m"
         self.files_server(lambda path: True)
-        root = self.files("proj/shots/m&n.png")
+        # Linux runs tests in /dev/shm, outside the absolute path prefixes recognized by the page.
+        top = tempfile.mkdtemp(dir="/tmp") if os.name != "nt" else None
+        if top:
+            from platforms import current
+            self.addCleanup(current.rmtree, top)
+        root = self.files("proj/shots/m&n.png", top=top)
         self.ev("session.requested", "a", session_id="s-a", cwd=f"{root}/proj", channel="cli", owner=True)
         self.ev("session.started", "a", session_id="s-a")
         said = f"Here: {pathlib.Path(root, 'proj/shots/m&n.png').as_uri()}"
