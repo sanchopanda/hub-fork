@@ -11,6 +11,9 @@ attaches to each session's next message only what it has not seen yet; the page 
     "when X, tell Y" with `--when`; the status of work is read from `hub status` and `hub show`, not asked. No "got it",
     "waiting", "thanks" or retold status.
   - An executor does not send its result a second time unless the result changed.
+  - `hub spend [--since 24h|YYYY-MM-DD] [--by cause|session|task|pair] [--json]` reads the journal and its archives
+    (plain and `.gz`, read-only, without printing message texts) to show turns, input tokens, cache if recorded,
+    average context and the share of 0-1 tool turns.
 - 2026-12-30 — Antigravity recovers from an unavailable `--model` (restarts on `agy`'s default without changing the session's saved model) and from a 404/not-found `--conversation` on resume (forgets the dead conversation id and starts fresh with hub instructions). Restart the hub after the update.
 - 2026-12-30 — The session list does less work when it draws many executors. Reload the page after the update.
   - The instruction to sessions now says to use `hub secret fill` for a saved password without reading it. This changes

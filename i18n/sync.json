@@ -59902,6 +59902,8 @@
   "cli.slash.from_session": "2e9d50902d14",
   "cli.slash.needs_slash": "af5adb38ea84",
   "cli.slash.session_only": "5cddbe54740d",
+  "cli.spend.bad_by": "339f22ac9fd5",
+  "cli.spend.bad_since": "0aa28922f613",
   "cli.spooled": "d267ccef9deb",
   "cli.status.agent": "a6b1ebe319ff",
   "cli.status.agent_row": "a6b1ebe319ff",

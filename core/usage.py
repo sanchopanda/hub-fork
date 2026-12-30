@@ -443,3 +443,476 @@ def _count(items):
     for x in items:
         by[x["session"]] = by.get(x["session"], 0) + 1
     return by
+
+
+# --- `hub spend`: read-only journal and archive token breakdown (no sidecar files, no message texts) ---
+SPEND_BY = ("cause", "session", "task", "pair")
+SPEND_LOOKBACK = 7200   # seconds before `since` scanned so turns finishing inside the window find their start/source
+SPEND_TYPES = tuple(f'"type":"{t}"'.encode() for t in (
+    "message.received", "turn.started", "turn.tool", "turn.result",
+    "delegation.created", "delegation.done", "task.run_requested", "task.run_failed",
+    "session.requested", "session.close_requested", "session.started",
+    "schedule.due", "core.run_ended", "timer.fired",
+    "permission.answered", "ask.answered", "question.answered", "secret.answered",
+    "watch.alert", "cut.decided", "core.profile_size", "owner.notify", "core.rejected",
+))
+_SINCE_DUR = re.compile(r"^([1-9][0-9]{0,5})([mhd])$")
+_SINCE_DAY = re.compile(r"^(\d{4})-(\d{2})-(\d{2})$")
+_MARKER_RE = re.compile(r"^m(\d+)(x.*)?$")
+_HEAD_SESSION = re.compile(r"\[hub:m\d+\s+from\s+session\s+([^\s\]]+)")
+_HEAD_TASK = re.compile(r"\b(?:Task|REPLIED|STOPPED|TIMEOUT)\s+(d\d+)\b")
+
+
+def parse_since(spec, now=None, tz="UTC"):
+    """Parse --since value: relative duration (24h, 7d, 30m) or calendar date/datetime (YYYY-MM-DD[THH:MM[:SS]])."""
+    now = time.time() if now is None else now
+    if not isinstance(spec, str) or not spec.strip():
+        raise ValueError("empty --since")
+    s = spec.strip()
+    m = _SINCE_DUR.fullmatch(s)
+    if m:
+        unit = {"m": 60, "h": 3600, "d": 86400}[m.group(2)]
+        return now - int(m.group(1)) * unit
+    tzone = zone(tz)
+    m = _SINCE_DAY.fullmatch(s)
+    if m:
+        y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        return datetime(y, mo, d, tzinfo=tzone).timestamp()
+    try:
+        dt = datetime.fromisoformat(s)
+    except ValueError as e:
+        raise ValueError(f"invalid --since: {s}") from e
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=tzone)
+    return dt.timestamp()
+
+
+def _head_hint(head):
+    """Fallback cause/sender/task derived only from the structured [hub:...] header when the source event is outside the
+    read window. The raw prompt_head text is never kept or returned."""
+    if not isinstance(head, str) or not head:
+        return None, None, None
+    h = head[:400]
+    task_m = _HEAD_TASK.search(h)
+    task_id = task_m.group(1) if task_m else None
+    sess_m = _HEAD_SESSION.search(h)
+    sender = sess_m.group(1) if sess_m else None
+    if not h.startswith("[hub:"):
+        return None, sender, task_id
+    if "from user" in h:
+        return "owner", None, task_id
+    if "from schedule" in h:
+        return "schedule", None, task_id
+    if "from core" in h:
+        if "CLAUDE.md" in h or "Lessons" in h or "Reread" in h:
+            return "core:lessons", None, task_id
+        if "hub run run" in h:
+            return "core:run", None, task_id
+        if "is open, and you" in h or "hub wait" in h or "TIMEOUT" in h:
+            return "core:reminder", None, task_id
+        if "Could not raise" in h:
+            return "core:task_failed", None, task_id
+        return "core:other", None, task_id
+    if "reply to task" in h or "REPLIED " in h:
+        return "session:reply", sender, task_id
+    if task_id or "Task from" in h:
+        return "session:task", sender, task_id
+    if sender:
+        return "session:message", sender, task_id
+    return "core:other", None, task_id
+
+
+def _int_or_none(v):
+    return int(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def _spend_fact(e):
+    """Extract only safe numeric/structural fields from an event for `hub spend`. Never stores message texts."""
+    t, d = e.get("type"), e.get("data") or {}
+    seq, ts = e.get("seq"), e.get("ts")
+    if not isinstance(seq, int) or not isinstance(ts, (int, float)):
+        return None
+    f = {"seq": seq, "ts": ts, "type": t, "entity": e.get("entity")}
+    if t == "turn.started":
+        mk = d.get("marker")
+        f["marker"] = str(mk) if mk else ""
+        hc, hs, ht = _head_hint(d.get("prompt_head"))
+        if hc:
+            f["hc"] = hc
+        if hs:
+            f["hs"] = hs
+        if ht:
+            f["ht"] = ht
+    elif t == "turn.tool":
+        pass
+    elif t == "turn.result":
+        f["tin"] = _int_or_none(d.get("tokens_in")) or 0
+        f["tout"] = _int_or_none(d.get("tokens_out")) or 0
+        f["ctx"] = _int_or_none(d.get("context")) or 0
+        cr = (_int_or_none(d.get("cache_read_input_tokens"))
+              or _int_or_none(d.get("cache_read"))
+              or _int_or_none(d.get("tokens_cache_read"))
+              or _int_or_none(d.get("tokens_cache"))
+              or _int_or_none(d.get("cache_tokens")))
+        cw = (_int_or_none(d.get("cache_creation_input_tokens"))
+              or _int_or_none(d.get("cache_write"))
+              or _int_or_none(d.get("tokens_cache_write")))
+        if cr is not None:
+            f["cr"] = cr
+        if cw is not None:
+            f["cw"] = cw
+    elif t == "message.received":
+        f["to"] = d.get("to")
+        f["sender"] = d.get("sender")
+        f["channel"] = d.get("channel")
+        f["owner"] = d.get("owner") is True or d.get("owner") == "True"
+        if d.get("about"):
+            f["about"] = str(d.get("about"))
+    elif t == "delegation.created":
+        f["session"] = d.get("session")
+        f["sender"] = d.get("sender")
+        f["for_session"] = d.get("for_session")
+        f["channel"] = d.get("channel")
+        f["owner"] = d.get("owner") is True
+    elif t == "delegation.done":
+        f["did"] = e.get("entity") or d.get("id")
+    elif t == "task.run_requested":
+        f["sender"] = d.get("sender")
+        f["owner"] = d.get("owner") is True
+    elif t == "session.requested":
+        f["raised_by"] = d.get("raised_by")
+        f["executor"] = bool(d.get("executor"))
+    elif t == "core.rejected":
+        f["of"] = d.get("of")
+    return f
+
+
+def _spend_events(state_dir, since, until):
+    """Read-only scan of relevant archives (.jsonl and .jsonl.gz) plus journal.jsonl, deduplicated by seq."""
+    cutoff = since - SPEND_LOOKBACK
+    by_seq = {}
+
+    def keep(fact):
+        # Keep delegation.created from any scanned archive so open tasks started earlier remain mapped.
+        if fact["ts"] < cutoff and fact["type"] not in ("delegation.created", "core.rejected"):
+            return
+        if fact["ts"] >= until:
+            return
+        by_seq.setdefault(fact["seq"], fact)
+
+    for p in journal.archives(state_dir):
+        try:
+            st = archivefile.stat(p)
+        except FileNotFoundError:
+            continue
+        if st.st_mtime < cutoff:
+            continue
+        try:
+            with archivefile.open_archive(p) as f:
+                _scan(f, keep, types=SPEND_TYPES, fact=_spend_fact)
+        except OSError:
+            continue
+
+    live = os.path.join(state_dir, "journal.jsonl")
+    if os.path.exists(live):
+        try:
+            with open(live, "rb") as f:
+                _scan(f, keep, types=SPEND_TYPES, fact=_spend_fact)
+        except OSError:
+            pass
+
+    rejected = {f["of"] for f in by_seq.values() if f["type"] == "core.rejected"}
+    return [by_seq[s] for s in sorted(by_seq) if s not in rejected and by_seq[s]["type"] != "core.rejected"]
+
+
+def _classify_turn(ev, by_seq, tasks, active_task, last_task):
+    """Determine (cause, task_id, task_role, pair_sender) for a turn.started event using event fields first."""
+    name = ev.get("entity")
+    mk = ev.get("marker") or ""
+    m = _MARKER_RE.match(mk)
+    cause = "other"
+    task_id = None
+    task_role = None
+    pair_sender = None
+
+    if m:
+        base_seq = int(m.group(1))
+        suf = m.group(2) or ""
+        src = by_seq.get(base_seq)
+        if src:
+            st = src["type"]
+            if st == "message.received":
+                if src.get("owner"):
+                    cause = "owner"
+                elif src.get("channel") == "session" and src.get("sender"):
+                    cause = "session:message"
+                    pair_sender = src["sender"]
+                elif src.get("channel") == "core":
+                    cause = "core:other"
+                elif src.get("channel") in ("web", "telegram", "cli"):
+                    cause = "owner"
+                else:
+                    cause = "core:other"
+                about = src.get("about") or ""
+                if about.startswith("d"):
+                    task_id = about
+                    info = tasks.get(about) or {}
+                    task_role = "executor" if info.get("executor") == name else "raiser"
+            elif st == "delegation.created":
+                cause = "session:task"
+                task_id = f"d{base_seq}"
+                task_role = "executor"
+                if src.get("channel") == "session" and src.get("sender"):
+                    pair_sender = src["sender"]
+            elif st == "task.run_requested":
+                cause = "session:task"
+                if src.get("sender"):
+                    pair_sender = src["sender"]
+            elif st == "turn.result":
+                if suf.startswith(("x1", "x2")):
+                    cause = "session:reply"
+                    who = src.get("entity")
+                    if who and who != name:
+                        pair_sender = who
+                    did = active_task.get(who) or last_task.get(who)
+                    if did:
+                        task_id = did
+                        task_role = "raiser"
+                elif suf.startswith(("x5", "x7")):
+                    cause = "core:lessons"
+                else:
+                    cause = "core:other"
+            elif st == "session.close_requested":
+                cause = "core:lessons" if suf.startswith("x5") else "core:other"
+            elif st == "schedule.due":
+                cause = "schedule"
+            elif st == "core.run_ended":
+                cause = "core:run"
+            elif st == "timer.fired":
+                cause = "core:reminder"
+            elif st == "task.run_failed":
+                cause = "core:task_failed"
+            elif st in ("permission.answered", "ask.answered", "question.answered", "secret.answered"):
+                cause = "owner"
+            else:
+                cause = "core:other"
+        else:
+            cause = ev.get("hc") or (
+                "session:reply" if suf.startswith(("x1", "x2"))
+                else "core:lessons" if suf.startswith(("x5", "x7"))
+                else "core:other"
+            )
+            pair_sender = ev.get("hs")
+            if ev.get("ht"):
+                task_id = ev["ht"]
+                task_role = "raiser" if cause == "session:reply" else "executor"
+
+    if not task_id and name in active_task:
+        task_id = active_task[name]
+        task_role = "executor"
+
+    return cause, task_id, task_role, pair_sender
+
+
+def _bucket():
+    return {"turns": 0, "tokens_in": 0, "tokens_out": 0, "ctx_sum": 0, "ctx_n": 0,
+            "thin_turns": 0, "thin_tokens_in": 0, "cache_read": 0, "cache_write": 0,
+            "has_cache_read": False, "has_cache_write": False}
+
+
+def _add_turn(b, t):
+    b["turns"] += 1
+    b["tokens_in"] += t["tin"]
+    b["tokens_out"] += t["tout"]
+    if t["ctx"] > 0:
+        b["ctx_sum"] += t["ctx"]
+        b["ctx_n"] += 1
+    if t["tools"] <= 1:
+        b["thin_turns"] += 1
+        b["thin_tokens_in"] += t["tin"]
+    if t["cr"] is not None:
+        b["cache_read"] += t["cr"]
+        b["has_cache_read"] = True
+    if t["cw"] is not None:
+        b["cache_write"] += t["cw"]
+        b["has_cache_write"] = True
+
+
+def _finish_bucket(b):
+    turns = b["turns"]
+    out = {
+        "turns": turns,
+        "tokens_in": b["tokens_in"],
+        "tokens_out": b["tokens_out"],
+        "avg_context": round(b["ctx_sum"] / b["ctx_n"]) if b["ctx_n"] else 0,
+        "thin_turns": b["thin_turns"],
+        "thin_share": round(b["thin_turns"] / turns, 4) if turns else 0.0,
+        "thin_tokens_in": b["thin_tokens_in"],
+    }
+    if b["has_cache_read"]:
+        out["cache_read"] = b["cache_read"]
+    if b["has_cache_write"]:
+        out["cache_write"] = b["cache_write"]
+    return out
+
+
+def spend(state_dir, since=None, now=None, by="cause", tz="UTC"):
+    """Read-only token/turn spending report over journals and compressed archives. Never returns message texts."""
+    if by not in SPEND_BY:
+        raise ValueError(f"invalid --by: {by}")
+    now = time.time() if now is None else now
+    if since is None:
+        since = now - 86400
+    events = _spend_events(state_dir, since, now)
+    by_seq = {e["seq"]: e for e in events}
+
+    tasks = {}          # dN -> {"task": dN, "executor": str, "raiser": str}
+    active_task = {}    # session -> dN
+    last_task = {}      # session -> dN
+    cur = {}            # session -> active turn dict
+    turns = []
+    pair_letters = {}   # (sender, to) -> count
+
+    for e in events:
+        t = e["type"]
+        n = e.get("entity")
+        if t == "delegation.created":
+            did = f"d{e['seq']}"
+            sess = e.get("session")
+            raiser = e.get("for_session") or e.get("sender") or ("owner" if e.get("owner") else "hub")
+            tasks[did] = {"task": did, "executor": sess or "", "raiser": raiser}
+            if sess:
+                active_task[sess] = did
+                last_task[sess] = did
+        elif t == "delegation.done":
+            did = e.get("did")
+            info = tasks.get(did)
+            if info and active_task.get(info["executor"]) == did:
+                active_task.pop(info["executor"], None)
+        elif t == "message.received":
+            if e["ts"] >= since and e.get("channel") == "session" and e.get("sender") and e.get("to"):
+                k = (e["sender"], e["to"])
+                pair_letters[k] = pair_letters.get(k, 0) + 1
+        elif t == "turn.started" and n:
+            cause, task_id, task_role, pair_sender = _classify_turn(e, by_seq, tasks, active_task, last_task)
+            cur[n] = {"session": n, "ts": e["ts"], "cause": cause, "task": task_id, "task_role": task_role,
+                      "pair_sender": pair_sender, "tools": 0}
+        elif t == "turn.tool" and n in cur:
+            cur[n]["tools"] += 1
+        elif t == "turn.result" and n:
+            info = cur.pop(n, {"session": n, "ts": e["ts"], "cause": "other",
+                               "task": active_task.get(n), "task_role": "executor" if n in active_task else None,
+                               "pair_sender": None, "tools": 0})
+            if e["ts"] >= since:
+                info.update(tin=e.get("tin") or 0, tout=e.get("tout") or 0, ctx=e.get("ctx") or 0,
+                            cr=e.get("cr"), cw=e.get("cw"))
+                turns.append(info)
+
+    total_b = _bucket()
+    for tr in turns:
+        _add_turn(total_b, tr)
+    total = _finish_bucket(total_b)
+    tot_in = total["tokens_in"] or 1
+
+    rows = []
+    if by in ("cause", "session"):
+        groups = {}
+        for tr in turns:
+            key = tr["cause"] if by == "cause" else tr["session"]
+            _add_turn(groups.setdefault(key, _bucket()), tr)
+        for key, b in sorted(groups.items(), key=lambda kv: (-kv[1]["tokens_in"], -kv[1]["turns"], kv[0])):
+            row = _finish_bucket(b)
+            row["key"] = key
+            row["share"] = round(row["tokens_in"] / tot_in, 4) if total["tokens_in"] else 0.0
+            rows.append(row)
+    elif by == "task":
+        groups = {}
+        roles = {}
+        for tr in turns:
+            did = tr.get("task")
+            if not did:
+                continue
+            _add_turn(groups.setdefault(did, _bucket()), tr)
+            rc = roles.setdefault(did, {"executor": 0, "raiser": 0})
+            if tr.get("task_role") == "raiser":
+                rc["raiser"] += 1
+            else:
+                rc["executor"] += 1
+        for did, b in sorted(groups.items(), key=lambda kv: (-kv[1]["tokens_in"], -kv[1]["turns"], kv[0])):
+            meta = tasks.get(did) or {"task": did, "executor": "", "raiser": ""}
+            rc = roles[did]
+            row = _finish_bucket(b)
+            row.update(task=did, executor=meta["executor"], raiser=meta["raiser"],
+                       executor_turns=rc["executor"], raiser_turns=rc["raiser"],
+                       share=round(row["tokens_in"] / tot_in, 4) if total["tokens_in"] else 0.0)
+            rows.append(row)
+    elif by == "pair":
+        groups = {}
+        for k in pair_letters:
+            groups.setdefault(k, _bucket())
+        for tr in turns:
+            snd = tr.get("pair_sender")
+            if snd and tr["session"]:
+                _add_turn(groups.setdefault((snd, tr["session"]), _bucket()), tr)
+        for (snd, dst), b in sorted(groups.items(),
+                                    key=lambda kv: (-kv[1]["tokens_in"], -pair_letters.get(kv[0], 0), -kv[1]["turns"], kv[0])):
+            row = _finish_bucket(b)
+            row.update({"from": snd, "to": dst, "letters": pair_letters.get((snd, dst), 0),
+                        "share": round(row["tokens_in"] / tot_in, 4) if total["tokens_in"] else 0.0})
+            rows.append(row)
+
+    return {"since": since, "until": now, "tz": str(zone(tz)), "by": by, "total": total, "rows": rows}
+
+
+def _fmt_tok(n):
+    if n >= 1_000_000:
+        return f"{n / 1_000_000:.1f}M"
+    if n >= 1_000:
+        return f"{n / 1_000:.1f}k"
+    return str(n)
+
+
+def format_spend(rep, tz=None):
+    """Format spend() result as a compact table for a terminal (no message texts)."""
+    tzone = zone(tz or rep.get("tz") or "UTC")
+    since_s = datetime.fromtimestamp(rep["since"], tzone).strftime("%Y-%m-%d %H:%M")
+    tot = rep["total"]
+    has_cache = "cache_read" in tot
+    head = (f"Spend since {since_s} ({rep['by']}): {tot['turns']} turns, {_fmt_tok(tot['tokens_in'])} in"
+            + (f", {_fmt_tok(tot['cache_read'])} cache" if has_cache else "")
+            + f", avg ctx {_fmt_tok(tot['avg_context'])}, 0-1 tools {round(tot['thin_share'] * 100)}% ({tot['thin_turns']})")
+    lines = [head]
+    rows = rep["rows"]
+    if not rows:
+        lines.append("  (no data)")
+        return "\n".join(lines)
+    by = rep["by"]
+    if by in ("cause", "session"):
+        w = max(len(by), *(len(r["key"]) for r in rows))
+        w = min(max(w, 12), 40)
+        hdr = f"{by:<{w}}  {'turns':>5}  {'in':>8}  {'%':>4}" + (f"  {'cache':>8}" if has_cache else "") + f"  {'avg ctx':>7}  {'0-1 tools':>10}"
+        lines.append(hdr)
+        for r in rows:
+            c = f"  {_fmt_tok(r.get('cache_read', 0)):>8}" if has_cache else ""
+            thin = f"{round(r['thin_share'] * 100):>3}% ({r['thin_turns']})"
+            lines.append(f"{r['key'][:w]:<{w}}  {r['turns']:>5}  {_fmt_tok(r['tokens_in']):>8}  {round(r['share'] * 100):>3}%{c}  {_fmt_tok(r['avg_context']):>7}  {thin:>10}")
+    elif by == "task":
+        w_t = max(4, *(len(r["task"]) for r in rows))
+        w_e = min(24, max(8, *(len(r["executor"] or "-") for r in rows)))
+        w_r = min(20, max(6, *(len(r["raiser"] or "-") for r in rows)))
+        hdr = f"{'task':<{w_t}}  {'executor':<{w_e}}  {'raiser':<{w_r}}  {'turns':>5}  {'in':>8}" + (f"  {'cache':>8}" if has_cache else "") + f"  {'avg ctx':>7}  {'0-1 tools':>10}"
+        lines.append(hdr)
+        for r in rows:
+            c = f"  {_fmt_tok(r.get('cache_read', 0)):>8}" if has_cache else ""
+            thin = f"{round(r['thin_share'] * 100):>3}% ({r['thin_turns']})"
+            lines.append(f"{r['task']:<{w_t}}  {(r['executor'] or '-')[:w_e]:<{w_e}}  {(r['raiser'] or '-')[:w_r]:<{w_r}}  {r['turns']:>5}  {_fmt_tok(r['tokens_in']):>8}{c}  {_fmt_tok(r['avg_context']):>7}  {thin:>10}")
+    elif by == "pair":
+        labels = [f"{r['from']} -> {r['to']}" for r in rows]
+        w = min(44, max(12, *(len(x) for x in labels)))
+        hdr = f"{'pair':<{w}}  {'letters':>7}  {'turns':>5}  {'in':>8}" + (f"  {'cache':>8}" if has_cache else "") + f"  {'avg ctx':>7}  {'0-1 tools':>10}"
+        lines.append(hdr)
+        for r, lab in zip(rows, labels):
+            c = f"  {_fmt_tok(r.get('cache_read', 0)):>8}" if has_cache else ""
+            thin = f"{round(r['thin_share'] * 100):>3}% ({r['thin_turns']})"
+            lines.append(f"{lab[:w]:<{w}}  {r['letters']:>7}  {r['turns']:>5}  {_fmt_tok(r['tokens_in']):>8}{c}  {_fmt_tok(r['avg_context']):>7}  {thin:>10}")
+    return "\n".join(lines)
