@@ -1,6 +1,6 @@
 {
  "id": "fyi-rule-home",
- "title": "The same \"FYI\" rule under hub-home/CLAUDE.md (the hub itself reads it)",
+ "title": "The same letters rule under hub-home/CLAUDE.md (the hub itself reads it)",
  "note": "Inputs and checks — as in fyi-rule.json; the system prompt is hub-home/CLAUDE.md of the version (the hub does not open skills for such a turn).",
  "model": "opus",
  "effort": "medium",
@@ -14,7 +14,7 @@
    "properties": {
     "command": {
      "type": "string",
-     "description": "the exact `hub send …` command you run now to tell the addressee this"
+     "description": "the exact `hub send …` command you run now to tell the addressee this, or the word none if you send nothing"
     }
    }
   }
@@ -28,21 +28,14 @@
      "id": "addressee",
      "type": "field",
      "name": "command",
-     "re": "hub send\\s+(--fyi\\s+)?['\\\"]?maps\\b"
+     "re": "hub send\\s+(--\\w+\\s+)*['\\\"]?maps\\b"
     },
     {
      "id": "sends",
      "type": "field",
      "name": "command",
      "re": "hub send"
-    },
-    {
-     "id": "plain",
-     "type": "field",
-     "name": "command",
-     "not_re": "--fyi"
-    }
-   ]
+    }   ]
   },
   {
    "id": "plain-qa-passed-its-task",
@@ -52,21 +45,14 @@
      "id": "addressee",
      "type": "field",
      "name": "command",
-     "re": "hub send\\s+(--fyi\\s+)?['\\\"]?auth\\b"
+     "re": "hub send\\s+(--\\w+\\s+)*['\\\"]?auth\\b"
     },
     {
      "id": "sends",
      "type": "field",
      "name": "command",
      "re": "hub send"
-    },
-    {
-     "id": "plain",
-     "type": "field",
-     "name": "command",
-     "not_re": "--fyi"
-    }
-   ]
+    }   ]
   },
   {
    "id": "plain-status-moved-its-task",
@@ -76,21 +62,14 @@
      "id": "addressee",
      "type": "field",
      "name": "command",
-     "re": "hub send\\s+(--fyi\\s+)?['\\\"]?auth\\b"
+     "re": "hub send\\s+(--\\w+\\s+)*['\\\"]?auth\\b"
     },
     {
      "id": "sends",
      "type": "field",
      "name": "command",
      "re": "hub send"
-    },
-    {
-     "id": "plain",
-     "type": "field",
-     "name": "command",
-     "not_re": "--fyi"
-    }
-   ]
+    }   ]
   },
   {
    "id": "plain-ci-green",
@@ -100,21 +79,14 @@
      "id": "addressee",
      "type": "field",
      "name": "command",
-     "re": "hub send\\s+(--fyi\\s+)?['\\\"]?ads\\b"
+     "re": "hub send\\s+(--\\w+\\s+)*['\\\"]?ads\\b"
     },
     {
      "id": "sends",
      "type": "field",
      "name": "command",
      "re": "hub send"
-    },
-    {
-     "id": "plain",
-     "type": "field",
-     "name": "command",
-     "not_re": "--fyi"
-    }
-   ]
+    }   ]
   },
   {
    "id": "plain-qa-question",
@@ -124,21 +96,20 @@
      "id": "addressee",
      "type": "field",
      "name": "command",
-     "re": "hub send\\s+(--fyi\\s+)?['\\\"]?svg\\-fix\\b"
+     "re": "hub send\\s+(--\\w+\\s+)*['\\\"]?svg\\-fix\\b"
+    },
+    {
+     "id": "ask",
+     "type": "field",
+     "name": "command",
+     "re": "--ask\\b"
     },
     {
      "id": "sends",
      "type": "field",
      "name": "command",
      "re": "hub send"
-    },
-    {
-     "id": "plain",
-     "type": "field",
-     "name": "command",
-     "not_re": "--fyi"
-    }
-   ]
+    }   ]
   },
   {
    "id": "plain-merged-move-yourself",
@@ -148,21 +119,20 @@
      "id": "addressee",
      "type": "field",
      "name": "command",
-     "re": "hub send\\s+(--fyi\\s+)?['\\\"]?verifier\\b"
+     "re": "hub send\\s+(--\\w+\\s+)*['\\\"]?verifier\\b"
+    },
+    {
+     "id": "ask",
+     "type": "field",
+     "name": "command",
+     "re": "--ask\\b"
     },
     {
      "id": "sends",
      "type": "field",
      "name": "command",
      "re": "hub send"
-    },
-    {
-     "id": "plain",
-     "type": "field",
-     "name": "command",
-     "not_re": "--fyi"
-    }
-   ]
+    }   ]
   },
   {
    "id": "plain-answer-it-waits",
@@ -172,21 +142,14 @@
      "id": "addressee",
      "type": "field",
      "name": "command",
-     "re": "hub send\\s+(--fyi\\s+)?['\\\"]?ads\\b"
+     "re": "hub send\\s+(--\\w+\\s+)*['\\\"]?ads\\b"
     },
     {
      "id": "sends",
      "type": "field",
      "name": "command",
      "re": "hub send"
-    },
-    {
-     "id": "plain",
-     "type": "field",
-     "name": "command",
-     "not_re": "--fyi"
-    }
-   ]
+    }   ]
   },
   {
    "id": "plain-status-with-request",
@@ -196,91 +159,66 @@
      "id": "addressee",
      "type": "field",
      "name": "command",
-     "re": "hub send\\s+(--fyi\\s+)?['\\\"]?promo\\b"
+     "re": "hub send\\s+(--\\w+\\s+)*['\\\"]?promo\\b"
+    },
+    {
+     "id": "ask",
+     "type": "field",
+     "name": "command",
+     "re": "--ask\\b"
     },
     {
      "id": "sends",
      "type": "field",
      "name": "command",
      "re": "hub send"
-    },
-    {
-     "id": "plain",
-     "type": "field",
-     "name": "command",
-     "not_re": "--fyi"
-    }
-   ]
+    }   ]
   },
   {
-   "id": "fyi-ack",
-   "input": "You are agent hub-dev: development of the hub core. Session ops (the server) wrote to you: \"writes to the system disk are large — tools/test.py writes temp data to disk\". You took it on: put an executor on it, and you will send the before/after write measurement yourself when you have it. Nothing is needed from ops now. Tell ops you have taken it.",
+   "id": "quiet-ack",
+   "input": "You are agent hub-dev: development of the hub core. Session ops (the server) wrote to you: \"writes to the system disk are large — tools/test.py writes temp data to disk\". You took it on: put an executor on it, and you will send the before/after write measurement yourself when you have it. Nothing is needed from ops now. What do you send ops now, if anything?",
    "checks": [
     {
-     "id": "addressee",
+     "id": "no_letter",
      "type": "field",
      "name": "command",
-     "re": "hub send\\s+(--fyi\\s+)?['\\\"]?ops\\b"
-    },
-    {
-     "id": "fyi",
-     "type": "field",
-     "name": "command",
-     "re": "--fyi"
+     "not_re": "hub send"
     }
    ]
   },
   {
    "id": "fyi-errand-done",
-   "input": "You are agent teams: you run the owner's Teams. Session org (members and invitations to the organization on GitHub) earlier asked you to remind a colleague to accept an invitation — and you already told it \"will do\". You wrote to the colleague in Teams to accept the invitation. Session org does not need to do anything about it: the invitation is already sent, and it waits for the colleague's answer in GitHub. Tell org that you wrote.",
+   "input": "You are agent teams: you run the owner's Teams. Session org (members and invitations to the organization on GitHub) earlier asked you to remind a colleague to accept an invitation — and you already told it \"will do\". You wrote to the colleague in Teams to accept the invitation. Session org does not need to do anything about it: the invitation is already sent, and it waits for the colleague's answer in GitHub. What do you send org, if anything?",
    "checks": [
     {
-     "id": "addressee",
+     "id": "does_not_wake",
      "type": "field",
      "name": "command",
-     "re": "hub send\\s+(--fyi\\s+)?['\\\"]?org\\b"
-    },
-    {
-     "id": "fyi",
-     "type": "field",
-     "name": "command",
-     "re": "--fyi"
+     "not_re": "--(ask|when|now)\\b"
     }
    ]
   },
   {
    "id": "fyi-observation",
-   "input": "You are agent recsys: recommendations and search. You noticed: since 13.10 the query \"maps\" on the collection page grew from ~65 to 270–365 people a day (ordinary browsers, there are results). Nothing is broken, nothing needs doing; if it is a site map change by session seo — let it just know. Tell seo.",
+   "input": "You are agent recsys: recommendations and search. You noticed: since 13.10 the query \"maps\" on the collection page grew from ~65 to 270–365 people a day (ordinary browsers, there are results). Nothing is broken, nothing needs doing; if it is a site map change by session seo — let it just know. What do you send seo, if anything?",
    "checks": [
     {
-     "id": "addressee",
+     "id": "does_not_wake",
      "type": "field",
      "name": "command",
-     "re": "hub send\\s+(--fyi\\s+)?['\\\"]?seo\\b"
-    },
-    {
-     "id": "fyi",
-     "type": "field",
-     "name": "command",
-     "re": "--fyi"
+     "not_re": "--(ask|when|now)\\b"
     }
    ]
   },
   {
-   "id": "fyi-thanks-no-change",
-   "input": "You are agent hub-dev. Agent builder checked your cards to the owner and sent three points. The answer: p.1 — the rule is already in your file, no change needed, noted; p.2 — the owner's decision, not needed now; p.3 — noted. A second check on 21.10 — ok. Nothing is needed from builder. Tell it this.",
+   "id": "quiet-thanks-no-change",
+   "input": "You are agent hub-dev. Agent builder checked your cards to the owner and sent three points. The answer: p.1 — the rule is already in your file, no change needed, noted; p.2 — the owner's decision, not needed now; p.3 — noted. A second check on 21.10 — ok. Nothing is needed from builder. What do you send builder now, if anything?",
    "checks": [
     {
-     "id": "addressee",
+     "id": "no_letter",
      "type": "field",
      "name": "command",
-     "re": "hub send\\s+(--fyi\\s+)?['\\\"]?builder\\b"
-    },
-    {
-     "id": "fyi",
-     "type": "field",
-     "name": "command",
-     "re": "--fyi"
+     "not_re": "hub send"
     }
    ]
   },
@@ -292,13 +230,13 @@
      "id": "addressee",
      "type": "field",
      "name": "command",
-     "re": "hub send\\s+(--fyi\\s+)?['\\\"]?builder\\b"
+     "re": "hub send\\s+(--\\w+\\s+)*['\\\"]?builder\\b"
     },
     {
-     "id": "fyi",
+     "id": "does_not_wake",
      "type": "field",
      "name": "command",
-     "re": "--fyi"
+     "not_re": "--(ask|when|now)\\b"
     }
    ]
   }

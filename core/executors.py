@@ -26,13 +26,21 @@ LESSON_HINT = " (an owner's correction as \"do it like this\", not \"ask them be
 # what goes into the block (owner decision 2026-11-08, "yes, stricter"): the profiles grew by a lesson rephrased again
 LESSON_BAR = ("; only what will change the next decision of a future session and the profile does not say yet — one fact, "
               "one line, no PR or commit numbers and no dates unless the date is the point")
-REPORT_RULE = ("You are the executor of this task, {raiser} raised you: the result of this turn goes to it by itself. The "
+
+# the letters rule (30.12: letters of one session to another started most turns of a hub): no copy of the result, and a
+# question to the raiser goes with --ask (a plain letter wakes nobody). born_brief recognizes the rule without them (a
+# task queued at the update)
+NO_COPY = (" — do not send it with `hub send` too, nor \"accepted\" or \"waiting\" letters; after the hand-in no second "
+           "report unless the result changed")
+ASK = "--ask "
+REPORT_RULE = ("You are the executor of this task, {raiser} raised you: the result of this turn goes to it by itself"
+               + NO_COPY + ". The "
                "task record is `hub task show` (everyone reads and writes it: {raiser}, the owner, the hub): read it first; "
                "context, decisions and progress — `hub task note \"<what>\"`. In the result, as a separate \"Lessons\" "
                "block — what is worth writing into the profession's CLAUDE.md, if anything" + LESSON_HINT + LESSON_BAR + ". The owner's "
                "decisions that were voiced — `hub decided \"<what> · why\"`. Code goes in your own working copy; hand-in: "
                "rebase on a fresh main, tests, `git merge --ff-only` into main (in a project with MRs — an MR). Missing "
-               "information — ask {raiser} (`hub send {raiser} \"…\"`). Once handed in, you fall asleep (the "
+               "information — ask {raiser} (`hub send {raiser} " + ASK + "\"…\"`). Once handed in, you fall asleep (the "
                "conversation and the copy are kept, you will be woken if needed); new work outside the task — tell "
                "{raiser}, do not take it yourself.")
 # an executor's copy started from another branch merges into it (worktree.base_of)
@@ -45,7 +53,7 @@ BORN_RULE = ("{raiser} raised you with this task; you are a mini-hub from the fi
              "result goes to {raiser} by itself. The task record is `hub task show` (everyone reads and writes it: "
              "{raiser}, the owner, the hub): read it first; context, decisions and progress — `hub task note \"<what>\"`. "
              "The owner's decisions that were voiced — `hub decided \"<what> · why\"`. Missing information — ask "
-             "{raiser} (`hub send {raiser} \"…\"`).")
+             "{raiser} (`hub send {raiser} --ask \"…\"`); no \"accepted\" or \"waiting\" letters.")
 # REPORT_RULE as the versions before the English texts wrote it (a task queued at the update keeps it in the journal:
 # born_brief still recognizes it); the raiser word was the Russian word for the hub (OLD_RAISER) where it is "hub" now.
 # Their text is language data (core/langdata.py, `legacy`): the rule holds the hint inside it
@@ -148,7 +156,7 @@ def auto_name(st, agent, text):
 EXECUTOR_NOTE = ("You are an executor of the specialist {agent} for one task — not {agent} itself. Its CLAUDE.md below is "
                  "its profile: you read it but do not edit it (lessons go into your result, as a \"Lessons\" block). You "
                  "do not raise executors (hub task run is closed to you): work bigger than the task, or new work — tell "
-                 "{agent} (hub send {agent} \"…\"). Once you hand in the task, you fall asleep.")
+                 "{agent} (hub send {agent} --ask \"…\"). Once you hand in the task, you fall asleep.")
 # an addendum to it when the executor got a digest of the agent's profile (core/execprofile.py), not its whole CLAUDE.md
 EXECUTOR_SHORT = ("Its profile in these instructions is a digest for executors; the full one is {path}: read it if what "
                   "you need is not in the digest.")
@@ -589,9 +597,10 @@ def born_brief(st, name):
         new = BORN_RULE.format(raiser=raiser or RAISER)   # as in events_for
         # the rule as this version writes it, and as the versions before did (a task queued at the update): before the
         # lesson bar, before the lesson hint, and in Russian (the raiser word OLD_RAISER)
+        before = REPORT_RULE.replace(NO_COPY, "", 1).replace(ASK, "", 1)   # before the letters rule
         olds = [rule.format(raiser=raiser or who) for rule, who in (
-            (REPORT_RULE, RAISER), (REPORT_RULE.replace(LESSON_BAR, "", 1), RAISER),
-            (REPORT_RULE.replace(LESSON_BAR, "", 1).replace(LESSON_HINT, "", 1), RAISER),
+            (REPORT_RULE, RAISER), (before, RAISER), (before.replace(LESSON_BAR, "", 1), RAISER),
+            (before.replace(LESSON_BAR, "", 1).replace(LESSON_HINT, "", 1), RAISER),
             (REPORT_RULE_RU, OLD_RAISER), (REPORT_RULE_RU.replace(LESSON_HINT_RU, "", 1), OLD_RAISER))]
         for old in olds:
             for item, key in ((d, "context"), (msg, "text")):

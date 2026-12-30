@@ -12,7 +12,7 @@ from core.machines import SLEEP
 from core.modules import NAME as _MODULE_NAME
 
 # one rule for opening, removing and stopping sessions - and one reason (06.10: removal got "the hub opens new sessions")
-HUB_OR_OWNER = T("core.guards.hub_or_owner", "the hub or the owner does this — ask the hub: hub send hub \"…\"")
+HUB_OR_OWNER = T("core.guards.hub_or_owner", "the hub or the owner does this — ask the hub: hub send hub --ask \"…\"")
 OWNER_WORD = T("core.guards.owner_word", "this is the owner's word")
 OWNER_CHANNELS = ("web", "cli", "telegram")  # owner channels (the page, the CLI outside sessions, his Telegram); not sessions
 # and a module handler serving an owner's request (Module API: the page passes the module X-Hub-Owner) - channel mod:<name>
@@ -174,7 +174,7 @@ def from_hub_owner_or_raiser(st, request):
                                                   and not request.get("_backlog")):
         return None
     return T("core.guards.hub_owner_or_raiser", "the hub or the owner does this (for one's own executor — also whoever "
-             "raised it) — ask the hub: hub send hub \"…\"")
+             "raised it) — ask the hub: hub send hub --ask \"…\"")
 
 
 REVIVABLE = ("removed", "closed", "failed")   # the states `hub session revive` brings back (bin/hub)
@@ -247,7 +247,7 @@ def answers_permission(st, data):
     if data.get("channel") == "session" and data.get("_raised_by") and data.get("sender") == data["_raised_by"]:
         return None
     return T("core.guards.permission_answer", "a session's permission is answered by the owner, the hub or whoever "
-             "raised this executor — ask the hub: hub send hub \"…\"")
+             "raised this executor — ask the hub: hub send hub --ask \"…\"")
 
 
 def from_owner(st, data):

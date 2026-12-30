@@ -27,7 +27,7 @@ not named ("we need an app icon"); expected: the tool is called first.
 
 `hub session new <name> --cwd <dir> --agent --about "<what it does>" --icon <emoji>` (a request to the hub; it raises
 it). Skills — yours to find, install and grant (section 3a); an MCP or access the catalog does not have — ask the hub
-(`hub send hub`). Not `hub tools request` in its name. In its `CLAUDE.md` (path — in `hub status`, its profile) — briefly: area, where things are, decision
+(`hub send hub` with `--ask`). Not `hub tools request` in its name. In its `CLAUDE.md` (path — in `hub status`, its profile) — briefly: area, where things are, decision
 rules from step 1. In the owner's language. No diary and no tasks. Its tools section: a line per granted skill or MCP,
 "task like X: first step Skill Y". A bare name in a list is not enough: on a task that doesn't name it the model skips
 it. Write the lines yourself (an agent's own line puts the tool after its own step); a tool that fits none of its tasks
@@ -85,7 +85,7 @@ Claude conversation does not run on Codex — build it again.
 
 ## 5. Hand over
 
-All cases green — `hub send hub "agent <name> is ready: area…, cases…"`; to the owner — as the turn result: what it can
+All cases green — `hub send hub "agent <name> is ready: area…, cases…"` with `--ask`; to the owner — as the turn result: what it can
 do, what it brings to them, how it was checked. The agent then learns by itself (the core asks it to keep its
 `CLAUDE.md`).
 

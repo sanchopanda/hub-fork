@@ -81,8 +81,8 @@ VIA = T("core.deputyroute.via",
         "Route {route}: ask {name} through your channel ({address}) — a work question on the owner's task (they are "
         "away and named {name} their deputy for «{zone}»). Start your message with [{route}] and send this text as it "
         "is:\n{text}\nTheir answer, word for word: hub answer {session} --card {qid} --route {route} --from \"{name}\" "
-        "--msg <the id of their message> \"<their words>\". A question back from them — hub send {session} \"[{route}] "
-        "…\". Cannot reach them — hub question route {qid} --owner.")
+        "--msg <the id of their message> \"<their words>\". A question back from them — hub send {session} --ask "
+        "\"[{route}] …\". Cannot reach them — hub question route {qid} --owner.")
 # to the session that asked
 REPLY = T("core.deputyroute.reply",
           "Reply on {qid} from {name} ({via}), the owner's deputy for «{zone}»{nope}: «{words}». It is {name}'s word, "
@@ -115,7 +115,7 @@ ROUTED_WHO = T("core.deputyroute.routed_who",
                "The deputy's answer comes as «Reply on {qid} from {name}»; «The user's answer to question {qid}» is the "
                "owner himself, not {name}.")
 BACK_BUS = T("core.deputyroute.back_bus", " in the thread: hub send liaison --to {hub} --thread {thread} \"…\"")
-BACK_VIA = T("core.deputyroute.back_via", ": hub send {session} \"[{route}] …\"")
+BACK_VIA = T("core.deputyroute.back_via", ": hub send {session} --ask \"[{route}] …\"")
 VOID = T("core.deputyroute.void", "{name}'s reply on {qid} is no longer a ground: {why}. Do not act on it; the card is "
                                   "the owner's.")
 GONE_ANEW = T("core.deputyroute.gone_anew",

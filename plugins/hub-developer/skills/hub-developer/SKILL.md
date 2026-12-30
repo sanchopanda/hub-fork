@@ -53,8 +53,8 @@ A page change, a theme, their own process — often a **plugin** (`EXTENDING.md`
 `hub-plugin-<name>`, in a catalog pinned to its commit (`hub marketplace validate`). Git hubs: updates merge the shared
 `origin/main` into the local `main` hourly, run tests, restart when free; now — `hub update`.
 - **A conflict** with personal edits — merge `origin/main` keeping the edit's meaning, tests, commit, `hub send hub
-  "restart the whole hub: merged the update"`. **Uncommitted edits** in the way — commit or remove, then `hub update`.
+  "restart the whole hub: merged the update"` with `--ask`. **Uncommitted edits** in the way — commit or remove, then `hub update`.
 - **Red tests** — rolled back; often a personal edit against new code: port it, keeping its meaning. Never change a
   release test to make it pass or drop their edit silently: say what differs, let them decide; a release bug — a PR.
 Chrome for e2e tests, or the Dock blinks on updates — `chrome-for-tests.md` here. Page/Telegram only —
-`hub restart web telegram`; the core — `hub send hub "restart the whole hub: <why>"`. No `kill`/`pkill` by pattern.
+`hub restart web telegram`; the core — `hub send hub "restart the whole hub: <why>"` with `--ask`. No `kill`/`pkill` by pattern.

@@ -11,8 +11,8 @@ State — only from the core: `hub status` (or `hub status --json`). Don't infer
 
 ```
 hub session new <name> [--cwd <project dir>] [--mode auto|default]   # bypassPermissions; no --cwd — its own folder
-hub send <name> [--fyi] "<text>"   # a message, not a task; --fyi — changes none of its next steps (an ack, a note):
-                                   # no wake; a review/CI result, its task's status, an answer it waits for — without it
+hub send <name> [--ask|--when E] "<text>" # a plain one never wakes: rides with its next turn; --ask wakes: a task,
+                                   # question, breakage; --when: delivered on dN, runN, name:idle, HH:MM; no acks
 hub session close <name>      # put to sleep: the session hands over (HANDOFF-DONE), then sleeps; talk and set stay
 hub session wake|reload <name>  # wake with the same conversation | anew once free (MCP didn't connect)
 hub session effort|model <name> high|opus  # struggling — higher level (low…max) or model; cwd <name> <dir> — move
@@ -22,7 +22,7 @@ hub session icon <name> <emoji>|--clear   # own icon in the list; while set, `ro
 hub layout [move <name> <group>|none | ungroup <group> | reset]  # list groups; none — outside groups; reset — "Reset"
 ```
 
-A sleeping session wakes by itself when written to (`hub send` without `--fyi`) and when you call `hub session new` with
+A sleeping session wakes by itself when written to with `--ask` (a plain one waits) and when you call `hub session new` with
 its name: a wake with the same conversation, not a new session. A finished executor doesn't: messages go to whoever
 raised it; you or the owner wake it (`hub session wake <name> "<what>"`). Who a message is from — the label `[hub:mN
 …]`. `close` is refused with a reason while a turn runs, there's a question to the owner, an open task or a queue.

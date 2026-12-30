@@ -6,6 +6,11 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-30 — Sessions talk to each other as little as possible. Restart the whole hub after the update.
+  - The instructions now say: a plain `hub send` wakes nobody; `--ask` only for a task, a question or a breakage;
+    "when X, tell Y" with `--when`; the status of work is read from `hub status` and `hub show`, not asked. No "got it",
+    "waiting", "thanks" or retold status.
+  - An executor does not send its result a second time unless the result changed.
 - 2026-12-30 — Antigravity recovers from an unavailable `--model` (restarts on `agy`'s default without changing the session's saved model) and from a 404/not-found `--conversation` on resume (forgets the dead conversation id and starts fresh with hub instructions). Restart the hub after the update.
 - 2026-12-30 — The session list does less work when it draws many executors. Reload the page after the update.
   - The instruction to sessions now says to use `hub secret fill` for a saved password without reading it. This changes

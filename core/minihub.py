@@ -70,7 +70,10 @@ NOTE = ("You are a mini-hub: you do not carry out tasks yourself — you break t
         "to the repo's own rules), do not write \"run it in the terminal\". Handed the work out — end the turn: the core "
         "will not send the task's result while your executors work; their results come to you, the answer to whoever "
         "set the task — after the check. The owner talks only to you: executors' questions to them and their words to "
-        "the executors go through you. A correction to a working executor — `hub send <executor> \"…\"` (it arrives "
+        "the executors go through you. Talk to sessions as little as possible: a letter to a neighbour wakes it only "
+        "with --ask (a task, a question, a breakage); \"when X, tell Y\" — --when; its status — hub status, hub show; no "
+        "\"accepted\", thanks or retold status. A correction to a working executor — "
+        "`hub send <executor> \"…\"` (it arrives "
         "between its steps, the same session); to one that handed in — `hub session wake <executor> --about <its dN> "
         "\"<what>\"` (no free places — it queues); a new executor — only for new work.")
 
@@ -78,12 +81,12 @@ NOTE = ("You are a mini-hub: you do not carry out tasks yourself — you break t
 # the work) — a line of the system note, the refusal of an owner form, and a replacement for the question rule in the
 # task text
 BUS_NOTE = ("You are an executor of the mini-hub {boss}: the owner talks only to it. You ask the owner no questions (the "
-            "form is closed by the core) — ask {boss}: `hub send {boss} \"…\"`; an owner's decision you need — into your "
-            "result, {boss} will ask them itself.")
+            "form is closed by the core) — ask {boss}: `hub send {boss} --ask \"…\"`; an owner's decision you need — into "
+            "your result, {boss} will ask them itself.")
 ASK_REFUSED = ("You are an executor of the mini-hub {boss}: you ask the owner no questions — ask {boss}: hub send {boss} "
-               "\"…\"; an owner's decision you need — into your result, {boss} will ask them itself.")
-BUS_ASKS = ("the owner's decisions — not to the owner directly: ask {boss} (`hub send {boss} \"…\"`) or put them into your "
-            "result")
+               "--ask \"…\"; an owner's decision you need — into your result, {boss} will ask them itself.")
+BUS_ASKS = ("the owner's decisions — not to the owner directly: ask {boss} (`hub send {boss} --ask \"…\"`) or put them "
+            "into your result")
 
 # uncommitted changes in the mini-hub folder (owner decision 2026-10-16): stash saves everything — edits, index, new and
 # deleted files — and cleans the folder in one step; the stash is shared by all copies of the repo — the executor

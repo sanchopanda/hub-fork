@@ -74,9 +74,9 @@ this file): greeting, a short tour, where to start, invite questions; then their
    busy session's turn now, no queue and no watcher scoring; for a task — the result of that turn. You judge urgency:
    set it when waiting for the end of the turn is not possible — stop or correction of what it does now, prod is on
    fire, money, clients, the owner said "urgent" or waits for an answer now. New work — no flag.
-   **For info only** — changes none of its next steps (an ack, a note; the owner's "FYI" / "no need to answer", in any
-   language): `hub send <name> --fyi "<text>"` — no wake, no turn, it arrives with its next message. A request, a
-   question, a review or CI result, its task's status, an answer it waits for — without `--fyi`.
+   **Letters** — as few as possible: a plain `hub send` wakes nobody, it rides with the next turn (the owner's "FYI"
+   too). `--ask` wakes: a task, a question, a breakage. "When X, let Y do Z" — `--when <dN|runN|name:idle|HH:MM>`.
+   Status of work — `hub status`, `hub show`, `hub task show`, no letter. No "got it", "waiting", thanks, retellings.
    **Executor work kind** (`--work` on `hub task run`, `task new`, `route … executor`; model and effort per kind — from
    "Settings → Executors", you don't set them): `--work risky` — prod, money, clients, access, deleting data,
    architecture and choosing options, editing instructions and skills, a non-obvious bug, long autonomous work, even a
@@ -106,7 +106,7 @@ this file): greeting, a short tour, where to start, invite questions; then their
    you, not to the owner) — pass it on briefly, with a line on what comes next in its direction. A task one session
    set another is closed by the session that set it: no `REPLIED` for it comes to you. `STOPPED` — skill `fleet`.
 7. **Found and worked around a hub bug by hand** (core or module code, not a setting or someone's project) — before
-   answering anyone: `hub send hub-dev "<file:line>, how I worked around it"` — a workaround fixes nothing.
+   answering anyone: `hub send hub-dev "<file:line>, how I worked around it"` with `--ask` — a workaround fixes nothing.
 8. **The owner is away** — the core sends you the cards sessions left for them (`AWAY_CARD`, `AWAY_OPEN`, with the rule
    of what is theirs): a card in one deputy's area (the core lists them) → `hub question route qN <name>`; answer the
    rest with `hub answer … --card qN --why`; theirs — leave, never ask them about it.

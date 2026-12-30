@@ -633,7 +633,7 @@ CHECK_TIMEOUT = T("core.schedule.check_timeout", "timeout")
 CHECK_CODE = T("core.schedule.check_code", "code {code}")
 ITS_OUTPUT = T("core.schedule.its_output", "Its output:")
 SYSTEM_CHECK_BROKEN = T("core.schedule.system_check_broken", "The precheck of system job {id} failed ({why}) — its code is "
-                        "in the core, a command cannot fix it: pass the output to {dev} (`hub send {dev} \"…\"`). Until "
+                        "in the core, a command cannot fix it: pass the output to {dev} (`hub send {dev} --ask \"…\"`). Until "
                         "it is fixed there will be no more reminders — the page shows this in red.")
 CHECK_BROKEN = T("core.schedule.check_broken", "The precheck `{check}` failed ({why}; 0 — nothing new, 3 — news) — check "
                  "it yourself and fix it (hub schedule add --id {id} … --check)")

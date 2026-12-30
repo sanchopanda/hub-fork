@@ -382,7 +382,7 @@ SESSION["refusals"] = {
                      "the session is removed — bring it back with its conversation: hub session revive {name} (the hub or the "
                      "owner; an executor — also whoever raised it)"),
         "asleep": T("core.machines.resume_asleep",
-                    "the session is asleep — it continues with the next message to it: hub send {name}"),
+                    "the session is asleep — it continues with the next message to it: hub send {name} --ask"),
         "held": T("core.machines.resume_held",
                   "the session is with the owner in the terminal — it continues when they give it back")},
 }

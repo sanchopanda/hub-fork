@@ -14,7 +14,7 @@ compaction summary. Its cleanup list at the end is yours, before the next slice:
 merge duplicates, close stale tasks.
 
 **One repo.** `hub direction where <slug>` — the direction's repo. Your folder is not it — stop and write to the hub
-(`hub send hub "…"`): don't work in another copy.
+(`hub send hub "…"` with `--ask`): don't work in another copy.
 
 ## Write as you go, not at the end
 
