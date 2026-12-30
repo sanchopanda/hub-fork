@@ -6,6 +6,9 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-30 — The session list does less work when it draws many executors. Reload the page after the update.
+  - The instruction to sessions now says to use `hub secret fill` for a saved password without reading it. This changes
+    the instruction, not the permissions granted to a session. Mac system passwords, Touch ID and phone codes stay with you.
 - 2026-12-27 — A password of your proxy no longer goes into what the hub starts. Restart the whole hub after the update.
   - If the `env` of your Claude Code settings (or of the hub's service) has `HTTPS_PROXY=https://login:password@host`,
     sessions, schedule jobs, `hub run` and the hub's parts now get `http://…@127.0.0.1:<port>` in its place: a small local
