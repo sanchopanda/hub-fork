@@ -1,6 +1,7 @@
 // The session list on the left: working ones on top, sleeping and failed ones in a collapsed group; search with ⌘K.
 import { $, el, icon, elapsed, ago, avatarNode, dayTime, lookSig, placeNodes, chevron } from "./dom.js";
 import { S, isRunner, resting, crewOf, crewNote, hubLabel, sessionLabel, sessionName, sessionOf } from "./state.js";
+import { nestedBy } from "./nested.js";
 import { askRemove, confirmDlg, go } from "./dialogs.js";
 import { account, post } from "./api.js";
 import { renderLimbar } from "./limbar.js";
@@ -55,6 +56,7 @@ const parentOf = (s) => {
   }
   return up ? null : top;   // a cycle or a chain longer than five — to the top level, as before
 };
+const { kidsOf, kidsOfAll } = nestedBy(parentOf);
 const hubName = () => (S.snap.sessions.find((x) => x.kind === "hub") || {}).name;
 export const avatar = (s) => (s.kind === "hub" ? s.icon || "🧠" : isAgent(s) ? s.icon || "🤖" : isDirection(s) ? s.icon || "🧭" : s.icon || "");   // icon may also be the session's own (own_icon)
 // the group by session kind — where it lands until it is dragged elsewhere (new sessions land here too)
@@ -175,7 +177,7 @@ function group(g, rows, forks = [], total = rows.length) {
   box.dataset.g = g.id;
   // a group collapses as a whole; when collapsed it shows a dot if anyone in it (executors included) waits for you or
   // sent something new; the state is remembered between visits
-  const all = rows.concat(forks.filter((f) => rows.some((r) => r.name === parentOf(f))));
+  const all = rows.concat(kidsOfAll(rows, forks));
   const bare = g.id === NONE.id;   // outside groups — rows on top, with no heading
   const shut = !bare && (searchMatches ? searchShut.has("g:" + g.id) : !isOpen(g.id));   // folded ones — by id (fold.js), shared with plugins (1.31)
   const hw = el("div", "sgroup-hw");
@@ -214,7 +216,7 @@ function group(g, rows, forks = [], total = rows.length) {
     sh.type = "button";
     sh.setAttribute("aria-expanded", String(open));
     sh.append(chevron(open), el("span", "gt", sg.title), countBadge(sg.rows.length));
-    if (!open) foldDot(sh, sg.rows.concat(forks.filter((f) => sg.rows.some((r) => r.name === parentOf(f)))));
+    if (!open) foldDot(sh, sg.rows.concat(kidsOfAll(sg.rows, forks)));
     sh.addEventListener("click", () => { foldClick("g:" + id, id, !open); renderList(); });
     if (sg.project) {   // a project (projects.js): its menu — the model window, rename, archive
       const hw = el("div", "sgroup-hw"), more = el("button", "gmore");
@@ -247,7 +249,7 @@ function foldDot(h, all) {
 // top-level rows with their executors below; mark is "s" (drag and drop, groups) or "m" (row menu only)
 function rowsInto(ul, rows, forks, mark) {
   for (const s of rows) {
-    const all = forks.filter((f) => parentOf(f) === s.name);
+    const all = kidsOf(s, forks);
     // in "Now" the rows under a parent are all the busy ones, exactly those in the counter (selected by awake, once in
     // buildList): expanding only those that need you while keeping the working ones in the counter gave a counter of
     // "3" with one visible row, and the number of rows changed with every "read / opened / waiting"
@@ -804,7 +806,7 @@ function buildList() {
   const by = {};
   for (const s of top) (by[place.get(s.name)] ||= []).push(s);
   const rested = by.rest || [];
-  const restKids = forks.filter((f) => rested.some((r) => r.name === parentOf(f)));
+  const restKids = kidsOfAll(rested, forks);
   const list = $("list");
   const wasOpen = restOpen(!!list.querySelector("details")?.open, q ? "?" + q : rested.concat(restKids).some((s) => s.name === S.selected) ? S.selected : null);
   // the hub goes first among rows outside groups, until it is moved

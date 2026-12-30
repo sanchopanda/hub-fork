@@ -2,6 +2,7 @@
 redraw makes is garbage until the browser collects it: a tab of a big hub left open for a day held a gigabyte of it. So a
 redraw makes nothing nobody sees, and what the page keeps does not grow with the hub's size."""
 import base64
+import json
 import os
 import time
 import unittest
@@ -31,6 +32,35 @@ class PageMemory(PageInChrome):
             self.ev("session.started", n, session_id=f"s-{n}")
             self.ev("session.close_requested", n, retire=True)
             self.ev("session.exited", n, why="sleep")
+
+    def test_list_redraw_limits_executor_scans(self):
+        rows = 60
+        for i in range(rows):
+            for name, extra in ((f"lead-{i}", {}), (f"exec-{i}", {"executor": True, "raised_by": f"lead-{i}", "about": "a task"})):
+                self.ev("session.requested", name, session_id=f"s-{name}", cwd="/w", **extra)
+                self.ev("session.started", name, session_id=f"s-{name}")
+        count = ("import('/static/js/state.js').then((m) => { let n = 0; const was = {}; for (const k of ['filter', 'some', 'find']) {"
+                 " const o = was[k] = Array.prototype[k]; Array.prototype[k] = function (f, ...r) { return this.length > 9 && this[0]?.session_id"
+                 " ? o.call(this, (...a) => { n++; return f(...a); }, ...r) : o.call(this, f, ...r); }; }"
+                 " try { m.render(); } finally { Object.assign(Array.prototype, was); } window.__visits = n; }), 1")
+        shots = os.environ.get("HUB_TEST_SHOTS")
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/"},
+                        {"until": f"document.querySelectorAll('#list .has-forks').length === {rows}", "ms": 15000},
+                        *([{"shot": os.path.join(shots, f"sidebar-{width}.png"), "width": width, "height": 900}
+                           for width in (390, 1300)] if shots else []),
+                        {"eval": count}, {"until": "window.__visits > 0"}, {"eval": "window.__visits"},
+                        {"eval": "document.querySelectorAll('#list .has-forks').length"})
+        if shots:
+            timing = ("import('/static/js/state.js').then((m) => { window.__sidebarTimes = []; for (let i = 0; i < 5; i++) {"
+                      " const start = performance.now(); m.render(); window.__sidebarTimes.push(performance.now() - start); } }), 1")
+            measured = self.page({"eval": timing}, {"until": "window.__sidebarTimes?.length === 5"}, {"eval": "window.__sidebarTimes"})
+            self.assertTrue(measured[1]["until"])
+            with open(os.path.join(shots, "redraw.json"), "w", encoding="utf-8") as f:
+                json.dump({"milliseconds": measured[2]["eval"], "visits": got[-2]["eval"]}, f)
+        self.assertTrue(got[1]["until"])
+        self.assertTrue(got[-3]["until"])
+        self.assertEqual(got[-1]["eval"], rows)
+        self.assertLess(got[-2]["eval"], rows * rows)
 
     def test_the_folded_group_of_sleeping_sessions_builds_no_rows(self):
         self.fleet()
