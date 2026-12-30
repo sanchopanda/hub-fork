@@ -1,15 +1,15 @@
 {
  "channels": {
   "stable": {
-   "version": "1.14.17",
-   "commit": "d9595c2e731a91de02df0336f7491c508e1df2cd",
+   "version": "1.14.18",
+   "commit": "1c04f43322ee2b754df1b7808a65f266f7665872",
    "runtime_min": 1,
-   "notes": "- A password of an https proxy no longer goes into what the Hub starts: sessions, schedule jobs, `hub run` and the Hub's parts get a local relay on 127.0.0.1 instead.\n- Nothing to turn on; proxies without a login and `NO_PROXY` stay as they are.\nRestart the whole Hub after updating. To roll back, return to v1.14.16 and restart the whole Hub.",
-   "published_at": "2026-12-28T07:03:08Z",
+   "notes": "- The session list does less work when it draws many executors. Reload the page after the update.\n- The instruction to sessions says to use hub secret fill without reading a saved password. This changes instructions, not permissions. Mac system passwords, Touch ID and phone codes stay with the owner.",
+   "published_at": "2026-12-30T17:17:38Z",
    "layer": {
-    "url": "/v1/layer/code-1.14.17-open.tar.gz",
-    "sha256": "24d8d3ba876f0a217859cbb50d0126c26f666c3f6f01356af48c9e63e4bcfede",
-    "size": 17571817
+    "url": "/v1/layer/code-1.14.18-open.tar.gz",
+    "sha256": "ce9f491cf94edf4d047e4827e54e25d9094b90335e399be22163d2d38a35ded1",
+    "size": 17572135
    }
   }
  },
