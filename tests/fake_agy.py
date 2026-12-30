@@ -64,6 +64,21 @@ if MODE == "noauth":
     out({"event": "result", "result": {"conversation_id": conv, "status": "ERROR", "response": "",
                                        "error": "authentication failed or timed out", "duration_seconds": 0.1}})
     sys.exit(1)
+if MODE in ("bad_model", "bad_model_and_not_found") and "--model" in sys.argv:
+    bad = sys.argv[sys.argv.index("--model") + 1]
+    err = (f'invalid model selection (--model "{bad}" --effort ""): '
+           f'model {bad} is not recognized as a known model or custom model in settings\n'
+           'Available models:\n  Gemini Helium (Medium)\n  Gemini Hydrogen (Medium)')
+    sys.stderr.write("error: " + err + "\n")
+    out({"event": "result", "result": {"conversation_id": "", "status": "ERROR", "response": "",
+                                       "error": err, "duration_seconds": 0.1, "num_turns": 0}})
+    sys.exit(1)
+if MODE in ("not_found_resume", "bad_model_and_not_found") and "--conversation" in sys.argv:
+    err = f'conversation "{conv}" not found'
+    sys.stderr.write("error: " + err + "\n")
+    out({"event": "result", "result": {"conversation_id": conv, "status": "ERROR", "response": "",
+                                       "error": err, "duration_seconds": 0.1, "num_turns": 0}})
+    sys.exit(1)
 out({**events[0], "conversation_id": conv})
 for line in sys.stdin:
     msg = json.loads(line)
@@ -77,6 +92,13 @@ for line in sys.stdin:
     if MODE == "crash":
         sys.stderr.write("fatal: something broke\n")
         sys.exit(3)
+    if MODE == "not_found_404_turn" and "--conversation" in sys.argv:
+        sys.stderr.write(
+            'error: NOT_FOUND (code 404): Requested entity was not found.\n'
+            'AGY_ERROR: {"short_error":"NOT_FOUND (code 404): Requested entity was not found.",'
+            '"status":"NOT_FOUND","error_code":404,"code_kind":"http","retryable":false}\n'
+        )
+        sys.exit(1)
     if MODE == "quota":
         out({"event": "result", "result": {"conversation_id": conv, "status": "ERROR", "response": "",
                                            "error": "429 RESOURCE_EXHAUSTED: quota resets in 35m32s",

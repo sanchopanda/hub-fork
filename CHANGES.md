@@ -6,6 +6,7 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-30 — Antigravity recovers from an unavailable `--model` (restarts on `agy`'s default without changing the session's saved model) and from a 404/not-found `--conversation` on resume (forgets the dead conversation id and starts fresh with hub instructions). Restart the hub after the update.
 - 2026-12-30 — The session list does less work when it draws many executors. Reload the page after the update.
   - The instruction to sessions now says to use `hub secret fill` for a saved password without reading it. This changes
     the instruction, not the permissions granted to a session. Mac system passwords, Touch ID and phone codes stay with you.

@@ -72,6 +72,19 @@ class Remember:
             json.dump(known, f)
         os.replace(self.path + ".tmp", self.path)
 
+    def forget(self, session_id):
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                known = json.load(f)
+        except (OSError, ValueError):
+            return
+        if not isinstance(known, dict) or session_id not in known:
+            return
+        known.pop(session_id, None)
+        with open(self.path + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(known, f)
+        os.replace(self.path + ".tmp", self.path)
+
 
 def one_line(text, limit=300):
     """An error as one line of the feed: no secrets that look like keys, no line breaks, cut."""

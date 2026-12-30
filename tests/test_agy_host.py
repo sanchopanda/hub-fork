@@ -556,6 +556,72 @@ class Agy(unittest.TestCase):
         self.assertEqual(problem("", "error"), "Antigravity: error")
         self.assertNotIn("sk-abcdefghijklmnop1234", problem("api key=sk-abcdefghijklmnop1234 refused"))
 
+    def test_unavailable_model_falls_back_without_model_flag_and_delivers_turn(self):
+        with mock.patch.dict(os.environ, {"FAKE_AGY_MODE": "bad_model"}):
+            h = self.host()
+            self.spawn(h, model="agy/gemini-4-neon", effort="medium")
+            got = self.turn(h, "[hub:m1] Say pong", message="m1")
+        result = next(x[2] for x in got if x[0] == "turn.result")
+        self.assertFalse(result["is_error"])
+        self.assertEqual(result["text"], "pong")
+        argvs = [x["argv"] for x in self.logged(want=2) if "argv" in x]
+        self.assertIn("gemini-4-neon-medium", argvs[0])
+        self.assertNotIn("--model", argvs[1])
+
+    def test_resume_conversation_not_found_forgets_id_and_starts_fresh_with_instructions(self):
+        from hosts import native
+        native.Remember(self.state, "a", "agy-conversations.json").put("sid-a", "conv-gone-404")
+        with mock.patch.dict(os.environ, {"FAKE_AGY_MODE": "not_found_resume"}):
+            h = self.host()
+            self.spawn(h, resume=True)
+            got = self.turn(h, "[hub:m2] continue", message="m2")
+        result = next(x[2] for x in got if x[0] == "turn.result")
+        self.assertFalse(result["is_error"])
+        self.assertEqual(result["text"], "pong")
+        argvs = [x["argv"] for x in self.logged(want=2) if "argv" in x]
+        self.assertIn("--conversation", argvs[0])
+        self.assertIn("conv-gone-404", argvs[0])
+        self.assertNotIn("--conversation", argvs[1])
+        reads = [x["read"]["message"]["content"] for x in self.logged() if "read" in x]
+        self.assertIn("<hub-instructions>", reads[-1])
+        saved = native.Remember(self.state, "a", "agy-conversations.json").get("sid-a")
+        self.assertTrue(saved and saved != "conv-gone-404")
+
+    def test_resume_http_404_on_turn_forgets_id_and_retries_fresh(self):
+        from hosts import native
+        native.Remember(self.state, "a", "agy-conversations.json").put("sid-a", "conv-http-404")
+        with mock.patch.dict(os.environ, {"FAKE_AGY_MODE": "not_found_404_turn"}):
+            h = self.host()
+            self.spawn(h, resume=True)
+            got = self.turn(h, "[hub:m3] continue", message="m3")
+        result = next(x[2] for x in got if x[0] == "turn.result")
+        self.assertFalse(result["is_error"])
+        self.assertEqual(result["text"], "pong")
+        argvs = [x["argv"] for x in self.logged(want=2) if "argv" in x]
+        self.assertIn("conv-http-404", argvs[0])
+        self.assertNotIn("--conversation", argvs[1])
+        reads = [x["read"]["message"]["content"] for x in self.logged() if "read" in x]
+        self.assertIn("<hub-instructions>", reads[-1])
+        saved = native.Remember(self.state, "a", "agy-conversations.json").get("sid-a")
+        self.assertTrue(saved and saved != "conv-http-404")
+
+    def test_bad_model_and_404_resume_recover_both_in_sequence(self):
+        from hosts import native
+        native.Remember(self.state, "a", "agy-conversations.json").put("sid-a", "conv-both-404")
+        with mock.patch.dict(os.environ, {"FAKE_AGY_MODE": "bad_model_and_not_found"}):
+            h = self.host()
+            self.spawn(h, model="agy/gemini-4-neon", effort="medium", resume=True)
+            got = self.turn(h, "[hub:m4] continue", message="m4")
+        result = next(x[2] for x in got if x[0] == "turn.result")
+        self.assertFalse(result["is_error"])
+        self.assertEqual(result["text"], "pong")
+        argvs = [x["argv"] for x in self.logged(want=3) if "argv" in x]
+        self.assertIn("gemini-4-neon-medium", argvs[0])
+        self.assertNotIn("--model", argvs[1])
+        self.assertIn("conv-both-404", argvs[1])
+        self.assertNotIn("--model", argvs[2])
+        self.assertNotIn("--conversation", argvs[2])
+
 
 if __name__ == "__main__":
     unittest.main()

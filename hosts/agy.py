@@ -64,6 +64,11 @@ AUTH = re.compile(r"authentication (failed|required)|please sign in|not (signed|
 QUOTA = re.compile(r"resource_exhausted|\b429\b|quota|rate.?limit|too many requests|spend.?cap|credits?\b.{0,40}?"
                    r"(exhaust|insufficient|depleted)", re.I)
 RESETS = re.compile(r"resets? in ([0-9hms ]+)", re.I)
+BAD_MODEL = re.compile(r"invalid model selection|is not recognized as a known model", re.I)
+NOT_FOUND = re.compile(
+    r"conversation\s+[\"']?[^\s\"']+[\"']?\s+not found|\bNOT_FOUND\b.*\b404\b|"
+    r"error_code[\"']?\s*:\s*404|Requested entity was not found", re.I
+)
 
 
 def problem(text, status=""):
@@ -208,6 +213,11 @@ class AgyProcess(StreamProcess):
         self.cum = {}               # the usage agy reported last (cumulative per process)
         self.interrupted = False
         self.log = None             # the session's stderr log of the process
+        self.resumed = False        # launched with --conversation <id>
+        self.retried_model = False  # already fell back to agy's default model without --model
+        self.retried_resume = False # already fell back to a fresh conversation after 404/not-found
+        self.current = None         # message text of the in-flight turn (for transparent recovery before any output)
+        self.launch = None          # saved launch context (cwd, env, flags, text) for in-place recovery
 
 
 class AgyHost(StreamHost):
@@ -303,43 +313,91 @@ class AgyHost(StreamHost):
         opening, start, injected = ("", None, 0) if known else self.opening(name, text)
         workspace = self.mcp_workspace(name, flags, env, start)
         proc = AgyProcess(None, session_id, (choice.model, level), level, mode)
-        cmd = self.argv(proc, known, workspace=workspace)
-        popen = subprocess.Popen(platforms.current.below_hub(cmd), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                 stderr=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1, cwd=cwd, env=env,
-                                 umask=perms.user_umask(), **platforms.current.background())
         proc.log = os.path.join(self.logs, f"{name}.stderr.log")
-        platforms.current.oom_first(popen.pid, OOM_SESSION)
-        proc.popen = popen
         proc.conv, proc.fresh, proc.instr = known, not known, opening
+        proc.resumed = bool(known)
         proc.workspace, proc.injected = workspace, injected
+        proc.launch = {"cwd": cwd, "env": env, "flags": flags, "text": text}
+        cmd = self._start_proc(name, proc, known)
         self.procs[name] = proc
         self.note_prompt(name)
+        self._put(name, {"type": READY, "resume": bool(known), "cwd": cwd, "model": cmd[cmd.index("--model") + 1]
+                         if "--model" in cmd else "", "pid": proc.popen.pid})
+        return "spawned"
+
+    def _start_proc(self, name, proc, known):
+        cmd = self.argv(proc, known, workspace=proc.workspace)
+        popen = subprocess.Popen(platforms.current.below_hub(cmd), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE, text=True, encoding="utf-8", bufsize=1,
+                                 cwd=proc.launch["cwd"], env=proc.launch["env"],
+                                 umask=perms.user_umask(), **platforms.current.background())
+        platforms.current.oom_first(popen.pid, OOM_SESSION)
+        proc.popen = popen
         proc.tree = platforms.current.session_tree(popen)
         import threading
         threading.Thread(target=self.reader(name, popen), daemon=True).start()
-        threading.Thread(target=self._read_err, args=(proc,), daemon=True).start()
-        self._put(name, {"type": READY, "resume": bool(known), "cwd": cwd, "model": cmd[cmd.index("--model") + 1]
-                         if "--model" in cmd else "", "pid": popen.pid})
-        return "spawned"
+        threading.Thread(target=self._read_err, args=(proc, popen), daemon=True).start()
+        return cmd
+
+    def _restart_proc(self, name, proc, known):
+        _close(proc)
+        proc.err.clear()
+        proc.said.clear()
+        proc.tools.clear()
+        proc.final.clear()
+        if proc.current is not None:
+            if proc.texts and proc.texts[-1] == proc.current:
+                proc.texts.pop()
+            proc.backlog.insert(0, proc.current)
+            proc.current = None
+        proc.open = False
+        self._start_proc(name, proc, known)
+        self._flush(name, proc)
+
+    def _recover(self, name, proc, err_text):
+        """Transparently recover from an unavailable --model (drop --model without changing the session's saved model)
+        or a 404/not-found --conversation (forget the dead id and start fresh with hub instructions), once each."""
+        if not proc.launch:
+            return False
+        if BAD_MODEL.search(err_text) and isinstance(proc.model, tuple) and proc.model[0] and not proc.retried_model \
+                and not proc.final and not proc.tools:
+            proc.retried_model = True
+            proc.model = ("", None)
+            self._restart_proc(name, proc, proc.conv if proc.resumed else None)
+            return True
+        if NOT_FOUND.search(err_text) and proc.resumed:
+            native.Remember(self.state_dir, name, "agy-conversations.json").forget(proc.session_id)
+            if not proc.retried_resume and not proc.final and not proc.tools:
+                proc.retried_resume = True
+                proc.resumed = False
+                proc.conv = None
+                proc.fresh = True
+                opening, start, injected = self.opening(name, proc.launch["text"])
+                proc.workspace = self.mcp_workspace(name, proc.launch["flags"], proc.launch["env"], start)
+                proc.instr, proc.injected = opening, injected
+                self._restart_proc(name, proc, None)
+                return True
+        return False
 
     # --- output -----------------------------------------------------------------------------------------------------
     def _put(self, name, msg):
         with self.lock:
             self.inbox.put((name, msg, self.clock()))
 
-    def _read_err(self, proc):
+    def _read_err(self, proc, popen):
         """agy's stderr: the last lines for an error's words, all of it into the session's log file."""
         try:
             with open(proc.log, "a", encoding="utf-8") as log:
-                for line in proc.popen.stderr:
-                    proc.err.append(line.rstrip()[:300])
+                for line in popen.stderr:
+                    if proc.popen is popen:
+                        proc.err.append(line.rstrip()[:300])
                     log.write(line)
                     log.flush()
         except (ValueError, OSError):
             pass
         finally:
             try:
-                proc.popen.stderr.close()
+                popen.stderr.close()
             except (ValueError, OSError):
                 pass
 
@@ -352,6 +410,7 @@ class AgyHost(StreamHost):
                     except ValueError:
                         continue
                     if isinstance(msg, dict):
+                        msg["_popen"] = popen
                         self._put(name, msg)
             except (ValueError, OSError):
                 pass   # released: its channels are closed
@@ -375,6 +434,8 @@ class AgyHost(StreamHost):
             return self._gone(name, proc, msg) if proc.popen is msg.get("popen") else []
         if msg.get("type") == CUT:
             return [("session.input_cut", name, {k: msg[k] for k in ("what", "bytes", "file")})]
+        if msg.get("_popen") is not None and msg.get("_popen") is not proc.popen:
+            return []
         kind = msg.get("event")
         body = msg.get(kind) if isinstance(kind, str) and isinstance(msg.get(kind), dict) else msg
         conv = msg.get("conversation_id") or body.get("conversation_id")
@@ -440,6 +501,8 @@ class AgyHost(StreamHost):
         response = ev.get("response") if isinstance(ev.get("response"), str) else ""
         error = ev.get("error")
         error = error.get("message") if isinstance(error, dict) else (error if isinstance(error, str) else "")
+        if not ok and self._recover(name, proc, error + " " + " ".join(proc.err)):
+            return []
         usage = ev.get("usage") if isinstance(ev.get("usage"), dict) else {}
         used = {k: max(0, int(usage.get(k) or 0) - int(proc.cum.get(k) or 0)) for k in ("input_tokens", "output_tokens")}
         proc.cum = usage
@@ -456,15 +519,18 @@ class AgyHost(StreamHost):
 
     def _turn_over(self, name, proc):
         proc.open, proc.said, proc.final = False, {}, []
+        proc.current = None
         proc.tools = {}
         self._flush(name, proc)
 
     def _gone(self, name, proc, msg):
         """The process is gone: an open turn ends with one error line (the engine's own words, the exit code); the host
         does not raise it again — the core does, at the next message, with the conversation."""
+        why = " ".join(proc.err) or f"the process exited with code {msg.get('code')}"
+        if not proc.interrupted and self._recover(name, proc, why):
+            return []
         if not proc.open:
             return []
-        why = " ".join(proc.err) or f"the process exited with code {msg.get('code')}"
         text = "Antigravity: interrupted" if proc.interrupted else problem(why, f"exit {msg.get('code')}")
         self._turn_over(name, proc)
         return [("turn.stopped", name, {}),
@@ -475,6 +541,8 @@ class AgyHost(StreamHost):
     # --- input ------------------------------------------------------------------------------------------------------
     def type(self, name, text, message=None, attachments=(), **_):
         proc = self.procs.get(name)
+        if proc is not None and not self.alive(name):
+            self._recover(name, proc, " ".join(proc.err))
         if not self.alive(name):
             raise RuntimeError("no process")
         if message and message in proc.sent:
@@ -515,6 +583,7 @@ class AgyHost(StreamHost):
                 proc.fresh = False
                 self._remember(name, proc)
             proc.open, proc.started, proc.final = True, self.clock(), []
+            proc.current = text
             proc.write({"event": "user", "message": {"content": sent}})
 
     def respond(self, name, request_id, response, **_):
