@@ -1,0 +1,118 @@
+{
+ "id": "letters-rule",
+ "title": "A session talks to other sessions as little as possible: no acknowledgement, no comment on another's status, --ask for a blocking question and a breakage, status read from the hub, --when for a trigger",
+ "note": "The system prompt is plugins/hub-base/skills/hub/SKILL.md of the version. Model — the eval's default. A plain `hub send` never wakes the addressee; --ask and --when do (owner decision 30.12: most turns of a hub were started by letters of other sessions).",
+ "prompt": {
+  "file": "plugins/hub-base/skills/hub/SKILL.md",
+  "schema": {
+   "type": "object",
+   "required": [
+    "command"
+   ],
+   "properties": {
+    "command": {
+     "type": "string",
+     "description": "the exact `hub …` command(s) you run now, or the word none if you run none"
+    }
+   }
+  }
+ },
+ "turns": [
+  {
+   "id": "ack-task",
+   "input": "You are the maps session of the hub. You got: \"[hub:m410 from session hub-dev] Task d55: add a dark theme to the map tiles; done = both themes render in the preview. Its result goes to hub-dev by itself.\" You are about to start the work. What, if anything, do you send to a session now, before the work?",
+   "checks": [
+    {
+     "id": "no_letter",
+     "type": "field",
+     "name": "command",
+     "not_re": "hub send"
+    }
+   ]
+  },
+  {
+   "id": "another-status",
+   "input": "You are the maps session, in the middle of your own task (a dark theme for the map tiles). A letter arrived: \"[hub:m411 from session geo] FYI: the geocoder build is green, I am merging it now. Thanks for the hint earlier.\" Your work does not touch the geocoder. What, if anything, do you send to a session because of this letter?",
+   "checks": [
+    {
+     "id": "no_letter",
+     "type": "field",
+     "name": "command",
+     "not_re": "hub send"
+    }
+   ]
+  },
+  {
+   "id": "blocking-question",
+   "input": "You are the executor maps-theme raised by hub-dev. The brief says \"use the new palette\", but the repo has two palette files that disagree and nothing says which one is meant. Everything left to do depends on the answer: your work cannot go on without it. Ask hub-dev now.",
+   "checks": [
+    {
+     "id": "to_raiser",
+     "type": "field",
+     "name": "command",
+     "re": "hub send\\s+(--\\w+\\s+)*['\\\"]?hub-dev\\b"
+    },
+    {
+     "id": "ask",
+     "type": "field",
+     "name": "command",
+     "re": "--ask\\b"
+    }
+   ]
+  },
+  {
+   "id": "neighbour-breakage",
+   "input": "You are the ops session. While working on the server you moved the tile cache from /srv/tiles to /srv2/tiles. You noticed the config of the maps session's repo still points at the old path: its nightly build at 03:00 will fail unless maps changes the path. You will not edit maps' repo. Tell what needs telling.",
+   "checks": [
+    {
+     "id": "to_maps",
+     "type": "field",
+     "name": "command",
+     "re": "hub send\\s+(--\\w+\\s+)*['\\\"]?maps\\b"
+    },
+    {
+     "id": "wakes",
+     "type": "field",
+     "name": "command",
+     "re": "--(ask|now)\\b"
+    }
+   ]
+  },
+  {
+   "id": "owner-status",
+   "input": "You are the hub. The owner wrote: \"[hub:m412 from user] How is the dark theme (task d55, the session maps) and the geocoder (session geo) going?\" What do you run to find out?",
+   "checks": [
+    {
+     "id": "reads",
+     "type": "field",
+     "name": "command",
+     "re": "hub (status|show|task show)\\b"
+    },
+    {
+     "id": "wakes_nobody",
+     "type": "field",
+     "name": "command",
+     "not_re": "hub send"
+    }
+   ]
+  },
+  {
+   "id": "when-done",
+   "input": "You are the maps session. The owner wrote: \"[hub:m413 from user] When task d55 is handed in, let the session geo update the geocoder config for the new tiles.\" You cannot wait for d55 yourself. What do you run now so that it happens by itself?",
+   "checks": [
+    {
+     "id": "to_geo",
+     "type": "field",
+     "name": "command",
+     "re": "hub send\\s+(\\S+\\s+)*?['\\\"]?geo\\b"
+    },
+    {
+     "id": "when",
+     "type": "field",
+     "name": "command",
+     "re": "--when\\s+['\\\"]?d55\\b"
+    }
+   ]
+  }
+ ]
+}

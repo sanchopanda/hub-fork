@@ -2740,6 +2740,36 @@ def main(argv):
             if r["error"]:
                 line += i18n.t("cli.limits.error", error=r["error"])
             print(f"{provider}: {line}")
+    elif cmd == "spend":   # read-only token/turn spending breakdown from journals and archives (core/usage.py)
+        from core import usage as usage_mod
+        since_arg, by_arg, as_json, i = "24h", "cause", False, 0
+        while i < len(rest):
+            a = rest[i]
+            if a == "--json":
+                as_json = True
+                i += 1
+            elif a == "--since" and i + 1 < len(rest):
+                since_arg = rest[i + 1]
+                i += 2
+            elif a == "--by" and i + 1 < len(rest):
+                by_arg = rest[i + 1]
+                i += 2
+            else:
+                sys.exit(usage(["spend"]))
+        if by_arg not in usage_mod.SPEND_BY:
+            sys.exit(i18n.t("cli.spend.bad_by", value=by_arg, choices=", ".join(usage_mod.SPEND_BY)))
+        tz = "UTC"
+        try:
+            tz = (current().get("owner") or {}).get("tz") or "UTC"
+        except Exception:
+            pass
+        now = time.time()
+        try:
+            since_ts = usage_mod.parse_since(since_arg, now, tz)
+        except ValueError:
+            sys.exit(i18n.t("cli.spend.bad_since", value=since_arg))
+        rep = usage_mod.spend(STATE, since=since_ts, now=now, by=by_arg, tz=tz)
+        print(json_text(rep) if as_json else usage_mod.format_spend(rep, tz=tz))
     elif cmd == "engines" and len(rest) <= 1 and set(rest) <= {"--json"}:   # the models of each engine (core/enginecatalog.py)
         from core import enginecatalog
         enginecatalog.ACCOUNT["active"] = (current().get("account") or {}).get("active")

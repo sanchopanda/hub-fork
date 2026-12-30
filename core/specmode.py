@@ -262,6 +262,6 @@ BOSS_RULE = ("Specs are on for you (the owner's /spec on): a large task — a ne
              "the executor keeps them in the spec's decisions section and answers in its own feed, where the owner reads "
              "and replies; you only retell them in a line.")
 REFUSAL = ("Spec mode (task {did}): write only {path}; code, runs and commits — after the owner accepts the spec. Put "
-           "probes into the spec under \"Probes after acceptance\"; a question — hub send {boss} \"…\".")
+           "probes into the spec under \"Probes after acceptance\"; a question — hub send {boss} --ask \"…\".")
 UNREADABLE = ("Spec mode: the mode file cannot be read ({why}) — the edit is not run; tell whoever raised you: "
-              "hub send <name> \"…\".")
+              "hub send <name> --ask \"…\".")

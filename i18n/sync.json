@@ -66179,7 +66179,9 @@
   "web.who.owner": "e05b9a91d584",
   "web.who.plugin": "a143b420cf75",
   "web.who.schedule": "c044f2c18e86",
-  "web.who.you": "b292bba7a2bf"
+  "web.who.you": "b292bba7a2bf",
+  "cli.spend.bad_by": "339f22ac9fd5",
+  "cli.spend.bad_since": "0aa28922f613"
  },
  "tr": {
   "access.chat.asking": "29ffa14b6787",

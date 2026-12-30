@@ -245,8 +245,8 @@ class StreamProcess:
 
 
 ROSTER = ("The hub's agents are permanent professional sessions with their own tools. A task or a question in an agent's "
-          "profile (its repo, its area) goes to it: `hub send <agent> \"<what is needed, context>\"`, the answer will come "
-          "to you; do not do another's area yourself. The list as of your start:\n")
+          "profile (its repo, its area) goes to it: `hub send <agent> --ask \"<what is needed, context>\"` (a letter without "
+          "--ask does not wake it), the answer will come to you; do not do another's area yourself. The list as of your start:\n")
 NO_LINK = T("core.streamjson.no_login_link", "no sign-in link")   # a sign-in step's error (the page, `hub mcp login`)
 PROCESS_LEFT = T("core.streamjson.process_left", "the session's process exited")
 NO_PROFILE = "no profile written"   # a roster line of an agent without an about

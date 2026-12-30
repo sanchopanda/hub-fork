@@ -872,6 +872,8 @@
  "cli.limits.resets": ", сброс {at} (через {left})",
  "cli.limits.spend": "токенов сегодня {day}, за неделю {week}",
  "cli.limits.window": "{label} {pct}%{resets}",
+ "cli.spend.bad_by": "неизвестное значение --by «{value}»: укажи одно из {choices}",
+ "cli.spend.bad_since": "неизвестное значение --since «{value}»: укажи 24h, 7d, 30m или YYYY-MM-DD",
  "cli.market.accept_card": "новые права — спроси владельца формой (AskUserQuestion — станет карточкой qN), где названы плагин (или модуль) и они сами; --accept --for qN — по его «да» на неё",
  "cli.market.account_gone": "аккаунт GitHub как маркетплейс больше не подключается — каталог: hub marketplace add <owner/repo с hub-marketplace.json>",
  "cli.market.ambiguous": "{name} — несколько: {keys}; назовите с автором",

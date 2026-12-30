@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 import unittest
 
-from core import executors, forms, reducer
+from core import executors, forms, minihub, reducer
 from tests.fakes import lang
 
 OWNER = {"channel": "cli", "owner": True}
@@ -420,7 +420,8 @@ class Core(unittest.TestCase):
         self.assertTrue([a for a in self.actions[since:] if a.get("do") == "task_note" and "handed in and fell asleep" in a["text"]])
 
     def test_a_born_minihub_task_queued_before_the_lesson_hint_still_gets_its_rule(self):
-        old = (executors.REPORT_RULE.replace(executors.LESSON_BAR, "", 1).replace(executors.LESSON_HINT, "", 1)
+        old = (executors.REPORT_RULE.replace(executors.NO_COPY, "", 1).replace(executors.ASK, "", 1)
+               .replace(executors.LESSON_BAR, "", 1).replace(executors.LESSON_HINT, "", 1)
                .format(raiser="hub"))
         self.assertNotEqual(old, executors.REPORT_RULE.format(raiser="hub"))
         st = {"delegations": {"d1": {"session": "maps", "for_session": "hub", "message": "m1", "context": "x\n\n" + old}},
@@ -428,6 +429,28 @@ class Core(unittest.TestCase):
         executors.born_brief(st, "maps")
         self.assertEqual(st["messages"]["m1"]["text"], "x\n\n" + executors.BORN_RULE.format(raiser="hub"))
         self.assertEqual(st["delegations"]["d1"]["context"], "x\n\n" + executors.BORN_RULE.format(raiser="hub"))
+
+    def test_a_born_minihub_task_queued_before_the_letters_rule_still_gets_its_rule(self):
+        old = ("You are the executor of this task, hub raised you: the result of this turn goes to it by itself. The "
+               "task record is `hub task show` (everyone reads and writes it: hub, the owner, the hub): read it first; "
+               "context, decisions and progress — `hub task note \"<what>\"`. In the result, as a separate \"Lessons\" "
+               "block — what is worth writing into the profession's CLAUDE.md, if anything" + executors.LESSON_HINT
+               + executors.LESSON_BAR + ". The owner's decisions that were voiced — `hub decided \"<what> · why\"`. "
+               "Code goes in your own working copy; hand-in: rebase on a fresh main, tests, `git merge --ff-only` into "
+               "main (in a project with MRs — an MR). Missing information — ask hub (`hub send hub \"…\"`). Once "
+               "handed in, you fall asleep (the conversation and the copy are kept, you will be woken if needed); new "
+               "work outside the task — tell hub, do not take it yourself.")
+        st = {"delegations": {"d1": {"session": "maps", "for_session": "hub", "message": "m1", "context": "x\n\n" + old}},
+              "messages": {"m1": {"state": "queued", "text": "x\n\n" + old}}}
+        executors.born_brief(st, "maps")
+        self.assertEqual(st["messages"]["m1"]["text"], "x\n\n" + executors.BORN_RULE.format(raiser="hub"))
+
+    def test_the_rules_of_an_executor_name_the_blocking_question_and_no_second_report(self):
+        rule = executors.REPORT_RULE.format(raiser="maps")
+        self.assertIn("--ask", rule)
+        self.assertIn("unless the result changed", rule)
+        for text in (minihub.BUS_NOTE, minihub.ASK_REFUSED, minihub.BUS_ASKS):
+            self.assertIn("--ask", text.format(boss="maps"))
 
     def test_a_born_minihub_task_queued_with_the_russian_rule_still_gets_its_rule(self):
         """A task queued by a version before the English texts keeps the Russian REPORT_RULE in the journal (with and
@@ -1171,7 +1194,7 @@ class Core(unittest.TestCase):
         self.three_live_and_a_sleeper()
         with mock.patch.object(executors, "refused", return_value="concurrency 0"):
             for who in (OWNER, by("hub")):
-                self.assertIn('frontend continues: hub send frontend "…"',
+                self.assertIn('frontend continues: hub send frontend --ask "…"',
                               self.ev("session.wake_requested", "frontend-d", **who) or "")
             for why in (self.ev("session.wake_requested", "frontend-d", **by("frontend")),
                         self.ev("message.received", None, to="frontend-d", text="more", wake=True, **by("frontend"))):
