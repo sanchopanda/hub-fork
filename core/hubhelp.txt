@@ -224,14 +224,23 @@ hub attach <name>
 @ terminal
 
 = Messages and questions
-hub send <to> [--now|--fyi] "<text>"
+hub send <to> [--now|--fyi|--ask] "<text>"
+hub send <session> --when <event> "<text>"
+hub send --when --list | --cancel mN
 hub send <session> [--now] --about dN|mN "<text>"
 hub send <session> [--now] --for mN [--card qN] "<the owner's words>"
 hub send liaison --to <contact> [--thread T] "<what to pass on>"
 : message to a session (address: name, sessionId, pid, socket); hub — to the hub
-  A busy one gets it in its queue, after the turn. The text goes in quotes as one word; with $ or backticks in it — see --file.
+  Between sessions a plain message wakes nobody: it goes with the recipient's next turn (hub.json letters.wake "all" —
+  as before). The text goes in quotes as one word; with $ or backticks in it — see --file.
+--ask  you need its answer or an action and your work stops: it wakes now, and its answer wakes you (one open ask to
+  a session, a few per hour). A task for another session and a breakage go so
+--when <event>  held by the core and delivered then, waking: dN (handed in; dN:done, dN:failed), runN (ended),
+  <session>:idle, HH:MM or "YYYY-MM-DD HH:MM"
+--list  (with --when) the held messages
+--cancel mN  takes a held message back
 --now  urgent: a busy one gets it mid-turn now, skipping the queue (hub, owner)
---fyi  for info: does not wake it, arrives with its next turn; only what does not change its next step
+--fyi  for info, the same as a plain one between sessions (for the owner's scripts too): does not wake
 --about dN|mN  an addition to a task — reaches whoever is doing it
 --for mN  (hub) the owner's words mN — to the session; its result goes to the owner where he wrote from
 --card qN  (with --for) his words are the answer to its card qN
@@ -240,13 +249,15 @@ hub send liaison --to <contact> [--thread T] "<what to pass on>"
 --file PATH  the text from a file; the text `-` alone (or `--file -`) — from stdin (<<'EOF'). The shell runs backticks and eats $… in quotes, these do not
 @ session, hub, owner — --now: hub, owner; --for: hub
 $ hub send maps "tiles on stage are ready, check them"
+$ hub send maps --ask "which zoom do the tiles need?"
+$ hub send devops --when d12 "d12 is in: roll it out to the stand"
 $ hub send maps --about d12 "also: dark theme"
 $ hub send maps --fyi "CI green on main"
 $ hub send maps - <<'EOF'
 ! a message does not wake an executor that handed in: it goes to the raiser; a mini-hub's own executor with one task from it — a rework of that task, otherwise refused: hub session wake <name> --about dN "…"
 ! there is no --caption or --text: the text is one word in quotes after the name; --thread only with --to
-! a review result, a request, a question — without --fyi: --fyi does not wake
-! --fyi cannot be combined with --now, --for, --about, --card
+! a review result, a request, a question you wait on — with --ask: a plain message and --fyi do not wake
+! --fyi cannot be combined with --now, --for, --about, --card, --ask, --when
 ! a script outside a session (systemd, cron) sets HUB_SCHEDULE_JOB=<name>: its text is then not the owner's word
 ! sent with no terminal at all and without that variable, the text is delivered as the owner's message but answers no card or form; `ssh host hub send …` without -t has no terminal either: over ssh use ssh -t, or hub answer (from a script too)
 

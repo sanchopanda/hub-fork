@@ -20,6 +20,7 @@ const SHOWN_QUEUE = 3;         // queue rows in view, the rest sit under "N more
 // longer than 60 s"): above p75 of how long insertions wait to be read (26 s); 16% of insertions waited longer
 const UNREAD_AFTER = 60;
 const HEAD_QUEUE = t("web.strip.head_queue"), HEAD_FYI = t("web.strip.head_fyi");   // headings of the queue disclosures
+const HEAD_LETTERS = t("web.strip.head_letters");   // sessions' letters that wait (core/letters.py)
 const FYI_HINT = t("web.strip.fyi_hint");
 const HIDDEN_KEY = "hub.failedHidden";
 const phone = () => matchMedia("(max-width: 760px)").matches;
@@ -108,12 +109,14 @@ async function sendCancel(id) {
   e.timer = null;
   // left the session, or the message has already gone out by itself — do not cancel: safer to leave it queued than lose it
   const m = S.snap?.messages?.[id] || {};
-  if (S.selected !== e.session || m.state !== "queued") { cancels.delete(id); render(); return; }
+  if (S.selected !== e.session || !cancellable(m)) { cancels.delete(id); render(); return; }
   e.failed = false;
   const r = await post("/api/queue/cancel", { session: e.session, id });
   if (r.error) e.failed = true; else { e.done = true; e.at = Date.now(); setTimeout(render, REFUSED_AFTER + 100); }
   render();
 }
+// a queued message, or a letter that lies aside (quiet, held by --when): the owner may still remove it
+const cancellable = (m) => m.state === "queued" || (m.state === "aside" && !!(m.quiet || m.when));
 function undoCancel(id) {
   const e = cancels.get(id);
   if (e) clearTimeout(e.timer);
@@ -123,12 +126,15 @@ function undoCancel(id) {
 
 function queueRow(s, it, first, total) {
   const m = stateOf(it), e = cancels.get(it.id), fyi = m.state === "aside";
-  const label = first ? (fyi ? HEAD_FYI : HEAD_QUEUE) + (total > 1 ? ` · ${total}` : "") : "";   // one row: the heading alone, no "· 1"
+  const letter = fyi && !!(m.quiet || m.when);
+  const head = letter ? HEAD_LETTERS : fyi ? HEAD_FYI : HEAD_QUEUE;
+  const label = first ? head + (total > 1 ? ` · ${total}` : "") : "";   // one row: the heading alone, no "· 1"
   if (e) {
     return e.failed
       ? line("fail", label, t("web.strip.not_removed", { text: clip(textOf(it), 60) }), "", btn(t("web.strip.retry"), () => sendCancel(it.id), "quiet"))
       : line("queue", t("web.strip.removed"), clip(textOf(it), 70), "", btn(t("web.strip.undo"), () => undoCancel(it.id), "quiet"));
   }
+  if (letter) return letterRow(s, it, label);
   if (fyi) return fyiRow(it, label);
   const acts = [];
   if (s.state === "busy" && m.state === "queued" && m.injectable) {
@@ -143,6 +149,20 @@ function queueRow(s, it, first, total) {
     u.title = t("web.strip.urgency_hint");
     r.querySelector(".t").after(u);
   }
+  return r;
+}
+
+// A session's letter that waits (core/letters.py): it goes with the next turn, or when its --when event happens. The
+// owner may send it at once (it wakes the session) or remove it
+function letterRow(s, it, label) {
+  const r = fyiRow(it, label), m = stateOf(it);
+  const t_ = r.querySelector(".t");
+  t_.title = m.when ? t("web.strip.held_hint", { when: m.when }) : t("web.strip.letter_hint");
+  const note = el("span", "strip-urg", m.when ? t("web.strip.held", { when: m.when }) : t("web.strip.letter"));
+  note.title = t_.title;
+  t_.after(note);
+  r.append(btn(t("web.strip.send_now"), () => post("/api/inject", { session: s.name, id: it.id })),
+    btn(t("web.strip.remove"), () => startCancel(s, it), "quiet"));
   return r;
 }
 
@@ -193,7 +213,7 @@ function toggle(key, label, open) {
 // head — "In queue" or "FYI" (hub send --fyi: waits at the session, does not start a turn) — each has its own disclosure
 function queueRows(s, queued, head = HEAD_QUEUE) {
   const key = head === HEAD_QUEUE ? s.name : `${s.name}\n${head}`;
-  const open = openQueue.has(key), n = queued.length, sig = queued.map((x) => x.id + stateOf(x).state + (cancels.get(x.id) ? "c" + !!cancels.get(x.id).failed : "")
+  const open = openQueue.has(key), n = queued.length, sig = queued.map((x) => x.id + stateOf(x).state + (stateOf(x).quiet || "") + (stateOf(x).when || "") + (cancels.get(x.id) ? "c" + !!cancels.get(x.id).failed : "")
     + (s.state === "busy" ? (stateOf(x).urgency ?? "") + stateOf(x).injectable : "")).join();
   const base = `q${head}${sig}|${s.state}|${open}`;
   if (phone()) {
@@ -261,7 +281,7 @@ function rows(s) {
       return line("fail", t("web.strip.failed"), t("web.strip.failed_text", { text: clip(textOf(failed), 70), more }), stateOf(failed).reason || "", b, drop);
     } });
   }
-  for (const [id, e] of cancels) if (e.done && stateOf({ id }).state !== "queued") cancels.delete(id);   // the snapshot caught up with the cancel
+  for (const [id, e] of cancels) if (e.done && !cancellable(stateOf({ id }))) cancels.delete(id);   // the snapshot caught up with the cancel
   // the core refused (a refusal comes not as a reply to the request but as silence) — the row returns as "Not removed"
   for (const e of cancels.values()) if (e.done && Date.now() - e.at > REFUSED_AFTER) { e.done = false; e.failed = true; }
   // what was typed is already with the session: a command (/compact) runs for minutes — that is not a queue
@@ -275,7 +295,10 @@ function rows(s) {
   const queued = waits("queued"), aside = waits("aside");
   for (const id of opened) if (stateOf({ id }).state !== "aside") opened.delete(id);   // delivered or withdrawn — forget it
   if (queued.length) out.push(...queueRows(s, queued));
-  if (aside.length) out.push(...queueRows(s, aside, HEAD_FYI));
+  const letters = aside.filter((x) => stateOf(x).quiet || stateOf(x).when);
+  const fyis = aside.filter((x) => !letters.includes(x));
+  if (letters.length) out.push(...queueRows(s, letters, HEAD_LETTERS));
+  if (fyis.length) out.push(...queueRows(s, fyis, HEAD_FYI));
   return out;
 }
 

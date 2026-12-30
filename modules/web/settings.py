@@ -51,6 +51,9 @@ S = [
     ("compact_idle.on_wake", "hub", "bool", True, SESSIONS, False, "compact_on_wake", True, None),
     ("compact_idle.after_minutes", "hub", "num", 30, SESSIONS, True, "compact_after_minutes", True, (0, 1440)),
     ("compact_idle.min_tokens", "hub", "num", 200000, SESSIONS, True, "compact_min_tokens", False, (50000, 1000000)),
+    # a session's plain letter wakes nobody and goes with the next turn; only asks and --when wake (core/letters.py)
+    ("letters.wake", "hub", "enum", "asked", SESSIONS, False, "letters_wake", True, ["asked", "all"]),
+    ("letters.pair_limit", "hub", "num", 4, SESSIONS, True, "letters_pair_limit", True, (0, 100)),
     ("executors.remove_after_hours", "hub", "num", 0, SESSIONS, True, "executors_remove_after", True, (0, 720)),
     # the size cap of an agent's own CLAUDE.md (core/profcap.py): over it the core moves the oldest unpinned items out
     ("agents.profile_max_kb", "hub", "num", 250, SESSIONS, True, "profile_max_kb", True, (0, 4096)),
@@ -148,7 +151,8 @@ _AT = next(i for i, row in enumerate(S) if row[4] == EXECUTORS)   # the main kno
 S[_AT:_AT] = [("executors.parallel", "hub", "num", minihub.DEFAULT, EXECUTORS, False, "executors_parallel_scope", True,
                (0, 20))]
 # whole numbers only: there is no such thing as 2.5 executors; the updater hands its limit to tools/test.py as a whole number
-WHOLE = {"executors.parallel", "executors.max_live", "update.tests_timeout", "agents.profile_max_kb", "question_links_days"}
+WHOLE = {"executors.parallel", "executors.max_live", "update.tests_timeout", "agents.profile_max_kb", "question_links_days",
+         "letters.pair_limit"}
 KEYS = {row[0] if row[1] == "hub" else f"watch.{row[0]}": row for row in S}
 # the pair of one agent's executors (core/modelrule.own): the agents are not known in advance, so these keys are taken by
 # shape; the name is a session name (core/reducer.NAME)
@@ -187,6 +191,8 @@ def texts(lang):
         "compact_on_wake": (t("web.settings.compact_on_wake"), t("web.settings.compact_on_wake_hint")),
         "compact_after_minutes": (t("web.settings.compact_after_minutes"), t("web.settings.compact_after_minutes_hint")),
         "compact_min_tokens": (t("web.settings.compact_min_tokens"), ""),
+        "letters_wake": (t("web.settings.letters_wake"), t("web.settings.letters_wake_hint")),
+        "letters_pair_limit": (t("web.settings.letters_pair_limit"), t("web.settings.letters_pair_limit_hint")),
         "executors_remove_after": (t("web.settings.executors_remove_after"),
                                    t("web.settings.executors_remove_after_hint")),
         "profile_max_kb": (t("web.settings.profile_max_kb"), t("web.settings.profile_max_kb_hint")),

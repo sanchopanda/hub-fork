@@ -424,6 +424,44 @@ def put(type, entity=None, data=None, wait=None, quiet=False, say=True):
     return None
 
 
+def letter_note(st, msg):
+    """What happened to a session's letter that did not go now (core/letters.py): held until --when, or quiet. True: said."""
+    from core import i18n
+    ref, name = msg.get("id"), msg.get("session")
+    if msg.get("state") == "failed":
+        return False
+    if msg.get("when"):
+        print(i18n.t("cli.send.held", ref=ref, name=name, when=msg["when"]["text"]))
+    elif msg.get("when_met"):
+        print(i18n.t("cli.send.held_now", ref=ref, name=name, when=msg["when_met"]))
+    elif msg.get("quiet") and msg.get("state") == "aside":
+        limit = (st["owner"].get("letters") or {}).get("pair_limit")
+        print({"open": i18n.t("cli.send.quiet_open", ref=ref, name=name),
+               "limit": i18n.t("cli.send.quiet_limit", ref=ref, name=name, limit=limit)}.get(
+                   msg["quiet"], i18n.t("cli.send.quiet", ref=ref, name=name)))
+    else:
+        return False
+    return True
+
+
+def held_letters(rest):
+    """`hub send --when --list` and `--cancel mN` (core/letters.py): the letters that wait for their event."""
+    from core import i18n
+    if "--cancel" in rest:
+        mid, _ = value_of(rest, "--cancel")
+        put("message.cancel", mid, {})
+        return
+    st = current()
+    mine = not ME or (st["sessions"].get(ME) or {}).get("kind") == "hub"
+    rows = [m for m in st["messages"].values() if m.get("when") and m["state"] == "aside"
+            and (mine or m.get("sender") == ME)]
+    for m in sorted(rows, key=lambda m: m["created"]):
+        print(i18n.t("cli.send.held_row", ref=m["id"], name=m["session"], when=m["when"]["text"],
+                     frm=m.get("sender") or i18n.t("cli.show.owner"), text=" ".join(m["text"].split())[:80]))
+    if not rows:
+        print(i18n.t("cli.send.held_none"))
+
+
 def busy_note(seq):
     """After hub send / hub task new: the specialist is busy, so say where it went (owner decision 2026-10-05: to a busy one, through the hub)."""
     if not seq or seq in REJECTED:
@@ -437,6 +475,8 @@ def busy_note(seq):
     # the bus passed it to the executor's mini-hub: the sender learns where it went (10.11: the hub got "accepted" for
     # words to a sleeping executor, took them as delivered, and they went to its mini-hub). Passing them on is the
     # mini-hub's (its note says how): a wake hint to the sender too would bring the executor the words twice
+    if not d and letter_note(st, msg):
+        return
     meant = msg.get("relayed_for")
     if not d and meant and who.get("name") and meant != who["name"]:
         print(i18n.t("cli.send.passed_minihub", name=meant, got=who["name"], ref=ref))
@@ -1459,7 +1499,7 @@ def status(as_json):
     if off:
         print(off)
     print("\n" + i18n.t("cli.status.sessions_head"))
-    from core import deputyroute, executors, owner
+    from core import deputyroute, executors, owner, tools
     asleep = [s["name"] for s in st["sessions"].values() if executors.dormant(s)]
     taken = minihub.busy_if_needed(st)   # who has work: one pass, if someone is waiting for a handover
     waits, queue = minihub.waits(st), minihub.queue(st)   # mini-hubs wait for executors; their queue is under them
@@ -1516,6 +1556,16 @@ def status(as_json):
         if s.get("attention") and s["state"] == "idle":
             a = s["attention"]
             print(i18n.t("cli.status.attention_row", ask=a.get('ask') or (a.get('text') or '')[-120:]))
+        if (w := tools.waiting_now(s)) and w.get("text"):
+            print(i18n.t("cli.status.waiting_row", text=" ".join(str(w["text"]).split())[:160]))
+        if s["state"] == "busy" and s.get("recap"):
+            print(i18n.t("cli.status.now_row", text=" ".join(str(s["recap"]).split())[:160]))
+        if (g := tools.gist_now(s, now)) and g.get("text"):
+            print(i18n.t("cli.status.last_row", text=" ".join(str(g["text"]).split())[:160]))
+        held_n = sum(1 for m in st["messages"].values()
+                     if m.get("session") == s["name"] and m.get("state") == "aside" and (m.get("quiet") or m.get("when")))
+        if held_n:
+            print(i18n.t("cli.status.letters_row", n=held_n))
         for r in s.get("requests") or []:
             if r["state"] in ("requested", "needs-owner"):
                 who = i18n.t("cli.status.request_owner") if r["state"] == "needs-owner" else i18n.t("cli.status.request_hubs")
@@ -2168,11 +2218,16 @@ def main(argv):
         if not rest or not rest[0].startswith("/"):
             sys.exit(i18n.t("cli.slash.needs_slash"))
         put("message.received", None, {"to": ME, "text": " ".join(rest), "slash": True})
-    elif cmd == "send" and "--fyi" in rest and any(f in rest for f in ("--now", "--for", "--about", "--card")):
+    elif cmd == "send" and "--fyi" in rest and any(f in rest for f in ("--now", "--for", "--about", "--card", "--ask",
+                                                                       "--when")):
         sys.exit(i18n.t("cli.send.fyi_plain"))
+    elif cmd == "send" and ("--list" in rest and "--when" in rest or "--cancel" in rest):
+        held_letters([w for w in rest if w != "--when"])
+    elif cmd == "send" and "--when" in rest and any(f in rest for f in ("--now", "--for", "--about", "--card", "--to")):
+        sys.exit(i18n.t("cli.send.when_plain"))
     elif cmd == "send" and "--about" in rest:   # an addition to a task goes to whoever is doing it
         now = "--now" in rest   # urgent, as in the ordinary branch: the flag must not end up in the text
-        about, words = value_of([w for w in rest if w != "--now"], "--about")
+        about, words = value_of([w for w in rest if w not in ("--now", "--ask")], "--about")
         usage_line = i18n.t("cli.send.usage_about")
         if not words:
             sys.exit(usage_line)
@@ -2180,7 +2235,7 @@ def main(argv):
                                                  "about": about, **({"now": True} if now else {})}))
     elif cmd == "send" and "--for" in rest:   # the owner's words to the hub, passed to a session (an answer to its card)
         now = "--now" in rest   # urgent, as in the ordinary branch: the flag must not end up in the text
-        mid, words = value_of([w for w in rest if w != "--now"], "--for")
+        mid, words = value_of([w for w in rest if w not in ("--now", "--ask")], "--for")
         card, words = value_of(words, "--card")   # which card they answered, when the session has several
         usage_line = i18n.t("cli.send.usage_for")
         if len(words) < 2:
@@ -2190,7 +2245,7 @@ def main(argv):
                                                  **({"card": card} if card else {}), **({"now": True} if now else {})}))
     elif cmd == "send" and "--to" in rest:   # a request to the bus's liaison about a contact (spec hubbus §5.13)
         from core import buscli, liaison
-        to, words = value_of([w for w in rest if w not in ("--now", "--fyi")], "--to")
+        to, words = value_of([w for w in rest if w not in ("--now", "--fyi", "--ask")], "--to")
         thread, words = value_of(words, "--thread")   # the thread the words answer in (several matters with one hub)
         if len(words) > 1 and words[0] == liaison.NAME:   # `-` and `--file PATH` give the text, as in the ordinary hub send
             words = [words[0], text_or_exit(words[1:], i18n.t("cli.bus.request_usage"))]
@@ -2199,7 +2254,13 @@ def main(argv):
     elif cmd == "send" and len(rest) >= 2:
         now = "--now" in rest   # urgent, without the queue: hub or owner (owner decision 2026-10-09)
         fyi = "--fyi" in rest   # for information: does not wake and does not start a turn; arrives with its next turn
-        rest = [w for w in rest if w not in ("--now", "--fyi")]
+        ask = "--ask" in rest   # "my work stops without your answer": wakes (core/letters.py)
+        rest = [w for w in rest if w not in ("--now", "--fyi", "--ask")]
+        when = None
+        if "--when" in rest:   # held until that event (core/letters.py)
+            when, rest = value_of(rest, "--when")
+            if not when or len(rest) < 2:
+                sys.exit(i18n.t("cli.send.usage_plain"))
         text = text_or_exit(rest[1:], i18n.t("cli.send.usage_plain"))
         # the addressee is known in advance: if there is no such session, an error with a hint at once, not "accepted" (bus 03.10)
         from core import identity
@@ -2214,14 +2275,16 @@ def main(argv):
         if ME and tgt.get("state") in ("removed", "closed", "failed") and tgt.get("kind") != "hub":
             sys.exit({"removed": i18n.t("cli.send.to_removed", name=name), "closed": i18n.t("cli.send.to_closed", name=name),
                       "failed": i18n.t("cli.send.to_failed", name=name)}[tgt["state"]])
-        if not fyi and tgt.get("state") == "dialog" and any(r.get("tool") == "AskUserQuestion"
+        from core import letters
+        if not fyi and not when and (ask or not ME or not letters.quiet_on(st)) and tgt.get("state") == "dialog" and any(r.get("tool") == "AskUserQuestion"
                                                             for r in tgt.get("pending") or []):
             print(i18n.t("cli.send.to_form_wait", name=name))
         # to one's own executor asleep after its hand-in a message does not go (the core refuses: it would come back to
         # the sender): with one task of the sender's it handed in, it is that task's rework, as hub session wake --about
-        own = None if fyi else own_rework(st, name)
+        own = None if fyi or when else own_rework(st, name)
         seq = put("message.received", None, {"to": rest[0], "text": text, **({"wake": True, "about": own} if own else {}),
-                                             **({"now": True} if now else {}), **({"fyi": True} if fyi else {})})
+                                             **({"now": True} if now else {}), **({"fyi": True} if fyi else {}),
+                                             **({"ask": True} if ask else {}), **({"when": when} if when else {})})
         if own and seq not in REJECTED:
             print(i18n.t("cli.send.own_sleeper_woken", name=name, task=own))
             queued_note(name, seq)
@@ -2969,7 +3032,7 @@ def main(argv):
             print(i18n.t("cli.task.queue_empty_line"))
     elif cmd == "task" and rest[:1] in (["show"], ["note"], ["head"]):
         # the task record (owner decision 2026-10-04: all present may write and read it, with overwrite control)
-        from core import taskrec
+        from core import taskrec, tools
         st, args = current(), rest[1:]
         full = rest[0] == "show" and "--full" in args
         if full:
@@ -2999,6 +3062,19 @@ def main(argv):
             print(shown + "\n" + i18n.t("cli.task.show_fingerprint", sha=taskrec.fingerprint(text)))
             if st["delegations"].get(did, {}).get("state") == "archived":
                 print(i18n.t("cli.task.archived_note"))
+            d = st["delegations"].get(did) or {}
+            if d:
+                s = st["sessions"].get(d.get("session") or "") or {}
+                parts = [f"{d['state']}"]
+                if s.get("state"):
+                    parts.append(f"{d['session']}: {s['state']}")
+                print(i18n.t("cli.task.show_state", state=" · ".join(parts)))
+                if (w := tools.waiting_now(s)) and w.get("text"):
+                    print(i18n.t("cli.task.show_waiting", text=" ".join(str(w["text"]).split())[:160]))
+                if s.get("state") == "busy" and s.get("recap"):
+                    print(i18n.t("cli.task.show_now", text=" ".join(str(s["recap"]).split())[:160]))
+                if d.get("reply"):
+                    print(i18n.t("cli.task.show_reply", text=" ".join(str(d["reply"]).split())[:200]))
             busy = minihub.waiting_on(st, st["delegations"][did]) if did in st["delegations"] else []
             if busy:   # the mini-hub delegated it: the task is "with the executors", the answer comes after their result
                 print(i18n.t("cli.task.show_with_executors", names=', '.join(busy)))
