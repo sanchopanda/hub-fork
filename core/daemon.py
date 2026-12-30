@@ -19,7 +19,7 @@ import time
 import uuid
 
 import platforms
-from core import handoff, projects, admit, appwatch, askexpired, board, budget, busd, busstate, catalog, codexslot, configwatch, coretext, corewrite, cutout, delegations, enginecatalog, executors, forms, i18n, journal, limitresume, lock, limitsboard, mcplogin, \
+from core import handoff, projects, admit, appwatch, askexpired, board, budget, busd, busstate, catalog, codexslot, configwatch, coretext, corewrite, cutout, delegations, enginecatalog, executors, forms, i18n, journal, letters, limitresume, lock, limitsboard, mcplogin, \
     mcpwatch, minihub, modelrule, modrun, modstate, modules, news, oldlayout, owner, parking, profcap, profiles, providers, redact, reducer, restart, schedule, specmode, spool, \
     statemark, system, taskrec, workspace, zones
 from core import archivepass, machines, ownclaude, questions, runjobs, sessionrows
@@ -1448,7 +1448,10 @@ class Hub:
         days = questions.days_of(self.config.get("question_links_days"))
         if days or "question_days" in own:
             want["question_links_days"] = days
-        if (own.get("question_days", 0), own.get("tz"), own.get("compact_wake", True), own.get("compact_min") or parking.COMPACT_MIN_TOKENS,
+        # does a session's plain letter wake (core/letters.py): "asked" by default
+        want["letters"] = letters.config(self.config)
+        if own.get("letters") != want["letters"] or \
+                (own.get("question_days", 0), own.get("tz"), own.get("compact_wake", True), own.get("compact_min") or parking.COMPACT_MIN_TOKENS,
                 own.get("executors") or {}, own.get("parallel"), budget.gate(self.state), own.get("mcp_confirm") or [],
                 own.get("drop_tools") or {}, owner.review_of(own.get("review")), bool(own.get("mcp_reconnect_hold")),
                 own.get("compact_min_for") or {}, own.get("pairs") or {}) != \
@@ -3552,7 +3555,7 @@ class Hub:
         now = self.clock()
         quiet = schedule.dry(self.state)
         for deadline, mid, attempt in reducer.pending_timers(self.state, now):
-            if quiet and (mid.startswith("d") or mid.startswith(schedule.TIMER)):
+            if quiet and (mid.startswith("d") or mid.startswith(schedule.TIMER) or mid.startswith(letters.TIMER)):
                 continue   # a fork copy: no reminder of an imported task, no term of an imported job — only owner-driven timers
             # a turn the network cut continues only when the API answers again (core/netprobe.py)
             if deadline <= now and (not mid.startswith(reducer.NET_TIMER) or self._net_up_for(mid)):

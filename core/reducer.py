@@ -11,7 +11,7 @@ import re
 import traceback
 
 from core import (projects, cutgroup, appcode, appwatch, askexpired, backbone, board, budget, busstate, catalog, chain, chats, codeedits, configwatch, coretext, corewrite, delegations, deputies, deputyroute, engines, executors, gitaccess, guards, hubrun, identity, journal, layout,
-                  langdata, i18n, lessons, liaison, forms, limitresume, limitsboard, mcpwatch, minihub, modelrule, modprompt, modrun, modstate, news, owner, parking, pathmap, profcap, questions, redact, refusals, restart, schedule, secretcard, sessionrows, specmode, switch,
+                  langdata, i18n, lessons, letters, liaison, forms, limitresume, limitsboard, mcpwatch, minihub, modelrule, modprompt, modrun, modstate, news, owner, parking, pathmap, profcap, questions, redact, refusals, restart, schedule, secretcard, sessionrows, specmode, switch,
                   system, tools)
 from core.coretext import T
 from core.guards import checker
@@ -194,6 +194,8 @@ def reduce(state, event, known=None):
                 busstate.echo_mark(new, event)   # what the liaison's turn did: is its result only an echo (_merged_into)
         if f is not None or "by" in event or event.get("type") == "core.rejected":
             corewrite.folded(new, event)
+        if new.get("held_letters"):   # `hub send --when`: has the event of one of them happened (core/letters.py)
+            _held_letters(new, event)
         for name in new.pop("_wake", []):
             actions.append(spawn_action(new["sessions"][name], st=new))
         for n in new.pop("_notes", []):   # a task trail goes into its record, written by the daemon (delegations.trail)
@@ -556,6 +558,12 @@ def _apply(st, ev, actions):
             else:
                 st["owner"].pop("mcp_reconnect_hold", None)
         _modes_follow(st, ev, before)
+        if "letters" in data:   # hub.json letters (core/letters.py): does a session's plain letter wake
+            st["owner"]["letters"] = letters.clean(data["letters"])
+            if not letters.quiet_on(st):   # switched to "all": what waited quietly goes now
+                for m in list(st["messages"].values()):
+                    if m.get("quiet") and m["state"] == "aside" and not m.get("with"):
+                        _due(st, m, ev["ts"])
         if "budget_gate" in data and (data["budget_gate"] is not False) != budget.gate(st):
             _budget_gate(st, ev, data["budget_gate"] is not False)
         return
@@ -579,7 +587,7 @@ def _apply(st, ev, actions):
             # a specialist's executor does not raise executors (owner decision 2026-10-05: this must be forbidden)
             raise Rejected(T("core.reducer.run_by_executor",
                              "you are an executor of {name}: you may not raise executors — do it yourself or tell "
-                             "{name}: hub send {name} \"<what is needed>\"").format(name=up["name"]))
+                             "{name}: hub send {name} --ask \"<what is needed>\"").format(name=up["name"]))
         if data.get("for") and not owner_word:
             # the hub, on the owner's word (--for with a message or a form answer): above the limit threshold too
             # (04.10); a session for its own executor, on the owner's word to it
@@ -2003,6 +2011,7 @@ def _apply(st, ev, actions):
         for mid, m in list(st["messages"].items()):  # the same condition as in prunable
             if m["state"] in PRUNABLE and m["created"] < data.get("before", 0) and mid not in keep:
                 del st["messages"][mid]
+        letters.prune(st, data.get("before", 0) - letters.HOUR)
         return
     if kind == "core.slept":
         return _slept(st, data, ev["ts"])   # the machine slept: terms that count a living process's time move by it
@@ -3264,6 +3273,7 @@ def _session_event(st, ev, data, actions):
         actions.append({"do": "end_tree", "session": name})   # after release: claude has exited, its commands follow
 
     # The session left: its messages being typed go back to the queue (or become undelivered if the session is gone).
+    lost = []
     for msg in _messages_of(st, name):
         if to in ("starting", "held", *SLEEP):
             if msg["state"] == "typing":
@@ -3272,6 +3282,10 @@ def _session_event(st, ev, data, actions):
             if msg["state"] in ("queued", "typing", "aside"):
                 _msg_move(msg, "_fail", ts)
                 msg["reason"] = f"session {to}"
+                if msg.get("letter") or msg.get("when"):
+                    lost.append(msg)
+    if to in ("closed", "failed", "removed"):
+        _letters_left(st, ev, name, lost)
     if kind == "session.requested":
         _first_task(st, ev, data, name, actions)
 
@@ -3288,7 +3302,7 @@ def _first_task(st, ev, data, name, actions):
     who = {k: data[k] for k in ("channel", "owner", "sender", "schedule_job") if k in data}
     if who.get("schedule_job"):
         who["owner"] = False   # a schedule job's message is not his words (bin/hub speaker)
-    _received(st, ev, {**who, "to": name, "text": text}, actions)
+    _received(st, ev, {**who, "to": name, "text": text}, actions, first=True)
 
 
 def _for_good(sess, current, to, kind):
@@ -3337,7 +3351,7 @@ HANDOFF_TEXT = T("core.msg.handoff",
                  "{mark} for {name}. The hub puts this session to sleep (the process stops, the conversation is kept). "
                  "Before it is put to sleep, hand over your work:\n"
                  "1. What can be finished in 10 minutes — finish it.\n"
-                 "2. Hand the rest that is open to a live session that leads this area (hub send <session> with the "
+                 "2. Hand the rest that is open to a live session that leads this area (hub send <session> --ask with the "
                  "context, paths, PR/task numbers). Nobody — write exactly that, the owner decides.\n"
                  "3. Background commands and the schedule (hub schedule list --session {name}): stop or remove what is "
                  "not needed (hub schedule rm <id>), hand what is needed over with the task (hub schedule retarget <id> "
@@ -3924,6 +3938,7 @@ def _rename(st, ev, data, actions):
         for k in ("session", "to"):
             if m.get(k) == old:
                 m[k] = new
+    letters.rename(st, old, new)
     for link in (st.get("badge_links") or {}).values():   # the thumb leads to the row under the session's new name
         if link["session"] == old:
             link["session"] = new
@@ -5269,7 +5284,17 @@ def _spec_card(st, data, name):
                 and guards.from_owner_strict(st, data) is None)
 
 
-def _received(st, ev, data, actions=None, queued=None):
+def _letter(st, data, name):
+    """{"ask"} for a session's letter that may lie aside (core/letters.py); None for the rest, which goes as before."""
+    if data.get("channel") != "session" or not data.get("sender") or data.get("schedule_job") \
+            or tools.from_owner(data) \
+            or any(data.get(k) for k in ("now", "for", "about", "wake", "slash", "card", "action", "comment", "fyi")) \
+            or liaison.is_liaison(st, name) or liaison.from_liaison(st, data):
+        return None
+    return {"ask": data.get("ask") is True}
+
+
+def _received(st, ev, data, actions=None, queued=None, first=False):
     """A session message. queued is a wake (a rework dN, or True) that got its place in the executor queue (_wake_ready): the
     wake checks were already passed when it was queued."""
     mid = f"m{ev['seq']}"
@@ -5284,6 +5309,9 @@ def _received(st, ev, data, actions=None, queued=None):
     fyi = data.get("fyi") is True
     if fyi and any(data.get(k) for k in ("now", "for", "about", "wake", "slash", "card", "action", "comment")):
         raise Rejected(FYI_PLAIN)
+    held = data.get("when") is not None   # `hub send --when` (core/letters.py): kept until its event
+    if held and (fyi or any(data.get(k) for k in ("now", "for", "about", "wake", "slash", "card", "action", "comment"))):
+        raise Rejected(WHEN_PLAIN)
     # he writes from the page or Telegram himself, so he is present (09.10: /away with no end was forgotten for a
     # day and all sessions' forms piled up silently); from a client via a module handle too; CLI is not necessarily
     # him: modules write that way as well. An away that hands questions to deputies (core/deputies.py) is held until
@@ -5323,7 +5351,7 @@ def _received(st, ev, data, actions=None, queued=None):
     # (owner.quoted_card). A script's `hub send` with no terminal (tools.typed_by_owner) answers no card this way either
     if tools.typed_by_owner(data) and name and not backbone.command(data.get("text")) and not any(
             data.get(k) for k in ("quote", "reply_to", "attachments", "for", "about", "redirected", "slash", "action",
-                                  "card", "fyi")):
+                                  "card", "fyi", "when")):
         card = owner.quoted_card(st, data.get("text"), ev["ts"], only=None if name == _hub(st) else name)
         if card:
             name, data = card[0], {**data, "text": card[2], "card": card[1]["id"]}
@@ -5348,7 +5376,7 @@ def _received(st, ev, data, actions=None, queued=None):
         routing.append(note.strip())
         addressed = to if tools.from_owner(data) else None
     relayed = None
-    up = minihub.hub_of(st, st["sessions"].get(name)) if name and not queued else None
+    up = minihub.hub_of(st, st["sessions"].get(name)) if name and not queued and not held else None
     # while the executor's spec is open the owner talks to it himself, the mini-hub gets a copy (spec mode: owner decision
     # 2026-11-09); once the spec is accepted or dropped it is the bus again
     spec_task = specmode.direct(st["sessions"].get(name), specmode.open_of(st, name)) \
@@ -5371,7 +5399,7 @@ def _received(st, ev, data, actions=None, queued=None):
         relayed, name = name, up   # the executor's feed shows the words too, "passed to <mini-hub>" (views._items)
     sleeper = st["sessions"].get(name) if name else None
     reopen = None
-    if executors.dormant(sleeper):
+    if executors.dormant(sleeper) and not held:
         if data.get("wake"):
             # wake explicitly: the owner or the hub at once; whoever raised it through the ceilings and the queue of a new
             # request (a mini-hub - to rework its own task, core/minihub.py); one that waited in the queue is already checked
@@ -5456,6 +5484,15 @@ def _received(st, ev, data, actions=None, queued=None):
     typed = _command(st, data, name)
     if fyi and typed:
         raise Rejected(FYI_PLAIN)
+    cond = None
+    if held:
+        if typed:
+            raise Rejected(WHEN_PLAIN)
+        try:
+            cond = letters.condition(st, data["when"], ev["ts"], lambda a: identity.address(st, a))
+        except letters.Bad as e:
+            raise Rejected(e.args[0]) from None
+    letter = None if held or first or typed else _letter(st, data, name)
     # the core's phrases in a text a module or process of the hub sent (the update notes to Hub Developer, a comment of
     # "Files", the watcher): their marks ride in the event (l10n), the owner reads them in his language (core/coretext.py)
     body = data.get("text", "")
@@ -5485,9 +5522,13 @@ def _received(st, ev, data, actions=None, queued=None):
                       # not an answer to a card or form (09.10: "Install the hub update" closed a "Send the PR?" card)
                       **({"action": True} if tools.from_owner(data) and data.get("action") is True else {}),
                       **({"comment": str(data["comment"])} if tools.from_owner(data) and data.get("comment") else {}),
-                      **({"fyi": True} if fyi else {}))
+                      **({"fyi": True} if fyi else {}),
+                      **({"letter": letter} if letter else {}),
+                      **({"when": cond} if cond else {}), **({"ask_wanted": True} if cond and data.get("ask") else {}))
+    if cond and msg["state"] == "aside":
+        st.setdefault("held_letters", []).append(msg["id"])
     busstate.message_taken(st, ev, data, msg)   # a session's request to the liaison: its contact, and an outcome to wait for
-    words = msg["session"] == name and not typed and not fyi   # his words that reached it, not a command
+    words = msg["session"] == name and not typed and not fyi and not held   # his words that reached it, not a command
     if words and _spec_card(st, data, name):
         msg["spec_card"] = data["spec_card"]   # his reply to the spec's card: the raiser's --for of this spec counts it
     if spec_task and words:
@@ -5519,12 +5560,14 @@ def _received(st, ev, data, actions=None, queued=None):
     # it wrote itself (delegations.on_result); also after an empty result while the turn is still running (07.10)
     # an FYI the core delivered as an ordinary message (fyi_wakes) is written to it, as an ordinary one; it still answers
     # no card or form below: the sender said it is not an answer
-    if me is not None and (not fyi or msg.get("fyi_woke")) and not data.get("schedule_job"):
-        me.setdefault("sent_in_turn", []).extend(x for x in (data.get("to"), name) if x)
-        # the longest one message to each: a short line is not the turn's result, nor are several (got_result)
-        chars = me.setdefault("sent_chars", {})
-        for x in {data.get("to"), name} - {None}:
-            chars[x] = max(chars.get(x, 0), len((data.get("text") or "").strip()))
+    if me is not None and (not fyi or msg.get("fyi_woke")) and not data.get("schedule_job") and not held:
+        # a quiet letter wakes nobody: it does not stand for the turn's result, which still goes (a hand-in wakes)
+        if not msg.get("quiet"):
+            me.setdefault("sent_in_turn", []).extend(x for x in (data.get("to"), name) if x)
+            # the longest one message to each: a short line is not the turn's result, nor are several (got_result)
+            chars = me.setdefault("sent_chars", {})
+            for x in {data.get("to"), name} - {None}:
+                chars[x] = max(chars.get(x, 0), len((data.get("text") or "").strip()))
         did = delegations.job_task(st, me) if me.get("role") == "executor" else None
         if did and name and name != me.get("name") and not fyi and delegations.asks(st, me, name):
             # it asked a neighbour mid-task (or in a turn on its setter's letter that took the end of the task's
@@ -5534,7 +5577,7 @@ def _received(st, ev, data, actions=None, queued=None):
         st["owner"]["greeted"] = True
     if name is None:
         msg["state"], msg["reason"] = "failed", "unknown address" if to else "no hub session"
-    elif tools.typed_by_owner(data):   # msg["from_owner"], and not a script's `hub send` with no terminal: that one is
+    elif tools.typed_by_owner(data) and not held:   # msg["from_owner"], and not a script's `hub send` with no terminal: that one is
         # delivered as his, but nobody typed it — it answers no form or card and is neither his presence nor his talk
         st["sessions"][name].pop("attention", None)  # the owner answered the session: the "waits for you" mark is cleared
         # an answer to an open form is only a direct message to this session: not a redirected one (another session's
@@ -6619,6 +6662,8 @@ def new_message(st, mid, name, text, ts, origin="", frm=None, **extra):
     frm = frm or (forms.origin_from(forms.fixed_kind(origin)) if forms.fixed_kind(origin) else None)
     # the core's phrases in the text (core/coretext.py): the session reads the English, the owner the same in his language
     l10n = coretext.marks(text)
+    letter = extra.pop("letter", None)   # a session's letter that may lie aside (core/letters.py)
+    held = "when" in extra   # `hub send --when`: lies aside until its event (_held_letters)
     msg = st["messages"][mid] = {
         "id": mid, "to": extra.pop("to", name), "session": name, "text": str(text) if isinstance(text, str) else text,
         "origin": origin, **({"l10n": l10n} if l10n else {}), **({"from": frm} if frm else {}),
@@ -6627,18 +6672,8 @@ def new_message(st, mid, name, text, ts, origin="", frm=None, **extra):
     sess = st["sessions"].get(name)
     if sess is None:
         return msg
-    if executors.dormant(sess):
-        # an executor that handed in sleeps: only the owner or the hub wakes it, explicitly (_received clears the mark
-        # earlier); everything else (schedule, replies, core notes) goes to whoever raised it (analysis 05.10: it was
-        # woken bypassing the rule). A job it or its raiser set wakes it before it gets here (_job_wakes)
-        up = sess.get("raised_by")
-        up = up if up and (st["sessions"].get(up) or {}).get("state") not in (None, "removed", "closed", "failed") \
-            else _hub(st)
-        if up and up != name:
-            msg["session"] = up
-            msg["routing_note"] = _join_note(msg.get("routing_note"), f"For executor {name} — it has handed in its "
-                                             f"task and is asleep; to wake it — hub session wake {name}.")
-            sess = st["sessions"][up]
+    if not held:
+        sess = _past_dormant(st, msg, sess)
     w = sess.get("waiting")   # the recipient's: a message to a sleeping executor did not reach it and went to whoever raised it
     # an "FYI" to a session that waits for the owner goes as an ordinary message (29.10: "the owner logged in, go on"
     # lay aside at a session whose result asked him to log in): the worst case is a plain `hub send`. Not the core's
@@ -6647,18 +6682,132 @@ def new_message(st, mid, name, text, ts, origin="", frm=None, **extra):
         extra.pop("fyi")
         msg.pop("fyi")
         msg["fyi_woke"] = True
-    if w and "stale" not in w and not forms.is_core(msg) and not extra.get("schedule") and not extra.get("fyi"):
+    quiet = not held and not extra.get("fyi") and letters.arrived(st, msg, sess, letter, ts)
+    if w and "stale" not in w and not forms.is_core(msg) and not extra.get("schedule") and not extra.get("fyi") \
+            and not quiet and not held:
         # "what it waits for" is its word about why it is free; after it was written to (owner, session, hub, plugin,
         # a reply to a task) the word is stale (13.10: marks hung for days after the reply). Core service messages and
         # the schedule (the `hub wait` check) do not count. It is not erased: the snapshot returns it as waited
         w["stale"] = ts
     if sess["state"] in ("closed", "failed", "removed"):
         msg["state"], msg["reason"] = "failed", f"session {sess['state']}"
-    elif extra.get("fyi"):
-        _msg_move(msg, "_aside", ts)   # "for your information": neither wakes nor starts a turn, rides with the next message (_ride)
+    elif extra.get("fyi") or quiet or held:
+        # "for your information", a plain letter, a held one: neither wakes nor starts a turn (_ride, _held_letters)
+        _msg_move(msg, "_aside", ts)
     elif sess["state"] in SLEEP:
         _wake_up(st, sess, ts)   # the recipient: a message to a sleeping executor wakes whoever raised it
     return msg
+
+
+def _past_dormant(st, msg, sess):
+    """The session a message to sess goes to: an executor that handed in sleeps, and only the owner or the hub wakes it,
+    explicitly (_received clears the mark earlier); everything else (schedule, replies, core notes) goes to whoever
+    raised it (analysis 05.10: it was woken bypassing the rule). A job it or its raiser set wakes it before it gets here
+    (_job_wakes)."""
+    if not executors.dormant(sess):
+        return sess
+    name, up = sess["name"], sess.get("raised_by")
+    up = up if up and (st["sessions"].get(up) or {}).get("state") not in (None, "removed", "closed", "failed") \
+        else _hub(st)
+    if not up or up == name:
+        return sess
+    msg["session"] = up
+    msg["routing_note"] = _join_note(msg.get("routing_note"), f"For executor {name} — it has handed in its "
+                                     f"task and is asleep; to wake it — hub session wake {name}.")
+    return st["sessions"][up]
+
+
+def _due(st, msg, ts):
+    """A letter that lay aside (a quiet one, or one held by `--when`) goes into the queue now and wakes its session."""
+    cond = msg.pop("when", None)
+    if cond:
+        msg["when_met"] = cond["text"]
+    msg.pop("quiet", None)
+    _msg_move(msg, "_due", ts)
+    sess = st["sessions"].get(msg["session"])
+    if sess is None:
+        return
+    sess = _past_dormant(st, msg, sess)
+    if sess["state"] in ("closed", "failed", "removed"):
+        _msg_move(msg, "_fail", ts)
+        msg["reason"] = f"session {sess['state']}"
+        return
+    who = letters.sender(msg)
+    if cond and who and letters.quiet_on(st) and who != sess["name"]:
+        letters.arrived(st, msg, sess, {"ask": msg.pop("ask_wanted", False)}, ts)
+        msg.pop("quiet", None)   # its moment has come: it wakes whatever it asks
+    w = sess.get("waiting")
+    if w and "stale" not in w:
+        w["stale"] = ts
+    if sess["state"] in SLEEP:
+        _wake_up(st, sess, ts)
+
+
+LETTER_LOST = T("core.msg.letter_lost", "Your letter {id} to {name} was not delivered: {why}. It read:\n{text}")
+LETTER_GONE = T("core.msg.letter_gone", "{name} is gone")
+LETTER_NEVER = T("core.msg.letter_never", "the event of --when {when} cannot happen any more")
+ASK_LOST = T("core.msg.ask_lost", "{name} is gone and will not answer your ask {id}.")
+
+
+def _tell_sender(st, ev, who, text, wake):
+    """A note to the session whose letter or ask got lost: with its next turn, or at once when it waits for this."""
+    sess = st["sessions"].get(who or "")
+    if not sess or sess["state"] in ("removed", "closed", "failed"):
+        return
+    wait = sess.get("waiting")
+    base = f"m{ev['seq']}x6"
+    mid, n = base, 1
+    while mid in st["messages"]:
+        n += 1
+        mid = f"{base}.{n}"
+    new_message(st, mid, who, text, ev["ts"], origin=forms.ORIGIN_CORE,
+                **({} if wake or wait and "stale" not in wait else {"fyi": True}))
+
+
+def _letter_lost(st, ev, msg, why, wake=False):
+    _tell_sender(st, ev, letters.sender(msg), LETTER_LOST.format(
+        id=msg["id"], name=msg.get("to") or msg["session"], why=why, text=msg["text"][:2000]), wake)
+
+
+def _letters_left(st, ev, name, lost):
+    """Session name is gone for good: the senders of the letters that waited for it, and whoever waited for its answer,
+    hear it. lost — those letters (already failed)."""
+    askers = letters.left(st, name)
+    for msg in lost:
+        msg.pop("when", None)
+        _letter_lost(st, ev, msg, LETTER_GONE.format(name=name), wake=letters.sender(msg) in askers)
+    told = {letters.sender(m) for m in lost}
+    for who, mid in askers.items():
+        if who not in told:
+            _tell_sender(st, ev, who, ASK_LOST.format(name=name, id=mid), wake=True)
+
+
+def _held_letters(st, ev):
+    """`hub send --when` (core/letters.py): a letter whose event happened goes into its recipient's queue and wakes it; one
+    whose event cannot happen is not delivered, and its sender hears it once."""
+    ts = ev["ts"]
+
+    def busy(name):
+        return any(m["session"] == name and m["state"] in ("queued", "typing") for m in st["messages"].values())
+
+    for mid in list(st["held_letters"]):
+        msg = st["messages"].get(mid)
+        if not msg or msg["state"] != "aside" or "when" not in msg:   # cancelled, or its session went
+            st["held_letters"].remove(mid)
+            continue
+        verdict = letters.verdict(st, msg["when"], ts, busy)
+        if verdict is None:
+            continue
+        st["held_letters"].remove(mid)
+        if verdict == "met":
+            _due(st, msg, ts)
+        else:
+            when = msg.pop("when")["text"]
+            _msg_move(msg, "_fail", ts)
+            msg["reason"] = f"--when {when}: cannot happen"
+            _letter_lost(st, ev, msg, LETTER_NEVER.format(when=when))
+    if not st["held_letters"]:
+        del st["held_letters"]
 
 
 def _wake_up(st, sess, ts):
@@ -8215,7 +8364,7 @@ def _pump(st, ev, actions, pumped=None):
                 _msg_move(m, "_requeue", ts)
         if m["state"] in ("queued", "typing"):
             active.setdefault(m["session"], []).append(m)
-        elif m["state"] == "aside":   # an "FYI" is delivered together with its carrier (_ride)
+        elif m["state"] == "aside" and "when" not in m:   # an "FYI" is delivered together with its carrier (_ride)
             carrier = st["messages"].get(m.get("with") or "") or {}
             if carrier.get("state") == "delivered":
                 _msg_move(m, "_delivered", ts)
@@ -8228,7 +8377,7 @@ def _pump(st, ev, actions, pumped=None):
                 if executors.dormant(st["sessions"].get(m["session"])):
                     # the executor handed in or was stopped, so it will have no turn: it goes to whoever raised it, like messages to it
                     up, note = _to_raiser(st, m["session"], fyi=True)
-                    if up and up == m.get("sender"):
+                    if up and up == m.get("sender") and not m.get("letter"):
                         # the sender raised it: the raiser's queue is its own, the FYI would only come back (as at send time)
                         _msg_move(m, "_fail", ts)
                         m["reason"] = "its sender raised the executor, which fell asleep"
@@ -8699,6 +8848,7 @@ def removable(msg):
 
 
 FYI_PLAIN = "--fyi — only an ordinary message: without --now, --for, --about, --card and not a command"
+WHEN_PLAIN = "--when — only an ordinary message: without --fyi, --now, --for, --about, --card and not a command"
 FYI_HEAD = "For your information (came without a turn; no need to answer unless it changes your work):"
 
 
@@ -8755,11 +8905,13 @@ def _denied_text(who, data):
     return TOOL_DENIED.format(who=who, tool=data.get("tool"), reason=f": {data['reason']}" if data.get("reason") else "")
 
 
-def _ride(st, msg):
-    """The same session's "FYI" messages (`hub send --fyi`, the core's service messages to the hub) ride with this block at the end of the input: no
-    turn was spent on them (friction digest 16.10: 143 turns on statuses with no reaction). Delivered when this one
-    arrives (_pump); if it does not, they ride with the next. A command does not carry them: the end of its input is
-    its arguments."""
+def _ride(st, msg, mid_turn=False):
+    """The same session's "FYI" messages (`hub send --fyi`, the core's service messages to the hub) and quiet letters
+    (core/letters.py) ride with this block at the end of the input: no turn was spent on them (friction digest 16.10: 143
+    turns on statuses with no reaction). Delivered when this one arrives (_pump); if it does not, they ride with the next.
+    A command does not carry them: the end of its input is its arguments. mid_turn: an insertion into a running turn —
+    letters wait for the next one. A letter does not go ahead of an earlier message of its sender that still waits in the
+    queue, and letters fill no more than an input takes (BATCH_INPUT): the rest ride next time."""
     msg.pop("fyi_note", None)
     msg.pop("batch", None)   # the riders of an earlier typing went back to the queue with it (_pump): _batch picks anew
     msg.pop("batch_note", None)
@@ -8768,16 +8920,38 @@ def _ride(st, msg):
             m.pop("with")
     if msg.get("command"):
         return
-    riders = sorted((m for m in st["messages"].values() if m["state"] == "aside" and m["session"] == msg["session"]
-                     and not m.get("with")), key=lambda m: (m["created"], m["id"]))
+    aside = sorted((m for m in st["messages"].values() if m["state"] == "aside" and m["session"] == msg["session"]
+                    and not m.get("with") and not m.get("when") and not (mid_turn and m.get("letter"))),
+                   key=lambda m: (m["created"], m["id"]))
+    if not aside:
+        return
+    ahead = {}   # sender of a queued message (not this one) -> the oldest of them
+    if any(m.get("letter") for m in aside):
+        for m in st["messages"].values():
+            who = m is not msg and m["session"] == msg["session"] and m["state"] == "queued" and letters.sender(m)
+            if who:
+                ahead[who] = min(ahead.get(who, m["created"]), m["created"])
+    riders, lines, room, full = [], [], BATCH_INPUT - _bytes(msg["text"] + (msg.get("routing_note") or "")), False
+    for m in aside:
+        line = (f"\n— {m['id']}{m.get('origin') or ''}: {m['text']}"
+                + (" (asks for an answer)" if m.get("quiet") in ("open", "limit") else "")
+                + (f" (the core's service note: {m['routing_note']})" if m.get("routing_note") else "")
+                + attachments_note(m.get("attachments")))
+        if m.get("letter"):
+            who = letters.sender(m)
+            if full or who in ahead and ahead[who] < m["created"]:
+                continue
+            room -= _bytes(line)
+            if room < 0 and any(r.get("letter") for r in riders):
+                full = True
+                continue
+        riders.append(m)
+        lines.append(line)
     if not riders:
         return
     for m in riders:
         m["with"] = msg["id"]
-    msg["fyi_note"] = "\n\n" + FYI_HEAD + "".join(
-        f"\n— {m['id']}{m.get('origin') or ''}: {m['text']}"
-        + (f" (the core's service note: {m['routing_note']})" if m.get("routing_note") else "")
-        + attachments_note(m.get("attachments")) for m in riders)
+    msg["fyi_note"] = "\n\n" + FYI_HEAD + "".join(lines)
 
 
 # a free session's queue catches up (_batch): at most this many messages go in one input, the head included, and the
@@ -8904,7 +9078,7 @@ WEIGHED_BY_OUTSIDER = T("core.reducer.weighed_by_outsider",
                         "the urgency of a message is estimated by the watchdog, not by a module or a plugin")
 RUSH_RIGHT = "message.rush"   # the Module API right of a module that sends urgent messages (core/daemon checks it)
 RUSH_BY_HUB = T("core.reducer.rush_by_hub",
-                "urgent, bypassing the queue (--now), is decided by the hub: send without --now or ask the hub (hub send hub "
+                "urgent, bypassing the queue (--now), is decided by the hub: send without --now or ask the hub (hub send hub --ask "
                 "\"…\")")
 CANCEL_BY_OWNER = T("core.reducer.cancel_by_owner", "only the owner removes from the queue")
 CANCEL_RIDING = T("core.reducer.cancel_riding", "already being sent to the session together with {id}")
@@ -8918,6 +9092,11 @@ def _inject(st, ev, data, actions):
     if data.get("channel") == "session":
         raise Rejected(INJECT_BY_WATCH)
     msg = st["messages"].get(ev.get("entity"))
+    if msg and msg["state"] == "aside" and (msg.get("quiet") or msg.get("when")) and not msg.get("with") \
+            and tools.from_owner(data):   # "now" on a waiting letter: mid-turn into a busy session, else it wakes it
+        _due(st, msg, ev["ts"])
+        if inject_refused(st, msg):
+            return
     why = inject_refused(st, msg)
     if not by_watch_or_owner(data):   # its own seen_at does not make it a stale watchdog fact
         raise Rejected(why or INJECT_BY_OUTSIDER)
@@ -8928,7 +9107,7 @@ def _inject(st, ev, data, actions):
         raise Rejected(why)
     _msg_move(msg, "_inject", ev["ts"])
     msg["injected"], msg["delivered_at"] = True, ev["ts"]
-    _ride(st, msg)
+    _ride(st, msg, mid_turn=True)
     _unread(st, msg)
     _typed(msg, ev["ts"], actions, note=MID_TURN)
 
@@ -9091,7 +9270,7 @@ def _rush(st, msg, ts, actions):
         return False   # in a dark wake (_dark) the turn hangs on the network: first in the queue at the full wake
     _msg_move(msg, "_inject", ts)
     msg["injected"], msg["delivered_at"] = True, ts
-    _ride(st, msg)
+    _ride(st, msg, mid_turn=True)
     _unread(st, msg)
     did = msg.get("delegation")
     if did:   # this turn's result is also its reply: Claude Code does not always report an insertion as a marked turn (journal 09.10)
@@ -9107,9 +9286,11 @@ def _rush(st, msg, ts, actions):
 
 def _cancel(st, ev, data):
     """The owner removes a message from the queue himself, before the turn (the page, the "Delete" button on "queued")."""
-    if data.get("channel") == "session":
-        raise Rejected(CANCEL_BY_OWNER)
     msg = st["messages"].get(ev.get("entity"))
+    if data.get("channel") == "session":
+        who = st["sessions"].get(data.get("sender") or "") or {}
+        if not (msg and msg.get("when") and (msg.get("sender") == data.get("sender") or who.get("kind") == "hub")):
+            raise Rejected(CANCEL_BY_OWNER)
     if not msg or msg["state"] not in ("queued", "aside"):
         raise Rejected(NOT_QUEUED)
     carrier = (st["messages"].get(msg.get("with") or "") or {})
@@ -9118,12 +9299,13 @@ def _cancel(st, ev, data):
     if not removable(msg):
         raise Rejected(CANCEL_NOT_REMOVABLE)
     _msg_move(msg, "_cancel", ev["ts"])
-    msg["reason"] = "removed by owner"
+    msg["reason"] = "removed by its sender" if data.get("channel") == "session" else "removed by owner"
+    msg.pop("when", None)
 
 
 WAKE_WHO = T("core.reducer.wake_who",
              "{name} is asleep after handing in its task: it is woken by the owner, the hub or whoever raised it{direction} "
-             "— ask the hub: hub send hub \"…\"")
+             "— ask the hub: hub send hub --ask \"…\"")
 WAKE_DIRECTION = T("core.reducer.wake_direction", " (a direction — only the hub or the owner)")
 WAKE_MINI_ABOUT = T("core.reducer.wake_mini_about",
                     "{name}: a mini-hub wakes an executor to rework its own task — --about dN is needed; ")
@@ -9142,7 +9324,7 @@ KIND_WAKE_CAP = T("core.msg.kind_wake_cap", "The wake-up")
 WAKE_GONE = T("core.msg.wake_gone",
               "{what} of {name} cannot be handed over — it is gone: {task}. If needed — a new executor (hub task run).")
 WAKE_NOT_HANDED = T("core.msg.wake_not_handed", "{what} of {name} cannot be handed over — {why}: {task}")
-WAKE_CONTINUES = T("core.reducer.wake_continues", "; {up} continues: hub send {up} \"…\"")
+WAKE_CONTINUES = T("core.reducer.wake_continues", "; {up} continues: hub send {up} --ask \"…\"")
 COPY_TAKEN = T("core.reducer.copy_taken",
                "its copy {top} is taken by {who}; wait until {who} hands in, or a new job — to a new executor")
 WAKE_REFUSED = T("core.reducer.wake_refused", "{name} cannot be woken — {why}")
@@ -9526,6 +9708,7 @@ def pending_timers(state, now=None):
                   + (owner.pending(state) if "owner" in state else [])
                   + (handoff_timers(state) if "sessions" in state else [])
                   + (schedule.pending(state) if "schedule" in state else [])
+                  + (letters.timers(state) if state.get("held_letters") and "dark" not in state else [])
                   + [(s["net_cut"]["due"], NET_TIMER + n, 0) for n, s in state.get("sessions", {}).items()
                      if s.get("net_cut") and n not in _awaited(state)],
                   key=lambda x: x[0])

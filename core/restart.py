@@ -167,7 +167,7 @@ def apply(st, ev, data, ctx):
             return
         if guards.from_owner_or_hub(st, data):
             raise Rejected(T("core.restart.whole_hub", "the whole hub is restarted by the owner or the hub session: ask the hub "
-                             "(hub send) or name the parts"))
+                             "(hub send --ask) or name the parts"))
         if data.get("heal") and heal(st, ts) != data["heal"]:   # sat in the mailbox (core is new, restart waits or runs)
             raise Rejected(T("core.restart.heal_needless", "a restart after the update is not needed: the core is on its code, a "
                              "restart already waits or is under way"))

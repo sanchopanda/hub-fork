@@ -272,6 +272,8 @@ MESSAGE = {
         # "for information" (`hub send --fyi`): not a queue item: it starts no turn and wakes nothing; it rides with
         # the next message typed to the session and is delivered together with it (reducer._ride)
         "_aside": {"queued": ("aside", [])},
+        # a letter that lay aside (core/letters.py): its moment has come (`--when`, the owner's "now"), it is queued
+        "_due": {"aside": ("queued", [])},
         # to a busy session mid-turn (owner decision 2026-10-01): a line on stdin arrives after the current step;
         # delivered as soon as typed, there will be no turn with the label
         "_inject": {"queued": ("delivered", ["type"])},
@@ -382,7 +384,7 @@ SESSION["refusals"] = {
                      "the session is removed — bring it back with its conversation: hub session revive {name} (the hub or the "
                      "owner; an executor — also whoever raised it)"),
         "asleep": T("core.machines.resume_asleep",
-                    "the session is asleep — it continues with the next message to it: hub send {name}"),
+                    "the session is asleep — it continues with the next message to it: hub send {name} --ask"),
         "held": T("core.machines.resume_held",
                   "the session is with the owner in the terminal — it continues when they give it back")},
 }

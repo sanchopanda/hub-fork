@@ -7,7 +7,7 @@ task is the answer to the owner's message, and `REPLIED` for the hub; a turn wit
 """
 import re
 
-from core import askexpired, busstate, chain, coretext, forms, langdata, liaison, minihub, owner, specmode
+from core import askexpired, busstate, chain, coretext, forms, langdata, letters, liaison, minihub, owner, specmode
 from core.coretext import T
 from core.guards import checker
 from core.machines import DELEGATION, ENDED, decide
@@ -264,9 +264,12 @@ def move(st, d, event, ev, ctx, first=False):
                     d["onboarded"] = True
                 if peer:
                     text += "\n\n" + CLOSE_IT.format(id=d["id"])
+                # a repeated result that reworked nothing waits for the setter's next turn (core/letters.py)
+                again = {"letter": {"ask": False}} \
+                    if act == "followup" and not first and not _rework(st, d, me, ev) else {}
                 ctx["new_message"](st, f"m{ev['seq']}x1", d["for_session"], text, ev["ts"],
                                    origin=forms.from_session(name, forms.is_hub(st, name)) + f", reply to task {d['id']}", task=d["id"],
-                                   frm=forms.origin_from("session", name))
+                                   frm=forms.origin_from("session", name), **again)
                 sent = True
             # the task's recipient is the hub itself, and we already gave it the full result ("reply to task dN") in
             # this turn: a separate REPLIED "from the core" would duplicate it (2026-10-14). If the result was
@@ -340,6 +343,23 @@ def move(st, d, event, ev, ctx, first=False):
             ctx["notify"](ev, TIMEOUT_HUB.format(id=d["id"], name=name, minutes=TIMEOUT_SECONDS // 60), task=d["id"])
 
 
+def _rework(st, d, sess, ev):
+    """Did the turn of this result rework the task: words of its setter or the owner, an addition to it, a core note that
+    goes on with it? Not a turn on another's letter, a `hub run` outcome, the schedule or a background's end, nor a
+    result held by the core and sent later."""
+    if ev.get("type") != "turn.result":
+        return False
+    from core import reducer
+    for mid in reducer._took(sess):
+        m = st["messages"].get(mid) or {}
+        who = (forms.sender(m) or {}).get("name") or m.get("sender")
+        if d["id"] in (m.get("about"), m.get("delegation")) or m.get("from_owner") \
+                or who and who in (d.get("for_session"), d.get("by")) \
+                or forms.is_core(m) and not _service(m) and not m.get("hub_run") and not m.get("schedule"):
+            return True
+    return False
+
+
 def closes_itself(st, d, me):
     """The task is between two ordinary sessions and the one that set it closes it (a week of one hub's journal: the hub
     woke 576 times on REPLIED from one session to another and ended 569 of those turns with "—"): A set it for itself
@@ -370,7 +390,7 @@ STOPPED_HUB = T("core.delegations.stopped_hub", "STOPPED {id}: {name} — {cut},
                 shown="{name} — {cut}, no reply to the owner")
 STOPPED_SESSION = T("core.delegations.stopped_session",
                     "STOPPED {id}: {name} — {cut}, no result on the task. What it got done — hub show {name}; {how}")
-HOW_SEND = T("core.delegations.how_send", "continue — hub send {name} \"…\"")
+HOW_SEND = T("core.delegations.how_send", "continue — hub send {name} --ask \"…\"")
 HOW_WAKE = T("core.delegations.how_wake",
              "it fell asleep (stopped, or handed over): wake it — hub session wake {name} {wakers}")
 HOW_CRASHED = T("core.delegations.how_crashed",
@@ -943,12 +963,18 @@ def relay_targets(st, sess, data):
 
 
 def _turn_answers(st, sess, data):
-    """Whom a turn's text answers, were it no task's (relay_targets; asked_back asks it of a task's turn)."""
+    """Whom a turn's text answers, were it no task's (relay_targets; asked_back asks it of a task's turn): whoever
+    asked with `hub send --ask` and the turn read it (any answer but a bare "—"), and the waiters of a full one."""
     text = (data.get("text") or "").strip()
     told = liaison_targets(st, sess, data)
+    if text and text != "—":
+        from core import reducer
+        told = told + [w for w in letters.asked_by(st, sess, reducer._took(sess))
+                       if all(w["to"] != x["to"] for x in told) and not got_result(sess, w["to"], data.get("text"))]
     if len(text) < RELAY_MIN:
         return told
-    return told + [w for w in _waiters(st, sess) if w not in told and not got_result(sess, w["to"], data.get("text"))]
+    return told + [w for w in _waiters(st, sess) if all(w["to"] != x["to"] for x in told)
+                   and not got_result(sess, w["to"], data.get("text"))]
 
 
 def _waiters(st, sess):

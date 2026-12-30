@@ -764,7 +764,7 @@ DIRECT_THREAD = T("core.busstate.direct_thread",
                   "the owner's own or another session's) — send without --thread")
 THREAD_LED = T("core.busstate.thread_led",
                "thread_closed: thread {thread} with {name} is led by {session}, its answers go there — pass your words "
-               "to {session} (hub send {session} \"…\"), or send without --thread: the core chooses the thread itself — "
+               "to {session} (hub send {session} --ask \"…\"), or send without --thread: the core chooses the thread itself — "
                "the one of {name}'s words your turn is on, else the latest one they came to you in that nobody else "
                "leads, else a new one")
 THREAD_KEPT = T("core.busstate.thread_kept",

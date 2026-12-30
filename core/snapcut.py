@@ -47,7 +47,10 @@ def records(st, rows, labels):
                       "removable": reducer.removable(m) and (st["messages"].get(m.get("with") or "") or {})
                       .get("state") != "typing",
                       "command": bool(m.get("command")),   # /compact etc.: typed means it is being executed
-                      "fyi": bool(m.get("fyi"))}   # `hub send --fyi`: does not start a turn, rides with the next one
+                      "fyi": bool(m.get("fyi")),   # `hub send --fyi`: does not start a turn, rides with the next one
+                      # a session's letter that wakes nobody, one held by `--when` (core/letters.py)
+                      **({"quiet": m["quiet"]} if m.get("quiet") else {}),
+                      **({"when": m["when"]["text"]} if m.get("when") else {})}
             for m in rows}
 
 

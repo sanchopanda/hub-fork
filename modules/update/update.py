@@ -62,7 +62,7 @@ FIX_COMMIT = T("core.update.fix_commit", " (commit {commit})")
 FIX_MORE = T("core.update.fix_more", "\n… and {more} more")
 REVERT_DEV = T("core.update.revert_dev",
                "The update {commit} is red, and commits were already added to the branch after it — undoing the merge "
-               "did not work. Undo it yourself (git revert -m 1), tests, then hub send hub \"restart the whole hub: "
+               "did not work. Undo it yourself (git revert -m 1), tests, then hub send hub --ask \"restart the whole hub: "
                "undid the red update\".")
 INTERRUPTED_DEV = T("core.update.interrupted_dev",
                     "The update check was interrupted (the process was stopped in the middle of the tests) — {what}")
@@ -91,7 +91,7 @@ BLOCKED_GIT = T("core.update.blocked_git",
                 ".git/index.lock left by a failed git command)")
 CONFLICT_DEV = T("core.update.conflict_dev",
                  "The update ({label}, {new} commits) conflicts with personal edits in: {files}. Merge {ref} yourself, "
-                 "keep the meaning of the personal edit, tests, a commit, hub send hub \"restart the whole hub: merged "
+                 "keep the meaning of the personal edit, tests, a commit, hub send hub --ask \"restart the whole hub: merged "
                  "the update\".")
 RED_DEV = T("core.update.red_dev",
             "The update ({label}, {new} commits) did not go in: the tests are red after the merge (checked in a separate "

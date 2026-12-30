@@ -121,7 +121,7 @@ def _line(e):
 # the hub as the core's phrases (core/coretext.py) — the session reads the English, the owner his language
 STALLED = T("core.watch.stalled", "The turn or the background work broke off together with the process {minutes} min "
             "ago, and there has been no new turn since.")
-STALLED_ADVICE = T("core.watch.stalled_advice", "Write to it to continue from where it stopped (hub send) or look at "
+STALLED_ADVICE = T("core.watch.stalled_advice", "Write to it to continue from where it stopped (hub send --ask) or look at "
                    "hub show.")
 UNDELIVERED_WHY = T("core.watch.undelivered", "Message {id} has waited {minutes} min {seconds} s (state {state}, attempt "
                     "{attempt}), and the session is free.")
@@ -135,7 +135,7 @@ BG_COMMAND_WORD = T("core.watch.bg_command", "a background command")
 BG_LAST_OUT = T("core.watch.bg_last_out", "; last output {minutes} min ago: \"{line}\"")
 BG_NO_OUT = T("core.watch.bg_no_out", "; no output")
 BG_WHY = T("core.watch.background", "In the background, {what} \"{title}\" has been running for {dur}{said}.")
-BG_ADVICE = T("core.watch.background_advice", "Ask it (hub send) whether this is still needed: a server or a watch "
+BG_ADVICE = T("core.watch.background_advice", "Ask it (hub send --ask) whether this is still needed: a server or a watch "
               "\"until the end\" will not finish by themselves and hold the session \"in the background\" and the hub's "
               "restart. Not needed — let it stop.")
 

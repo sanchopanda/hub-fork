@@ -36,7 +36,7 @@ CARD = re.compile(r"^secret:[A-Za-z0-9][A-Za-z0-9._-]{0,79}:\d{1,15}$")   # the 
 NOT_SESSION = T("core.secretcard.not_session", "a secret card is asked by a session, for itself")
 NO_LIAISON = T("core.secretcard.no_liaison", "the liaison does not ask for secrets: other hubs get no keys of the owner")
 ASK_BOSS = T("core.secretcard.ask_boss",
-             "you are an executor of the mini-hub {boss}: ask it in words — `hub send {boss} \"I need the key … for …\"` — "
+             "you are an executor of the mini-hub {boss}: ask it in words — `hub send {boss} --ask \"I need the key … for …\"` — "
              "it puts the card up and passes you its answer")
 ALREADY = T("core.secretcard.already", "card {id} for {item} is already open")
 BAD = T("core.secretcard.bad", "hub secret ask: {what}")

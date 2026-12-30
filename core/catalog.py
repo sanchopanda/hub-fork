@@ -175,7 +175,7 @@ def write_settings(path, raw, private=False):
 
 
 # sections absent from DEFAULTS whose shape readers nevertheless rely on
-SHAPES = {"modules": dict, "executors": dict, "compact_idle": dict, "session_providers": dict,
+SHAPES = {"modules": dict, "executors": dict, "compact_idle": dict, "session_providers": dict, "letters": dict,
           "session_env_values": dict}
 
 

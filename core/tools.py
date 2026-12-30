@@ -391,7 +391,7 @@ FOR_CARD = T("core.tools.for_card", "; or qN — their answer to a card")
 FOR_OWN = T("core.tools.for_own", "; for your own executor — their message to you too")
 FOR_LEAD = T("core.tools.for_lead", "; or their message to {lead} — the lead of this executor")
 FOR_ASK_HUB = T("core.tools.for_ask_hub",
-                "; this gate takes the word from the hub only — do not repeat it from here: hub send hub \"<what to "
+                "; this gate takes the word from the hub only — do not repeat it from here: hub send hub --ask \"<what to "
                 "connect>, his answer is qN\"")
 NOT_OWNERS = T("core.tools.not_owners",
                "--for {id}: this is not the owner's message — a \"task from the owner\" only from their words")

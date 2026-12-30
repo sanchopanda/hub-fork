@@ -1669,11 +1669,28 @@ def show(reader, name, n=20, tz=None, earlier=(), full=False):
     tz = tz or (reader.state.get("owner") or {}).get("tz")
     out = [f"{name} — {sess['label']} · {sess.get('cwd') or ''}"]
     out += modprompt.lines(reader.state["sessions"].get(name))   # what modules changed in its prompt (Module API)
+    if sess.get("waiting") and sess["waiting"].get("text"):
+        out.append(i18n.t("core.views.line.waiting", text=_one_line(sess["waiting"]["text"], 160)))
+    if sess.get("state") == "busy" and sess.get("recap"):
+        out.append(i18n.t("core.views.line.now", text=_one_line(sess["recap"], 160)))
+    if (sess.get("gist") or {}).get("text"):
+        out.append(i18n.t("core.views.line.last", text=_one_line(sess["gist"]["text"], 160)))
     # a helper agent with the model its call named (the page's row says "3 helpers · <model>")
     out += [i18n.t("core.views.line.bg_agent_model", title=b.get("title") or b["id"], model=b["model"])
             if b.get("kind") == "agent" and b.get("model") else
             i18n.t("core.views.line.bg_agent" if b.get("kind") == "agent" else "core.views.line.bg_command",
                    title=b.get("title") or b["id"]) for b in sess.get("background") or []]
+    waiting_letters = sorted(
+        (m for m in (reader.state.get("messages") or {}).values()
+         if m.get("session") == name and m.get("state") == "aside" and (m.get("quiet") or m.get("when"))),
+        key=lambda m: (m.get("created") or 0, m.get("id") or ""))
+    for m in waiting_letters:
+        frm = m.get("sender") or i18n.t("cli.show.owner")
+        text = _one_line(m.get("text"), 120)
+        if m.get("when"):
+            out.append(i18n.t("core.views.line.letter_held", id=m["id"], frm=frm, when=m["when"]["text"], text=text))
+        else:
+            out.append(i18n.t("core.views.line.letter_quiet", id=m["id"], frm=frm, text=text))
     out += [f"{_clock(it['ts'], tz)}  {_item_line(it, full, full)}" for it in [*earlier, *reader.timelines.get(name, [])][-n:]]
     return out
 
@@ -1818,6 +1835,16 @@ def _card_line(card, tz):
                                                       reason=said))
 
 
+def _waits_line(reader, ref):
+    """A letter not delivered yet, waiting by design (core/letters.py): a quiet one, or one held by `--when`."""
+    m = ((reader.state.get("messages") or {}).get(ref) or {}) if reader else {}
+    if m.get("state") != "aside":
+        return []
+    if m.get("when"):
+        return [i18n.t("cli.show.letter_held", name=m["session"], when=m["when"]["text"])]
+    return [i18n.t("cli.show.letter_quiet", name=m["session"])] if m.get("quiet") else []
+
+
 def _with_removed(reader):
     """The reader's state with the records a lean one set aside (Reader.whole); a plain holder of a state — its state."""
     if reader is None:
@@ -1843,6 +1870,7 @@ def entry(state_dir, ref, reader=None, tz=None, now=None):
             out.append(i18n.t("cli.show.for_message", ref=data["for"]))
         if data.get("quote"):
             out.append(i18n.t("cli.show.in_reply_to", text=_whole(data["quote"])))
+        out += _waits_line(reader, ref)
         return out + ["", str(data.get("text") or "").strip()]
     msg = ((reader.state.get("messages") or {}).get(ref) if reader and kind == "m" else None)
     if msg:   # a message the core created (a task, a result, a card answer): its event is not message.received
