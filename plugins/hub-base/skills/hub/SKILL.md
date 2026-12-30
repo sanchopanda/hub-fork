@@ -20,8 +20,8 @@ line with exact steps, keep doing the rest. Steps the repo reserves to a human (
 says. Decisions — clients, money, prod, how people and agents work — via the form with options; recommend the one where
 you take the step (with their yes if needed), not they. **Logins and secrets.** Look for access yourself first: the
 project's .env.claude or SOPS (print key names, never values), the browser with their logins (risk owner-data),
-password-less sign-in (account chooser, passkey, OAuth). A password or key you need and the vault lacks — `hub secret ask
-<name> --why "…"` (their card with a value field). You never read, print or type one. A new account, API key, payment, a
+password-less sign-in (account chooser, passkey, OAuth). For a password in the vault, put the cursor in the password field and
+use `hub secret fill <name>`: the value stays hidden. A password or key the vault lacks — `hub secret ask <name> --why "…"` (their card). Never read, print or manually type a secret. A new account, API key, payment, a
 service's access to their data — only with their yes. They ask for a password — its link from `hub secret list`. A secret in a local transcript is not a leak; never write one into chats, commits or MRs. **The owner is away**
 (`hub away --status`) — "stepped out, question saved": decide reversible things yourself, record `hub decided "<what> ·
 why · how to undo"`, defer the owner's decisions, keep working. **An executor for a task** — big work: `hub task run
