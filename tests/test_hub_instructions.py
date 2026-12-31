@@ -22,12 +22,12 @@ class Directions(unittest.TestCase):
         for must in ("hub direction list", "hub direction new", "hub decided", "direction"):
             self.assertIn(must, task)
 
-    def test_hub_claude_md_teaches_fyi(self):
-        # eval 2026-10-17: the line about `--fyi` lived only in the skills, the hub does not open them for such a turn
-        # and never chose the flag (0 of 6), while CLAUDE.md taught "info for later — no flag"; with the line — 6 of 6
-        text = read("hub-home", "CLAUDE.md")
-        self.assertIn('hub send <name> --fyi "<text>"', re.sub(r"\s+", " ", text))
-        self.assertNotIn("info for later — no flag", re.sub(r"\s+", " ", text))
+    def test_hub_claude_md_teaches_who_a_letter_wakes(self):
+        # eval 2026-10-17: a rule about flags that lived only in the skills was never followed (0 of 6), the hub does
+        # not open them for such a turn; so CLAUDE.md itself says which letter wakes the addressee
+        text = re.sub(r"\s+", " ", read("hub-home", "CLAUDE.md"))
+        self.assertIn("a plain `hub send` wakes nobody", text)
+        self.assertIn("`--ask` wakes", text)
 
     def test_fleet_skill_is_found_for_my_direction(self):
         head = read("plugins", "hub-coordinator", "skills", "fleet", "SKILL.md").split("---")[1]
