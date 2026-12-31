@@ -818,7 +818,7 @@ class SharedContacts(unittest.TestCase):
         self.link(a, "link", "Anna Lee", "bee")
         rc, out = self.contacts(a, "find", "Annie", owner=False)
         self.assertEqual(rc, 0)
-        self.assertIn('bus: bee (through the liaison: hub send liaison --to bee "…")', out)
+        self.assertIn('bus: bee (goes at once, word for word, no card: hub send liaison --to bee "…")', out)
         self.assertIn("@annalee", out)
         rc, out = self.contacts(a, "find", "bee", owner=False)      # a linked hub is found by its own name
         self.assertIn("Anna Lee", out)
@@ -857,6 +857,35 @@ class SharedContacts(unittest.TestCase):
             rc, out = self.contacts(a, "find", q, owner=False)
             self.assertEqual(out.count("Maria Stone"), 1, q)
             self.assertNotIn("not in the contacts", out, q)
+
+    def test_a_contact_line_says_which_words_go_at_once(self):
+        import io
+        a, b, wire = acquainted()
+        at_once = 'goes at once, word for word, no card: hub send liaison --to bee "…"'
+        relayed = 'through the liaison: hub send liaison --to bee "…"'
+        record = [{"name": "Anna Lee", "aliases": [], "source": "t", "confirmed": "d"}]
+        self.book(a, record)
+        self.link(a, "link", "Anna Lee", "bee")
+        rc, out = self.contacts(a, "find", "Anna", owner=False)
+        self.assertIn(f"bus: bee ({at_once})", out)
+        self.book(a, [])                              # the record is gone, the binding is not: a line of the hub's own
+        rc, out = self.contacts(a, "find", "bee", owner=False)
+        self.assertIn(f" — {at_once}", out)
+        self.assertNotIn(relayed, out)
+        from modules.contacts import contacts          # the view of an older core has no such field
+        view = busd.read_view(a.h.state_dir)
+        del view["contacts"]["bee"]["direct"]
+        said = io.StringIO()
+        with a.env(), contextlib.redirect_stdout(said):
+            contacts.main(["find", "bee"], view=view, owner=False)
+        self.assertIn(f" — {relayed}", said.getvalue())
+        a.ask("bus.rule_requested", {"op": "add", "contact": "bee", "text": "ask the owner first"})
+        rc, out = self.contacts(a, "find", "bee", owner=False)
+        self.assertIn(f" — {relayed}", out)            # a rule: the liaison reads it
+        self.book(a, record)
+        self.link(a, "link", "Anna Lee", "bee")
+        rc, out = self.contacts(a, "find", "Anna", owner=False)
+        self.assertIn(f"bus: bee ({relayed})", out)
 
     def test_the_liaison_does_not_read_the_book_by_commands(self):
         import subprocess

@@ -6,6 +6,11 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-31 — A session knows beforehand that its text to another hub goes with no card, ported from upstream
+  `icons8/hub`. Who may send and by which route did not change. Restart the hub after the update.
+  - `hub contacts find` says which way the words go: "goes at once, word for word, no card" or "through the liaison".
+  - The answer of `hub send liaison --to` says why the liaison was not needed and that the owner was not shown the text.
+  - The help of `hub send` and the description of the liaison no longer promise a card — thanks: @kalimullin
 - 2026-12-31 — `hub schedule` finds the session's name out at once, ported from upstream `icons8/hub`. Jobs already set run
   as before. Restart the hub after the update.
   - `hub schedule add --session hub` means the hub's session whatever it is called, as in `hub send hub`; `retarget`, `list`

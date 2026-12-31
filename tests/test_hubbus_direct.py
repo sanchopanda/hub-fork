@@ -60,6 +60,10 @@ class Direct(unittest.TestCase):
         own(a)
         code, said, rejected = send(a, "The report is ready: 12 pages, all checked")
         self.assertEqual((code, rejected), (0, {}), said)
+        self.assertIn("by the core", said)
+        self.assertIn("the hub is bound to a person", said)
+        self.assertIn("did not show the text to your owner first", said)
+        self.assertNotIn("own hub", said)                               # it is a colleague's hub as often as not
         self.assertEqual(liaison_messages(a), [])                       # nothing woke the liaison
         (o,) = [o for o in a.bus["out"].values() if o.get("kind") == "message"]
         self.assertEqual((o["source"], o["direct"], o["basis"]), ("api", True, None))

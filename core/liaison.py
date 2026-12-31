@@ -20,8 +20,8 @@ from core.coretext import T
 NAME = "liaison"
 ICON = "📡"
 MODEL = "sonnet"
-ABOUT = ("Liaison: this hub's correspondence with other hubs over the bus — which session to pass an incoming message "
-         "to, the sessions' words out by reference; out — only through the owner's card")
+ABOUT = ("Liaison: this hub's correspondence with other hubs over the bus — which session gets an incoming message, "
+         "what goes out; words to some hubs go from the core with no card (`hub contacts find <who>` says)")
 MARKER = re.compile(r"bus-[0-9a-f]{8}")
 # its `hub` commands (hooks/liaison_guard.py and bin/hub take this list): the bus and a line about itself; others act
 # locally without a core fact (hub shot opens a browser, hub send-file copies a file)

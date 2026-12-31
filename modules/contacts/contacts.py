@@ -369,14 +369,16 @@ def bus_part(name, c, owner):
     from core import i18n
     if owner:
         return i18n.t("cli.contacts.bus_owner", name=name, status=c.get("status"))
-    return i18n.t("cli.contacts.bus_liaison", name=name)
+    # `direct` of the bus view, as core/buscli.request reads it: the core sends such words itself
+    return i18n.t("cli.contacts.bus_direct" if c.get("direct") else "cli.contacts.bus_liaison", name=name)
 
 
 def hub_line(name, c, owner, why=""):
     """A bus contact without a person in the book: a record of its own."""
     from core import i18n
     return (i18n.t("cli.contacts.hub_line", name=name, label=c.get("label") or "—", why=why)
-            + (f" — {c.get('status')}" if owner else i18n.t("cli.contacts.hub_liaison", name=name)))
+            + (f" — {c.get('status')}" if owner else
+               i18n.t("cli.contacts.hub_direct" if c.get("direct") else "cli.contacts.hub_liaison", name=name)))
 
 
 def _linked(rows, hubs):
