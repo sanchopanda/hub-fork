@@ -1,15 +1,15 @@
 {
  "channels": {
   "stable": {
-   "version": "1.14.18",
-   "commit": "1c04f43322ee2b754df1b7808a65f266f7665872",
+   "version": "1.14.19",
+   "commit": "17d5e3d5022cf9a3eb8f7a86b38edcb156d17da2",
    "runtime_min": 1,
-   "notes": "- The session list does less work when it draws many executors. Reload the page after the update.\n- The instruction to sessions says to use hub secret fill without reading a saved password. This changes instructions, not permissions. Mac system passwords, Touch ID and phone codes stay with the owner.",
-   "published_at": "2026-12-30T17:17:38Z",
+   "notes": "- A plain \"hub send\" from one session to another no longer wakes the recipient: the letter goes with its next turn. \"--ask\" wakes it, \"--when\" delivers on an event. To get the earlier behaviour back, set \"letters\": {\"wake\": \"all\"} in hub.json. Restart the whole Hub and reload the page after the update.\n- New read-only command \"hub spend\" shows where tokens go.\n- Antigravity sessions recover when the model or the saved conversation is unavailable.",
+   "published_at": "2026-12-31T14:34:07Z",
    "layer": {
-    "url": "/v1/layer/code-1.14.18-open.tar.gz",
-    "sha256": "ce9f491cf94edf4d047e4827e54e25d9094b90335e399be22163d2d38a35ded1",
-    "size": 17572135
+    "url": "/v1/layer/code-1.14.19-open.tar.gz",
+    "sha256": "47c5ee71e7f6c46a755d8e2f0b587f95da8d9847dbef6e3690589b8f5aa4b09b",
+    "size": 17641084
    }
   }
  },
