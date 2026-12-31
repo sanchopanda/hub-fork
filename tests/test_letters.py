@@ -308,6 +308,33 @@ class Asks(World):
         self.assertEqual(note["state"], "typing")
 
 
+class AsHub(World):
+    """The core's own messages labelled " from hub": the label has no session name, and they are no letters."""
+
+    def from_hub(self, name="maps"):
+        (note,) = [m for m in self.st["messages"].values() if m["session"] == name and m.get("origin") == " from hub"]
+        self.assertNotIn("letter", note)
+        self.assertNotIn("quiet", note)
+        return note
+
+    def test_a_session_put_to_sleep_is_asked_to_hand_over(self):
+        self.ev("session.requested", "scout", cwd="/home/x/scout", session_id="s-scout", **OWNER)
+        self.ev("session.started", "scout")
+        self.busy("scout")
+        self.end("scout")
+        self.assertIsNone(self.ev("session.close_requested", "scout", **OWNER))
+        self.assertEqual(self.from_hub("scout")["state"], "typing")
+
+    def test_the_hub_withdraws_a_question_of_a_session(self):
+        self.busy()
+        self.assertIsNone(self.ev("permission.requested", "maps", request_id="r1", tool="AskUserQuestion", interactive=True,
+                                  input={"questions": [{"question": "Which zoom?", "options": [{"label": "12"}]}]}))
+        self.end(text="asked")
+        card = self.st["sessions"]["maps"]["asks"][-1]["id"]
+        self.assertIsNone(self.ev("question.withdrawn", "maps", id=card, why="asked twice", **by("hub")))
+        self.assertEqual(self.from_hub()["state"], "typing")
+
+
 class AtOnce(World):
     def test_a_letter_to_a_session_that_waits_for_the_owner_goes_at_once(self):
         self.st["sessions"]["maps"]["attention"] = True

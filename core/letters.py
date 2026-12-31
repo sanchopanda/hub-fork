@@ -62,7 +62,9 @@ def sender(msg):
     task); None for the core, the owner and the outside."""
     f = forms.sender(msg)
     if f:
-        return f["name"] if f["kind"] in ("session", "hub") else None
+        if f["kind"] == "hub":   # the label " from hub" has no name; the core's own note as the hub has no sender
+            return msg.get("sender")
+        return f["name"] if f["kind"] == "session" else None
     return None if forms.is_core(msg) else msg.get("sender")
 
 
