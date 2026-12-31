@@ -163,7 +163,34 @@ class RunHoldsTheTask(Handed):
         self.assertEqual(len(self.got()), since)
 
 
+    def test_an_empty_line_after_the_reply_is_not_sent(self):
+        """A day of a journal: turns on a run's end now belong to the task, their "—" must not reach the raiser."""
+        self.begin(self.sub["message"])
+        self.result(FINAL)
+        self.begin(self.letter("run it once more", who="notes", about=self.sub["id"]))
+        rid = self.start_run()
+        self.result("started it again")
+        since = len(self.got())
+        self.begin(self.end_run(rid))
+        self.result("—")
+        self.assertEqual(len(self.got()), since, self.got())
+
+
 class RestartCutsTheWait(Handed):
+    def test_an_empty_continuation_after_the_reply_is_not_sent(self):
+        self.begin(self.sub["message"])
+        self.result(FINAL)
+        self.begin(self.letter("watch the stand", who="notes", about=self.sub["id"]))
+        self.ev("session.background", "notes-ci", **WAIT)
+        self.result("watching")
+        since, seq = len(self.got()), self.seq
+        self.ev("session.exited", "notes-ci", why="reconcile")
+        self.assertIsNone(self.ev("session.started", "notes-ci"))
+        (cut,) = [m for m in self.to("notes-ci", seq)]
+        self.begin(cut["id"])
+        self.result("—")
+        self.assertEqual(len(self.got()), since, self.got())
+
     def test_the_continuation_of_a_cut_background_is_of_its_task(self):
         """integrate-1231: the hub restarted under a background wait; the continuation was in no task."""
         self.begin(self.sub["message"])

@@ -251,6 +251,8 @@ def move(st, d, event, ev, ctx, first=False):
         elif act in ("replied", "followup"):
             text = d["reply"] or ""
             up, me = st["sessions"].get(d.get("for_session") or "") or {}, st["sessions"].get(name) or {}
+            if act == "followup" and not first and text.strip() == "—" and _empty_after_a_wait(st, d, me, ev):
+                continue
             sent = False   # whether the full result was sent to the recipient in this turn
             peer = closes_itself(st, d, me)
             # it wrote to it itself in this turn (`hub send`): the same result is not needed a second time (analysis
@@ -356,15 +358,29 @@ def _rework(st, d, sess, ev):
     result held by the core and sent later."""
     if ev.get("type") != "turn.result":
         return False
+    return any(_spoken(d, m) or forms.is_core(m) and not _service(m) and not m.get("hub_run") and not m.get("schedule")
+               for m in _taken(st, sess))
+
+
+def _taken(st, sess):
+    """The messages the session's turn took."""
     from core import reducer
-    for mid in reducer._took(sess):
-        m = st["messages"].get(mid) or {}
-        who = (forms.sender(m) or {}).get("name") or m.get("sender")
-        if d["id"] in (m.get("about"), m.get("delegation")) or m.get("from_owner") \
-                or who and who in (d.get("for_session"), d.get("by")) \
-                or forms.is_core(m) and not _service(m) and not m.get("hub_run") and not m.get("schedule"):
-            return True
-    return False
+    return [st["messages"].get(mid) or {} for mid in reducer._took(sess)]
+
+
+def _spoken(d, m):
+    """Words of the task's setter or the owner, or an addition to the task."""
+    who = (forms.sender(m) or {}).get("name") or m.get("sender")
+    return bool(d["id"] in (m.get("about"), m.get("delegation")) or m.get("from_owner")
+                or who and who in (d.get("for_session"), d.get("by")))
+
+
+def _empty_after_a_wait(st, d, sess, ev):
+    """"—" after the reply, from a turn on the end of the session's own wait (a `hub run` outcome, a continuation after
+    a cut background) with no words of the setter or the owner: nobody waits for it."""
+    took = _taken(st, sess) if ev.get("type") == "turn.result" else []
+    return any(m.get("hub_run") or m.get("bg_cut") for m in took) and not any(_spoken(d, m) for m in took) \
+        and d.get("for_session") not in (sess.get("sent_in_turn") or [])   # `hub send` in this turn: CLOSE_IT goes
 
 
 def closes_itself(st, d, me):

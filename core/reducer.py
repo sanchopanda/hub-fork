@@ -2909,7 +2909,7 @@ def _session_event(st, ev, data, actions):
                 cut.update(own)
             elif waited and not limit and waited["session"] == name \
                     and waited["state"] in ("working", "replied", "stopped", "spec"):   # only its background was cut
-                cut["for_delegation"] = waited["id"]
+                cut["for_delegation"], cut["bg_cut"] = waited["id"], True
             if own:
                 sess["reload_went"] = True
         if limit:
