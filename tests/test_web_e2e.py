@@ -705,11 +705,18 @@ class PageInChrome(test_web.WebTest):
             time.sleep(0.2)
         self.assertEqual(got(), [["rec"], []])
 
+    def _open_with_first_snapshot(self):
+        # the tab keeps the version of its first snapshot as its own, so announce another one only after it arrived.
+        # The dot of #conn turns green earlier, on the stream's headers: a test that waits for it races the snapshot
+        self.page_until({"go": f"http://127.0.0.1:{self.port}/#/"},
+                        {"eval": "import('/static/js/state.js').then((m) => { window.__S = m.S; }); 1"},
+                        {"until": "!!window.__S?.snap?.version", "ms": 15000})
+
     def test_a_tab_holding_a_recording_does_not_reload_itself_on_a_new_version(self):
         # a new page version reloads the tab by itself, which would cut a recording on it: while the tab holds
         # (data-hub-hold, voice), only a banner, as with typed text; once it releases, the reload happens
-        self.page({"go": f"http://127.0.0.1:{self.port}/#/"}, {"until": "!!document.querySelector('#conn .dot[data-s=ok]')"},
-                  {"eval": "document.documentElement.setAttribute('data-hub-hold', ''), window.__kept = 1"})
+        self._open_with_first_snapshot()
+        self.page({"eval": "document.documentElement.setAttribute('data-hub-hold', ''), window.__kept = 1"})
         with mock.patch.object(self.web, "version", lambda: "new"):
             self.ev("owner.away", None, hours=1, channel="cli", owner=True)
             got = self.page({"until": "document.getElementById('banner').classList.contains('on')", "ms": 6000},
@@ -723,8 +730,8 @@ class PageInChrome(test_web.WebTest):
 
     def _update_while(self, prep):
         # open the page, run `prep` in it (sets window.__kept), announce a new page version, report [__kept, banner]
-        self.page({"go": f"http://127.0.0.1:{self.port}/#/"}, {"until": "!!document.querySelector('#conn .dot[data-s=ok]')"},
-                  {"eval": prep + "; window.__kept = 1"})
+        self._open_with_first_snapshot()
+        self.page({"eval": prep + "; window.__kept = 1"})
         with mock.patch.object(self.web, "version", lambda: "new"):
             self.ev("owner.away", None, hours=1, channel="cli", owner=True)
             self.page({"until": "document.getElementById('banner').classList.contains('on')", "ms": 8000})
@@ -737,8 +744,8 @@ class PageInChrome(test_web.WebTest):
         self.assertEqual(got, [1, True], "text in an input: the tab reloaded or showed no banner")
 
     def test_a_field_the_page_filled_in_itself_does_not_hold_the_tab(self):
-        self.page({"go": f"http://127.0.0.1:{self.port}/#/"}, {"until": "!!document.querySelector('#conn .dot[data-s=ok]')"},
-                  {"eval": "(() => { const i = document.createElement('input'); i.value = 'from settings'; "
+        self._open_with_first_snapshot()
+        self.page({"eval": "(() => { const i = document.createElement('input'); i.value = 'from settings'; "
                            "document.body.append(i); window.__kept = 1; })()"})
         with mock.patch.object(self.web, "version", lambda: "new"):
             self.ev("owner.away", None, hours=1, channel="cli", owner=True)
