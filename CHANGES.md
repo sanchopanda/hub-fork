@@ -6,6 +6,14 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2027-01-01 — An executor's final result no longer gets lost on its way to whoever set the task. Restart the whole
+  hub after the update.
+  - While an executor's `hub run` is still going, its text is an interim one and does not wake the raiser; the turn that
+    starts when the run ends answers the task. A server started with `hub run` does not hold the result for good.
+    Once the result is handed over, a bare "—" from such a turn is not sent.
+  - After a restart of the hub, the turn that goes on with the cut work belongs to the same task.
+  - Before an executor is put to sleep, a last substantive result the raiser was not given is handed to them and wakes
+    them. Short lines, lessons, the answer to a handoff request and what the executor sent itself are not counted.
 - 2026-12-31 — A session knows beforehand that its text to another hub goes with no card, ported from upstream
   `icons8/hub`. Who may send and by which route did not change. Restart the hub after the update.
   - `hub contacts find` says which way the words go: "goes at once, word for word, no card" or "through the liaison".
