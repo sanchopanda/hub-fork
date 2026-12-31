@@ -1,6 +1,7 @@
 """hubd with the stream-json host and a fake claude: delivery, questions, permissions, take/give, crash, restart.
 No tmux and no terminal — runs on any OS."""
 import tests  # noqa: F401 — do not see the machine's settings (~/.config/hub-core), see tests/__init__.py
+import json
 import os
 import shutil
 import subprocess
@@ -329,7 +330,8 @@ class StreamHubdTest(unittest.TestCase):
         """A label with a sender ([hub:mN from hub]) is confirmed by the hook — no repeats and no jam in the queue."""
         self.new_session("a")
         before = set(self.hub.state["messages"])
-        self.cli("message.received", to="a", text="from the hub", channel="session", owner=False, sender="hub")
+        # --ask: a plain letter between sessions is quiet and starts no turn of its own (the test below)
+        self.cli("message.received", to="a", text="from the hub", channel="session", owner=False, sender="hub", ask=True)
         self.cli("message.received", to="a", text="from the owner", channel="web", owner=True)
         self.until(lambda: len(set(self.hub.state["messages"]) - before) == 2
                    and all(self.delivered(m) for m in set(self.hub.state["messages"]) - before))
@@ -337,6 +339,23 @@ class StreamHubdTest(unittest.TestCase):
         self.assertIn("[hub:m", heads[-2])
         self.assertTrue(heads[-2].split("] ")[0].endswith("from hub"))
         self.assertTrue(heads[-1].split("] ")[0].endswith("from user"))
+
+    def test_quiet_letter_rides_with_its_sender_label(self):
+        """A plain letter between sessions starts no turn; it rides with the next message, labelled "from <sender>", and is
+        confirmed with it — no repeats and no jam in the queue."""
+        self.new_session("a")
+        turns = len(self.events("turn.started"))
+        before = set(self.hub.state["messages"])
+        self.cli("message.received", to="a", text="from the hub", channel="session", owner=False, sender="hub")
+        self.until(lambda: set(self.hub.state["messages"]) - before)
+        (letter,) = set(self.hub.state["messages"]) - before
+        self.assertEqual(self.hub.state["messages"][letter]["state"], "aside")
+        owner = self.send("a", "from the owner")
+        self.until(lambda: self.delivered(owner) and self.delivered(letter) and self.sess("a")["state"] == "idle")
+        with open(os.path.join(self.state, "fake-history", "sid-a.jsonl"), encoding="utf-8") as f:
+            typed = json.loads(f.readlines()[-1])["user"]
+        self.assertIn(f"\n— {letter} from hub: from the hub", typed)
+        self.assertEqual(len(self.events("turn.started")), turns + 1)
 
     def test_no_turns_restarts_fresh_with_same_id(self):
         """VM failure 2026-09-29: the session had no turns at all — after a hubd restart it is brought up with the same
