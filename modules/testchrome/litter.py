@@ -98,7 +98,8 @@ def _elapsed(text):
 
 
 def _ps():
-    return subprocess.run(["ps", "-axo", "etime=,command="], capture_output=True, text=True, timeout=10).stdout
+    return subprocess.run(["ps", "-axo", "etime=,command="], capture_output=True, text=True, errors="replace",
+                          timeout=10).stdout
 
 
 def chrome_starts(now=None, ps=_ps):
@@ -163,14 +164,15 @@ def _alive(pid):
 
 
 def _ps_pids():
-    return subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, timeout=10).stdout
+    return subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True, errors="replace",
+                          timeout=10).stdout
 
 
 def _ps_one(pid):
     """(uid, command) of the process now, None if it is gone: a second look right before the signal."""
     try:
         out = subprocess.run(["ps", "-o", "uid=,command=", "-p", str(int(pid))], capture_output=True, text=True,
-                             timeout=10).stdout.strip()
+                             errors="replace", timeout=10).stdout.strip()
         uid, _, cmd = out.partition(" ")
         return int(uid), cmd.strip()
     except (OSError, subprocess.SubprocessError, ValueError):

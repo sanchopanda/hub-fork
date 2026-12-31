@@ -6,6 +6,11 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-31 — macOS: one program with a non-UTF-8 argument no longer stops the sessions' browser, ported from upstream
+  `icons8/hub`. Restart the hub after the update.
+  - A program anywhere on the computer with a file name in an old encoding among its arguments stopped the browser part:
+    it read the list of processes, ended and started again until that program was gone. `hub shot`, `hub video` and the
+    check of the Cloudflare tunnel's program failed the same way — thanks: @visualpharm
 - 2026-12-30 — Letters between sessions wait for the recipient's next turn by default, and `hub spend` breaks down token usage from the journal. Restart the whole hub and reload the page after the update.
   - Plain `hub send` between sessions wakes nobody (`letters.wake`: `"asked"` by default, `"all"` for the earlier behaviour); `hub send <session> --ask` wakes at once (one open ask per direction, up to `letters.pair_limit` = 4 asks per pair per hour); `hub send <session> --when <event>` holds a letter until `dN`, `dN:done`, `dN:failed`, `runN`, `<session>:idle` or a time (`--list`, `--cancel mN`). Waiting letters appear in `hub show` and in the page's queue with "Send now" and "Remove". `hub status`, `hub show` and `hub task show` also show what a session is waiting for, its current step and its last gist.
   - Session skills, instructions and evals match the new rules: no "got it", "waiting", "thanks" or retold status; executors do not resend unchanged results.
