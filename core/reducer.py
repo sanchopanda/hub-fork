@@ -3458,7 +3458,7 @@ def _merged_into(st, sess, did, data, now):
         told, replied = True, note.get("replied_seq") or 0   # the hub retells what was already answered
     elif d and d["session"] == name:
         # the reply to the task goes to the one who set it, unless the task cannot take it (closed meanwhile)
-        who, told = d["for_session"], delegations.reply_lands(sess, d, data, now)
+        who, told = d["for_session"], delegations.reply_lands(st, sess, d, data, now)
     elif minihub.runner(sess) and sess.get("raised_by"):
         who = sess["raised_by"]
     elif liaison.is_liaison(st, name) and (echo := busstate.echo_of(st, sess)):
@@ -7355,9 +7355,10 @@ def _continues(st, marker, task):
 
 def _run_chain(st, sess):
     """What the outcome of a `hub run` continues: the chain of the turn that started it (core/chain.py) and its matter —
-    an assignment or the owner's message, as a turn cut by a restart is continued (_continues)."""
+    an assignment or the owner's message, as a turn cut by a restart is continued (_continues). The assignment is the
+    turn's job_task: a run started from a turn on the task's background is that task's too."""
     return {**({"root": sess["turn_root"]} if sess.get("turn_root") else {}),
-            **_continues(st, _head(sess), sess.get("delegation"))}
+            **_continues(st, _head(sess), delegations.job_task(st, sess))}
 
 
 # an engine's own words for "no more of this": a quota, a rate limit, a refused payment (agy, OpenCode — Claude's and Codex's are

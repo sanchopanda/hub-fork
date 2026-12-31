@@ -7,7 +7,8 @@ task is the answer to the owner's message, and `REPLIED` for the hub; a turn wit
 """
 import re
 
-from core import askexpired, busstate, chain, coretext, forms, langdata, letters, liaison, minihub, owner, specmode
+from core import (askexpired, busstate, chain, coretext, forms, hubrun, langdata, letters, liaison, minihub, owner,
+                  specmode)
 from core.coretext import T
 from core.guards import checker
 from core.machines import DELEGATION, ENDED, decide
@@ -264,9 +265,13 @@ def move(st, d, event, ev, ctx, first=False):
                     d["onboarded"] = True
                 if peer:
                     text += "\n\n" + CLOSE_IT.format(id=d["id"])
-                # a repeated result that reworked nothing waits for the setter's next turn (core/letters.py)
+                # a repeated result that reworked nothing waits for the setter's next turn (core/letters.py); not the
+                # first one after the work the reply had left ahead of (released, timeout): that is the real result
+                late = act == "followup" and text.strip() != "—" and _past_release(st, d, ev["ts"])
                 again = {"letter": {"ask": False}} \
-                    if act == "followup" and not first and not _rework(st, d, me, ev) else {}
+                    if act == "followup" and not first and not late and not _rework(st, d, me, ev) else {}
+                if late or act == "replied":
+                    d.pop("released", None)
                 ctx["new_message"](st, f"m{ev['seq']}x1", d["for_session"], text, ev["ts"],
                                    origin=forms.from_session(name, forms.is_hub(st, name)) + f", reply to task {d['id']}", task=d["id"],
                                    frm=forms.origin_from("session", name), **again)
@@ -1038,29 +1043,49 @@ def _takes_reply(sess, d, now):
     return not (d["state"] == "waiting-owner" and _asked(sess, d, now))
 
 
-def reply_lands(sess, d, data, now):
+def reply_lands(st, sess, d, data, now):
     """Will the turn result be recorded as the reply to task d, i.e. reach whoever set it (_answered)? The reducer asks
     this before the result is applied, to see whether the assigner can tell the owner in the executor's stead. A result
     held for its background (_bg_hold) reaches nobody yet."""
     later = bool(d) and d["state"] in ("replied", "stopped", "archived")
-    held = (data.get("text") or "").strip() and not data.get("is_error") and bg_holds(sess, d, now)
+    held = (data.get("text") or "").strip() and not data.get("is_error") and bg_holds(st, sess, d, now)
     return _takes_reply(sess, d, now) and not (later and nothing(data.get("text"))) and not held
 
 
-def _bg_own(sess, d, now):
-    """The session's background work its turns on this task started (sess["background"]: the reducer marks a job with
-    the task of the turn that started it): the wait the turn ended on. A server or a watch left from earlier work, a
-    job for another message, or one that has turned into a service (restart.service) is not: every result would wait
-    BG_HOLD for it."""
+def _bg_own(st, sess, d, now):
+    """The ids of the session's background work its turns on this task started (sess["background"]: the reducer marks a
+    job with the task of the turn that started it) and of its `hub run`s: the wait the turn ended on. A server or a
+    watch left from earlier work, a job for another message, or one that has turned into a service (restart.service) is
+    not: every result would wait BG_HOLD for it."""
     from core.restart import service
-    return [b for b in (sess.get("background") or {}).values() if b.get("task") == d["id"] and not service(b, now)]
+    return [b["id"] for b in (sess.get("background") or {}).values()
+            if b.get("task") == d["id"] and not service(b, now)] + _runs_own(st, sess, d, now)
 
 
-def bg_holds(sess, d, now):
+def _runs_own(st, sess, d, now):
+    """The `hub run`s of this task the session still waits for: going ones (one that has run for restart.SERVICE_AFTER
+    is a server, as with a background job) and ended ones whose outcome it has not read yet."""
+    from core.restart import SERVICE_AFTER
+    name, did = sess["name"], d["id"]
+    going = [r["id"] for r in hubrun.runs(st).values()
+             if r["session"] == name and r.get("for_delegation") == did and r["state"] in hubrun.LIVE
+             and not r.get("quiet") and now - r["ts"] < SERVICE_AFTER]
+    return going + [m["hub_run"] for m in st["messages"].values()
+                    if m.get("hub_run") and m.get("session") == name and m.get("for_delegation") == did
+                    and m.get("state") in ("queued", "typing")]
+
+
+def _past_release(st, d, now):
+    """The reply left while a `hub run` of the task was still going (BG_HOLD ran out), and none is waited for now."""
+    sess = st["sessions"].get(d["session"])
+    return bool(d.get("released")) and sess is not None and not _runs_own(st, sess, d, now)
+
+
+def bg_holds(st, sess, d, now):
     """Is a result of this session on task d interim, held until its background ends (_bg_hold)? Its own task in work,
     not in spec mode (its card waits for the background itself, specmode.awaiting), with background work of its own."""
     return bool(d) and d["state"] == "working" and d["session"] == sess["name"] \
-        and (d.get("spec") or {}).get("state") != "open" and bool(_bg_own(sess, d, now))
+        and (d.get("spec") or {}).get("state") != "open" and bool(_bg_own(st, sess, d, now))
 
 
 def bg_waiting(st, name):
@@ -1163,13 +1188,13 @@ def _bg_hold(st, sess, d, ev, data, pin=True):
     TIMEOUT counts from it, so a hold never ends in "worked longer than 90 minutes". pin: the task is the one the
     session works on now (last_task), not when the turn was on other work (bg_also): a later turn of that work, on the
     end of its own job, is not the task's."""
-    own = bg_holds(sess, d, ev["ts"]) and _bg_own(sess, d, ev["ts"])
+    own = bg_holds(st, sess, d, ev["ts"]) and _bg_own(st, sess, d, ev["ts"])
     if not own:
         return False
     first = d.get("bg_held")
     # bg: the waits it holds for — the turn on the end of one of them is the task's (on_turn)
     d["bg_held"] = {"reply": data.get("text") or "", "seq": ev["seq"], "ts": first["ts"] if first else ev["ts"],
-                    "bg": sorted(b["id"] for b in own)}
+                    "bg": sorted(own)}
     d["passed_seq"] = ev["seq"]   # interim: not in "Done" and not in Telegram, like a mini-hub's (reducer)
     d["deadline"] = max(d["deadline"], ev["ts"] + TIMEOUT_SECONDS)
     if pin:
@@ -1553,6 +1578,8 @@ def timeout(st, ev, ctx):
                 d["replies"] = d.get("replies", 0) + 1
             trail(st, d["id"], d["session"], RESULT + d["reply"])
             move(st, d, "_answered", ev, ctx)
+            if set(bg.get("bg") or ()) & set(hubrun.runs(st)):
+                d["released"] = True   # it left ahead of a `hub run` still going: what follows that wakes (move)
             return
         if d["state"] == "working":
             return

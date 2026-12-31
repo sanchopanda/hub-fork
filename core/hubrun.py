@@ -184,10 +184,11 @@ def _ended(st, ev, run, data, ctx):
 
 
 def _chain_now(st, run):
-    """The chain of the turn that started the run; a task already closed is not reopened by the outcome."""
+    """The chain of the turn that started the run; a task already closed is not reopened by the outcome. One already
+    answered is continued by it: the line that went out before the run ended was not the last."""
     out = {k: run[k] for k in ("root", "re") if run.get(k)}
     d = (st.get("delegations") or {}).get(run.get("for_delegation") or "")
-    if d and d.get("session") == run["session"] and d.get("state") == "working":
+    if d and d.get("session") == run["session"] and d.get("state") in ("working", "replied", "stopped", "spec"):
         out["for_delegation"] = d["id"]
     return out
 
