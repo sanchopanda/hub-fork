@@ -1343,7 +1343,7 @@ def grant_installs(tool):
 
 def schedule_cmd(rest):
     import argparse
-    from core import i18n, schedule, views
+    from core import i18n, identity, schedule, views
     sub = rest[0] if rest else "list"
 
     class Parser(argparse.ArgumentParser):
@@ -1372,7 +1372,7 @@ def schedule_cmd(rest):
             sys.exit(i18n.t("cli.schedule.check_timeout_needs_check"))
         if a.command and not a.id:
             sys.exit(i18n.t("cli.schedule.command_needs_id"))
-        session = a.session or (None if a.command else ME)
+        session = identity.job_session(current(), a.session, ME) if a.session else None if a.command else ME
         if not a.command and not session:
             sys.exit(i18n.t("cli.schedule.whom"))
         for text in (a.command, a.check):   # both are run by the clock as a shell command, outside the session's tool call
@@ -1405,7 +1405,8 @@ def schedule_cmd(rest):
             return text if a.full or len(text) <= 200 else text[:200] + f"… (+{len(text) - 200}, --full)"
         tz, now = st["owner"]["tz"], time.time()
         jobs = [j for j in st.get("schedule", {}).values()
-                if (a.all or j["state"] in ("active", "paused", "expired")) and (not a.session or schedule.owner_of(st, j) == a.session)]
+                if (a.all or j["state"] in ("active", "paused", "expired"))
+                and (not a.session or schedule.owner_of(st, j) in (a.session, identity.known(st, a.session)))]
         if not jobs:
             print(i18n.t("cli.schedule.list_none"))
         for j in sorted(jobs, key=lambda j: j["id"]):
@@ -1442,7 +1443,7 @@ def schedule_cmd(rest):
         if seq not in REJECTED:
             print(i18n.t("cli.schedule.run_done", id=a.id))
     elif sub == "retarget" and len(rest) == 3:
-        put("schedule.retarget", rest[1], {"session": rest[2]})
+        put("schedule.retarget", rest[1], {"session": identity.job_session(current(), rest[2])})
     elif sub == "apply":
         ap.add_argument("--session")
         ap.add_argument("file", nargs="?", default="-")
@@ -1454,7 +1455,7 @@ def schedule_cmd(rest):
             sys.exit(i18n.t("cli.schedule.apply_not_json", error=e))
         if isinstance(jobs, dict):
             jobs = jobs.get("jobs")
-        put("schedule.applied", None, {"jobs": jobs, "scope": {"session": a.session} if a.session else {}})
+        put("schedule.applied", None, identity.job_set(current(), jobs, a.session))
     else:
         sys.exit(misuse())
 
@@ -2267,10 +2268,7 @@ def main(argv):
         st = current()
         name = identity.resolve(st, rest[0]) or (rest[0] if rest[0].casefold() in identity.HUB_WORDS else None)
         if not name:
-            live = sorted(n for n, x in st["sessions"].items() if x["state"] not in ("removed", "closed", "failed"))
-            near = [n for n in live if rest[0].split("-")[0] in n][:5]
-            sys.exit(i18n.t("cli.send.to_unknown_near", name=rest[0], near=', '.join(near)) if near else
-                     i18n.t("cli.send.to_unknown", name=rest[0]))
+            sys.exit(identity.unknown(st, rest[0]))
         tgt = st["sessions"].get(name) or {}
         if ME and tgt.get("state") in ("removed", "closed", "failed") and tgt.get("kind") != "hub":
             sys.exit({"removed": i18n.t("cli.send.to_removed", name=name), "closed": i18n.t("cli.send.to_closed", name=name),

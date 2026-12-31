@@ -6,6 +6,12 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-31 — `hub schedule` finds the session's name out at once, ported from upstream `icons8/hub`. Jobs already set run
+  as before. Restart the hub after the update.
+  - `hub schedule add --session hub` means the hub's session whatever it is called, as in `hub send hub`; `retarget`, `list`
+    and `apply` read the word the same way.
+  - In `add` and `retarget` a name no session has (or a removed one) is refused at once; before, the job was accepted and
+    paused when it was due.
 - 2026-12-31 — "Files": a relative link of a markdown document (`[next](second.md)`) opens that file in the same window,
   `#L12` opens it at that line; before, it led to an address of the server that is not there. Ported from upstream
   `icons8/hub`. Reload the page after the update.
