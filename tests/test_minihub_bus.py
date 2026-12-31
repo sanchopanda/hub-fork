@@ -62,7 +62,7 @@ class Bus(Base):
         self.assertEqual((x["state"], x.get("asks") or [], x.get("pending")), ("busy", [], []))
         (deny,) = [a for a in self.actions if a.get("do") == "respond"]
         self.assertEqual(deny["response"]["behavior"], "deny")
-        self.assertIn('hub send notes "…"', deny["response"]["message"])
+        self.assertIn('hub send notes --ask "…"', deny["response"]["message"])   # a plain letter wakes nobody
         self.assertIn("into your result", deny["response"]["message"])
         self.assertFalse(minihub.asks_blocked(self.st, "notes", ASK))           # the mini-hub asks on its own
 
@@ -181,7 +181,7 @@ class Bus(Base):
         did, sub = self.raised()
         text = self.st["messages"][sub["message"]]["text"]
         self.assertNotIn("AskUserQuestion", text)
-        self.assertIn('hub send notes "…"', text)
+        self.assertIn('hub send notes --ask "…"', text)
         self.assertIsNone(self.run_task("hub-x", who="hub"))
         self.start("hub-x")
         (hx,) = [d for d in self.st["delegations"].values() if d["session"] == "hub-x"]
