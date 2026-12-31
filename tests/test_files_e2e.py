@@ -603,6 +603,46 @@ class FilesInChrome(unittest.TestCase):
         self.assertEqual(got[2]["eval"], 0)
         self.assertTrue(got[3]["frames"] and got[3]["frames"][0].startswith(f"http://127.0.0.1:{self.port}/"), got[3])
 
+    def test_a_relative_link_of_a_document_opens_that_file(self):
+        """[next](second.md) led to /second.md of the server — "no such page"."""
+        with open(os.path.join(self.root, "docs", "links.md"), "w") as f:
+            f.write("[a](second.md) [b](../img/a.png) [c](./sub%20dir/x.md#L3) [d](../../../etc/passwd) [e](https://example.com/x.md)"
+                    " [f](/home/x/y.md) [g](mailto:a@example.com) [h](#part) [i](second.md?x=1#part)\n")
+        with open(os.path.join(self.root, "docs", "second.md"), "w") as f:
+            f.write("# Second\n")
+        got = self.page({"go": self.url("docs/links.md")}, {"until": "!!document.querySelector('#view .md a')", "ms": 8000},
+                        {"eval": "[...document.querySelectorAll('#view .md a')].map((a) => a.getAttribute('href'))"},
+                        {"eval": "(document.querySelector('#view .md a').click(), 1)"},
+                        {"until": "document.querySelector('#view .md h1')?.textContent === 'Second'", "ms": 8000})
+        self.assertEqual(got[2]["eval"], ["#/demo/docs/second.md", "#/demo/img/a.png", "#/demo/docs/sub%20dir/x.md?line=3",
+                                          "#/demo/etc/passwd",   # above the root folder there is no way: a path inside it, not there
+                                          "https://example.com/x.md", "/home/x/y.md", "mailto:a@example.com", "#part", "#/demo/docs/second.md"])
+        self.assertTrue(got[-1]["until"], got)
+
+    def test_a_relative_link_with_spaces_and_cyrillic_letters_and_to_a_line_opens_the_place(self):
+        word = "".join(map(chr, (0x444, 0x430, 0x439, 0x43b)))   # a Russian word, written by code (test_public_language)
+        name = f"{word} {word}.md"
+        os.makedirs(os.path.join(self.root, "docs", "sub dir"))
+        with open(os.path.join(self.root, "docs", name), "w", encoding="utf-8") as f:
+            f.write("# Named\n")
+        with open(os.path.join(self.root, "docs", "sub dir", "x.md"), "w") as f:
+            f.write("one\n\ntwo\n\nthree\n")
+        with open(os.path.join(self.root, "docs", "links.md"), "w", encoding="utf-8") as f:
+            f.write(f"[a](<{name}>) [b](<sub dir/x.md#L5>) [c](..)\n")
+        links = "[...document.querySelectorAll('#view .md a')]"
+        got = self.page({"go": self.url("docs/links.md")}, {"until": "!!document.querySelector('#view .md a')", "ms": 8000},
+                        {"eval": f"{links}.map((a) => a.getAttribute('href'))"},
+                        {"eval": f"({links}[0].click(), 1)"},
+                        {"until": "document.querySelector('#view .md h1')?.textContent === 'Named'", "ms": 8000},
+                        {"eval": "history.back(), 1"},
+                        {"until": f"{links}.length === 3", "ms": 8000},
+                        {"eval": f"({links}[1].click(), 1)"},
+                        # the line of the source: its number, then its text
+                        {"until": "/^\\s*5\\s+three\\s*$/.test(document.querySelector('#view pre.numbered .ln.hit')?.textContent)",
+                         "ms": 8000})
+        self.assertEqual(got[2]["eval"], ["#/demo/docs/" + quote(name), "#/demo/docs/sub%20dir/x.md?line=5", "#/demo"])
+        self.assertTrue(all(g["until"] for g in got if "until" in g), got)
+
     def test_close_and_neighbours(self):
         """← → — neighbouring files of the folder, Esc and the cross — back to the folder, the browser's Back — the file again."""
         def on(name):  # the file is open: its path is in the line above it (before that the keys would go to the previous file)

@@ -285,11 +285,28 @@ function mediaOf(src) {
   if (/^data:image\//i.test(src)) return src;
   if (/^[a-z][\w+.-]*:/i.test(src) || src.startsWith("//")) return null;
   if (src.startsWith("/")) return `/raw?path=${enc(decodeURI(src))}`;
+  return rawUrl(S.root, besides(decodeURI(src.split(/[?#]/)[0])));
+}
+// a relative path of the document → the path in its root folder (a ".." above the root stays at the root; the server checks every path itself)
+function besides(rel) {
   const parts = parentOf(S.file.rel).split("/").filter(Boolean);
-  for (const p of decodeURI(src.split(/[?#]/)[0]).split("/")) {
+  for (const p of rel.split("/")) {
     if (p === "..") parts.pop(); else if (p && p !== ".") parts.push(p);
   }
-  return rawUrl(S.root, parts.join("/"));
+  return parts.join("/");
+}
+
+// a relative link of a markdown document ([next](second.md)) opens that file in this window: as it stood it led to an address of the
+// server that is not there. #L12 — the line; an address with a scheme, from "/" or only "#…" is left as it is
+function linkFiles(doc) {
+  for (const a of doc.querySelectorAll("a[href]")) {
+    const [, path, line] = /^([^?#]+)(?:\?[^#]*)?(?:#(?:L(\d+))?.*)?$/.exec(a.getAttribute("href")) || [];
+    if (!path || path.startsWith("/") || /^[a-z][\w+.-]*:/i.test(path)) continue;
+    let rel;
+    try { rel = besides(decodeURIComponent(path)); } catch { continue; }   // a stray "%": not an address
+    a.setAttribute("href", href(S.root, rel) + (line ? `?line=${line}` : ""));
+    a.removeAttribute("target");   // the same window, as a file of the folder
+  }
 }
 
 // image, video, audio, pdf as in the viewer; if it did not show (codec, HEIC without sips), say so and offer a download
@@ -381,6 +398,7 @@ function renderFile() {
     // documents are laid out by width: a wrap is not a new line; the document's own images are visible (media)
     v.append(content = md(f.text, { breaks: false, media: mediaOf }));
     content.classList.add("doc");
+    linkFiles(content);
     v.dataset.mode = "doc";
     const col = el("div", "doccol");  // document column: the line above it has the same width, centered in the window
     col.append(v.querySelector(".meta"), content);

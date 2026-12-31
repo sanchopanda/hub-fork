@@ -6,6 +6,9 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2026-12-31 — "Files": a relative link of a markdown document (`[next](second.md)`) opens that file in the same window,
+  `#L12` opens it at that line; before, it led to an address of the server that is not there. Ported from upstream
+  `icons8/hub`. Reload the page after the update.
 - 2026-12-31 — macOS: one program with a non-UTF-8 argument no longer stops the sessions' browser, ported from upstream
   `icons8/hub`. Restart the hub after the update.
   - A program anywhere on the computer with a file name in an old encoding among its arguments stopped the browser part:
