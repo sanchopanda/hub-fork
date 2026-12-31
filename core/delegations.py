@@ -235,6 +235,8 @@ def move(st, d, event, ev, ctx, first=False):
     name = d["session"]
     if to in ENDED:
         forget(st["sessions"].get(name), d["id"])   # a closed task waits for no answer (_asked_neighbour)
+        if ((st["sessions"].get(name) or {}).get("last_word") or {}).get("task") == d["id"]:
+            st["sessions"][name].pop("last_word")   # closed after that result: nothing to hand over (reducer)
     for act in todo:
         if act == "task":
             text, at = task_parts(d["words"], d["for"], d["context"], d.get("for_session"), d.get("by"), d["id"],

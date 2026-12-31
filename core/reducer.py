@@ -1209,6 +1209,9 @@ def _apply(st, ev, actions):
         sess = st["sessions"].get(ev.get("entity"))
         if minihub.runner(sess) and not data.get("is_error") and (data.get("text") or "").strip():
             _keep_lessons(sess, data)
+        if minihub.runner(sess) and not blocked and not data.get("is_error") and data.get("turns") != 0 \
+                and not _auth_refused(sess, data):
+            _keep_last_word(st, ev, data, sess)
         if sess and not blocked and _auth_refused(sess, data) and not _moved_during_turn(st, sess, ev["ts"]):
             _refuse_login(st, sess, ev)
         if sess and _off_pool(sess, data):
@@ -3529,6 +3532,56 @@ def _keep_lessons(sess, data):
         kept["unclear"] = verdict == "unclear"
 
 
+def _keep_last_word(st, ev, data, sess):
+    """An executor's last result that whoever set its task has not got (last_word): _hand_over_last gives it to them
+    before the executor falls asleep, whatever lost it (a turn begun by a letter, a restart, a background's end). Not a
+    result: a bare acknowledgement, the answer to the handover, the lessons alone, a turn on the owner's words."""
+    d = st["delegations"].get(_last_task(st, sess["name"]) or "")
+    setter = d and d.get("for_session")
+    if not setter:
+        return
+    text = (data.get("text") or "").strip()
+    head = str((st["messages"].get(_head(sess) or "") or {}).get("text") or "")
+    if len(text) < delegations.RELAY_MIN or sess.get("turn_service") or sess.get("turn_his") \
+            or head.startswith(HANDOFF_MARK) or text.startswith(DONE_MARK) or delegations.nothing(text) \
+            or lessons.only(text):
+        last = sess.get("last_word")   # what it wrote to them since covers the one kept
+        if last and delegations.got_result(sess, setter, last["text"]):
+            sess.pop("last_word")
+        return
+    sent = [st["messages"].get(f"m{ev['seq']}x{n}") or {} for n in (1, 2)]   # the reply to the task, the relay
+    if any(m.get("session") == setter for m in sent) or delegations.got_result(sess, setter, text):
+        sess.pop("last_word", None)
+        return
+    sess["last_word"] = {"seq": ev["seq"], "text": data["text"], "task": d["id"]}
+
+
+def _hand_over_last(st, ev, sess, ctx):
+    """The executor falls asleep with a result that whoever set the task has not got: it goes to them as the hand-in and
+    wakes them. Once: last_word is taken off here."""
+    last = sess.pop("last_word", None)
+    d = st["delegations"].get(last["task"]) if last else None
+    if not d or not d.get("for_session") or d["state"] == "spec":
+        return
+    if (st["sessions"].get(d["for_session"]) or {}).get("state", "removed") in ("removed", "closed", "failed"):
+        return
+    if d.get("replied_seq") == last["seq"] or any((d.get(k) or {}).get("seq") == last["seq"] for k in ("held", "bg_held")):
+        return   # it has gone or goes by its timer
+    name = sess["name"]
+    d.pop("held", None), d.pop("bg_held", None)   # older than what goes now
+    d["reply"], d["replied_seq"] = last["text"], last["seq"]
+    d["answered_at"] = d["quiet_mark"] = ev["ts"]
+    d["replies"] = d.get("replies", 0) + 1
+    delegations.trail(st, d["id"], name, delegations.RESULT + d["reply"])
+    if d["state"] in delegations.ENDED:   # closed before this result: the task stays closed
+        ctx["new_message"](st, f"m{ev['seq']}x1", d["for_session"], d["reply"], ev["ts"],
+                           origin=forms.from_session(name, False) + f", reply to task {d['id']}", task=d["id"],
+                           frm=forms.origin_from("session", name))
+    else:
+        delegations.move(st, d, "_followup" if d["state"] in ("replied", "stopped") else "_answered", ev, ctx,
+                         first=True)
+
+
 # how to record them (2026-10-28, the stops audit): a correction of the owner becomes "do it this way", not a new "ask first"
 LESSON_FORM = T("core.msg.lesson_form",
                 "an owner's correction — as \"do it like this\", not \"ask them before X\"; a stop — only on their direct "
@@ -3810,6 +3863,7 @@ def _closing(st, ev, data, actions, ctx):
     retire = ev["type"] == "session.close_requested" and data.get("retire") and minihub.runner(sess) \
         and data.get("channel") != "session"
     if retire:
+        _hand_over_last(st, ev, sess, ctx)   # first: with it the task may have its result
         open_task = _open_task(st, name)
         delegations.trail(st, _last_task(st, name), delegations.BY_CORE, T(
             "core.msg.trail_retired_open", "{name} fell asleep without a result: the task is {state} (to wake it — hub "

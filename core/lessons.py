@@ -53,6 +53,11 @@ def _tail(m):
     return rest.lstrip("*_:.—–- ").strip()
 
 
+def only(text):
+    """The text begins with the "Lessons" heading: an answer about the lessons, not a result."""
+    return _is_head(next((x for x in (text or "").splitlines() if x.strip()), ""))
+
+
 def _bare_none(line):
     """The line is a bare "none": "none", "no new ones", "nothing" without "except", "but", "however" (otherwise a lesson follows them)."""
     line = line.strip().lstrip("*_>").strip()
