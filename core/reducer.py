@@ -2884,6 +2884,7 @@ def _session_event(st, ev, data, actions):
             # a restart cut the turn (02.10: the result of a background review arrived in the cut turn and was lost, work stood still)
             bg = cut.get("background") if isinstance(cut, dict) else None
             own = cut.get("asked") if isinstance(cut, dict) else None
+            waited = st["delegations"].get((cut.get("task") if isinstance(cut, dict) else None) or "")
             if own:   # it asked for a reload mid-task itself: the turn ended on its own, nobody is left to wake it
                 text = RELOAD_ASKED + (BG_CUT.format(bg="; ".join(bg)) if bg else "")
             elif isinstance(cut, dict) and cut.get("respawn"):   # one session was restarted, not the hub
@@ -2903,6 +2904,9 @@ def _session_event(st, ev, data, actions):
                 cut.update(resumes)
             elif isinstance(own, dict) and not limit:   # the same matter it asked for
                 cut.update(own)
+            elif waited and not limit and waited["session"] == name \
+                    and waited["state"] in ("working", "replied", "stopped", "spec"):   # only its background was cut
+                cut["for_delegation"] = waited["id"]
             if own:
                 sess["reload_went"] = True
         if limit:
@@ -3059,7 +3063,9 @@ def _session_event(st, ev, data, actions):
         if current in ("busy", "dialog") or bg:
             # the turn or background work was cut with the process: after the launch, tell it to continue (02.10,
             # restart --now: a free session with an agent in the background stayed silent)
-            sess["cut_turn"] = {"ts": ts, "background": bg, **({"crash": True} if data.get("crash") else {})}
+            waited = _waited_task(sess, ts)
+            sess["cut_turn"] = {"ts": ts, "background": bg, **({"crash": True} if data.get("crash") else {}),
+                                **({"task": waited} if waited else {})}
         _bg_gone(sess, sess.get("background") or {}, ts)
         sess["background"] = {}  # the process left, and so did its background commands and agents
         if current in chain.BUSY:   # the turn is cut: a continuation turn after the launch decides (a flag on the
@@ -8578,7 +8584,9 @@ def _tools_apply(st, sess, ev, actions, account=False, typed=()):
     if bg or asked:
         # background agents and commands leave with the process, and there is no session.exited here (06.10: five
         # "In background" lines hung for an hour, the session waited for agents that no longer existed): clear them and say so after the launch
+        waited = _waited_task(sess, ev["ts"])
         sess["cut_turn"] = {"ts": ev["ts"], "background": bg, "respawn": True,
+                            **({"task": waited} if waited else {}),
                             **({"minihub": minihub.on(st, sess)} if switched else {}),
                             **({"account": account} if account and not other else {}),
                             **({"asked": asked} if asked else {})}
@@ -8803,6 +8811,13 @@ def _bg_task(st, sess):
     wait (delegations._bg_own)."""
     did = delegations.job_task(st, sess) if sess.get("state") in ("busy", "dialog") else None
     return {"task": did} if did else {}
+
+
+def _waited_task(sess, ts):
+    """The one task all of the session's background waits for (a server aside, restart.service): the continuation after
+    the process left with it is that task's, as the turn on the end of the wait would have been."""
+    tasks = {b.get("task") for b in (sess.get("background") or {}).values() if not restart.service(b, ts)}
+    return tasks.pop() if len(tasks) == 1 else None
 
 
 def _bg_gone(sess, ids, ts, jobs=None):
