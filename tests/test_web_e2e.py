@@ -26372,7 +26372,12 @@ class PageInChrome(test_web.WebTest):
                  ("card with a question", "#/s/notes", None, None), ("model menu", "#/s/maps", None, ".stat-mod .menu-btn"),
                  ("effort menu", "#/s/maps", None, ".stat-eff .menu-btn"), ("group menu", "#/", None, ".gmore"),
                  ("schedule", "#/schedule", None, None), ("updates", "#/updates", None, None), ("flow", "#/flow", None, None)]
-        scale = "document.documentElement.style.setProperty('--ui-scale', '%s'); 1"
+        # both sizes in one task of the page: nothing is drawn anew between the two readings (news of the journal arriving
+        # took the empty page or an unread row away, and its text was "not larger")
+        both = ("(() => { const at = (s) => { document.documentElement.style.setProperty('--ui-scale', s); return "
+                + self.TEXT_SIZES + "; }; return [at('1.0667'), at('1.3333')]; })()")
+        # the server has read the journal before the first view opens: else that view is the empty page
+        self.web.tail.poll()
         for look, opts in (("Clean", {"look": None}), ("Classic", {})):
             for name, hash_, settings, click in views:
                 steps = [{"go": "about:blank", **opts}, *([tab(settings)] if settings else []),
@@ -26380,12 +26385,10 @@ class PageInChrome(test_web.WebTest):
                 if click:
                     steps += [{"eval": "(() => { const b = document.querySelector(%s); if (b) b.click(); return !!b; })()" % json.dumps(click)},
                               {"sleep": 400}, {"eval": "document.querySelectorAll('.menu, .gpop').length"}]
-                steps += [{"eval": scale % "1.0667"}, {"sleep": 150}, {"eval": self.TEXT_SIZES},
-                          {"eval": scale % "1.3333"}, {"sleep": 150}, {"eval": self.TEXT_SIZES}]
-                got = self.page(*steps)
+                got = self.page(*steps, {"eval": both})
                 if click:
-                    self.assertGreater(got[-7]["eval"], 0, f"{look}, {name}: the menu did not open")
-                normal, large = got[-4]["eval"], got[-1]["eval"]
+                    self.assertGreater(got[-2]["eval"], 0, f"{look}, {name}: the menu did not open")
+                normal, large = got[-1]["eval"]
                 self.assertGreater(len(normal), 6, f"{look}, {name}: nothing on the screen")
                 self.assertEqual({k: (v, large.get(k)) for k, v in normal.items() if not large.get(k, 0) > v}, {}, f"{look}, {name}")
 

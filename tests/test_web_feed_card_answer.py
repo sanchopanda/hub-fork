@@ -217,7 +217,11 @@ class FeedCardAnswer(PageInChrome):
         # which options it pressed by index — of two options with one label, the one he pressed
         self.ask(("Yes", "Yes", "No"))
         self.web.decide_wait = 0
-        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a"}, {"wait": "No"}, {"eval": self.TAP.format(1)},
+        # the card's own options are waited for, not the text "No": the empty page says "No sessions yet" until the server
+        # has read the journal
+        got = self.page({"go": f"http://127.0.0.1:{self.port}/#/s/a"},
+                        {"until": "document.querySelectorAll('.ask-card label.opt input').length === 3", "ms": 10000},
+                        {"eval": self.TAP.format(1)},
                         {"until": "!!document.querySelector('.ask-card .sent-line')", "ms": 5000})
         self.assertTrue(got[-1]["until"], got)
         got = self.answered()
