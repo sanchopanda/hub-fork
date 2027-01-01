@@ -1,15 +1,15 @@
 {
  "channels": {
   "stable": {
-   "version": "1.14.19",
-   "commit": "17d5e3d5022cf9a3eb8f7a86b38edcb156d17da2",
+   "version": "1.14.20",
+   "commit": "2be21fe40ad0d3fce3853a61a76c66f905b10d02",
    "runtime_min": 1,
-   "notes": "- A plain \"hub send\" from one session to another no longer wakes the recipient: the letter goes with its next turn. \"--ask\" wakes it, \"--when\" delivers on an event. To get the earlier behaviour back, set \"letters\": {\"wake\": \"all\"} in hub.json. Restart the whole Hub and reload the page after the update.\n- New read-only command \"hub spend\" shows where tokens go.\n- Antigravity sessions recover when the model or the saved conversation is unavailable.",
-   "published_at": "2026-12-31T14:34:07Z",
+   "notes": "- An executor's final result no longer gets lost on its way to whoever set the task, and a bare \"—\" does not replace it.\n- What waited in the queue of the hub session now comes to it in one turn, not a turn per message.\n- No more false \"the liaison has not handled your request\" about a letter that has already gone to another hub.\n- macOS: an app a session opened with `open` is no longer closed with the session.\n- `hub session wake --about` also takes a message number, and refuses anything that is not a task or message number.\n- macOS: a program with a non-UTF-8 argument no longer stops the sessions' browser.\n- \"Files\": a relative link of a markdown document opens that file.\n- `hub schedule` refuses an unknown session name at once, and `--session hub` means the hub's session.\n- A session knows beforehand that its text to another hub goes with no card.\nRestart the whole Hub and reload the page after updating.",
+   "published_at": "2027-01-01T10:56:22Z",
    "layer": {
-    "url": "/v1/layer/code-1.14.19-open.tar.gz",
-    "sha256": "47c5ee71e7f6c46a755d8e2f0b587f95da8d9847dbef6e3690589b8f5aa4b09b",
-    "size": 17641084
+    "url": "/v1/layer/code-1.14.20-open.tar.gz",
+    "sha256": "7d6f0c21978e94b45f3a2ca92165a9e277d26d10ced9f6d4aeb21ea45358999a",
+    "size": 17688467
    }
   }
  },
