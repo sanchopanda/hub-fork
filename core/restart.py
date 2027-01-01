@@ -24,7 +24,7 @@ wait for it.
 """
 import re
 
-from core import chain, coretext, cutout, guards, langdata, modrun
+from core import chain, coretext, cutout, guards, langdata, modrun, queuebatch
 from core.coretext import T
 from core.tools import Rejected
 
@@ -265,22 +265,36 @@ def asker(st, data, now):
     hub = st["sessions"].get(data.get("sender") or "") if data.get("channel") == "session" else None
     if not hub or hub.get("kind") != "hub" or hub["state"] not in ("busy", "dialog"):
         return []
-    # only the message that started the hub's turn: those taken in the same turn (turn_also) did not ask for a restart,
-    # nor did a notice inserted mid-turn (turn_head stays the turn's start)
-    mid = hub.get("turn_head", hub.get("turn_marker"))
+    # only what started the hub's turn: those taken in the same turn (turn_also) did not ask for a restart, nor did a
+    # notice inserted mid-turn (turn_head stays the turn's start). Of a batch of its queue in one input
+    # (core/queuebatch.py) any may have asked: the head as before, the others when they wait or are at work on
+    # a task (one that waits for the owner is woken by his answer)
+    out, head = {}, hub.get("turn_head", hub.get("turn_marker"))
+    for mid in queuebatch.with_head(st, head):
+        who = _wrote(st, mid)
+        if who and who["name"] != hub["name"] and (who.get("turn_seq") or 0) < _seq(mid):
+            from core import executors
+            waits = {"waits": True} if executors.awaits(st, who["name"], who, now) else {}
+            if mid == head or waits or _open_task(st, who["name"], ("working",)):
+                out.setdefault(who["name"], {"session": who["name"], "turn": who.get("turn_seq"), **waits})
+    return list(out.values())
+
+
+def _open_task(st, name, states=("working", "waiting-owner")):
+    """An assignment of the session without a result: it has something to continue."""
+    return any(d["session"] == name and d["state"] in states for d in st["delegations"].values())
+
+
+def _wrote(st, mid):
+    """The session that wrote message mid, or None."""
     frm = ((st["messages"].get(mid or "") or {}).get("from")) or {}
-    who = st["sessions"].get(frm.get("name") or "") if frm.get("kind") == "session" else None
-    if who and who["name"] != hub["name"] and (who.get("turn_seq") or 0) < _seq(mid):
-        from core import executors
-        waits = {"waits": True} if executors.awaits(st, who["name"], who, now) else {}
-        return [{"session": who["name"], "turn": who.get("turn_seq"), **waits}]
-    return []
+    return st["sessions"].get(frm.get("name") or "") if frm.get("kind") == "session" else None
 
 
 def awaited(st, name):
     """Someone may wait for the report of a restart that session `name` asks for: its turn is in the owner's chain (turn_root:
     his message, or a later turn of it after `hub wait`, a background command — not only a turn on his own message) or took a
-    message of another session (its head, marker or turn_also: asker() looks at the head only). The marks of the last turn stay on a
+    message of another session (its head, marker or turn_also: asker() looks at the head and its batch only). The marks of the last turn stay on a
     session after it: a free one waits for nobody — unless a background command of its turn is still running (its shell may
     call `hub restart` itself: the owner still waits for the report), so the marks are read from the session, not by
     chain.turn_root (busy only)."""
@@ -307,8 +321,7 @@ def wake(st):
         sess = st["sessions"].get(a["session"])
         if (sess and sess.get("turn_seq") == a["turn"] and sess["state"] == "idle" and sess.get("kind") != "hub"
                 and not sess.get("background") and sess["name"] not in out
-                and (a.get("waits") or any(d["session"] == sess["name"] and d["state"] in ("working", "waiting-owner")
-                                           for d in st["delegations"].values()))):
+                and (a.get("waits") or _open_task(st, sess["name"]))):
             out.append(sess["name"])
     return out
 

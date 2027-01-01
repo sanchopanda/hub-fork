@@ -1,5 +1,5 @@
 {
- "about": "hub take: the hub lets the session go while the owner has it — prints nothing and does not bring it up; hub give — brings it up via --resume and delivers what has piled up (the second letter rides in the first one's input, reducer._batch).",
+ "about": "hub take: the hub lets the session go while the owner has it — prints nothing and does not bring it up; hub give — brings it up via --resume and delivers what has piled up (the second letter rides in the first one's input, core/queuebatch.py).",
  "events": [
   {
    "t": 0,

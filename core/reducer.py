@@ -11,7 +11,7 @@ import re
 import traceback
 
 from core import (projects, cutgroup, appcode, appwatch, askexpired, backbone, board, budget, busstate, catalog, chain, chats, codeedits, configwatch, coretext, corewrite, delegations, deputies, deputyroute, engines, executors, gitaccess, guards, hubrun, identity, journal, layout,
-                  langdata, i18n, lessons, letters, liaison, forms, limitresume, limitsboard, mcpwatch, minihub, modelrule, modprompt, modrun, modstate, news, owner, parking, pathmap, profcap, questions, redact, refusals, restart, schedule, secretcard, sessionrows, specmode, switch,
+                  langdata, i18n, lessons, letters, liaison, forms, limitresume, limitsboard, mcpwatch, minihub, modelrule, modprompt, modrun, modstate, news, owner, parking, pathmap, profcap, queuebatch, questions, redact, refusals, restart, schedule, secretcard, sessionrows, specmode, switch,
                   system, tools)
 from core.coretext import T
 from core.guards import checker
@@ -2040,6 +2040,7 @@ def _apply(st, ev, actions):
     if kind == "core.started":
         st["started"] = ev["ts"]  # since when the core runs, for "About" (03.10: uptime)
         st["started_seq"] = ev["seq"]   # and by which event: is the core on pre-update code? (core/restart.behind)
+        queuebatch.started(st, data)   # the hub's queue in batches
         if "ui_lang_default" not in st:
             # the interface language with no setting (core/i18n.py human): a hub whose history began before languages
             # stays Russian; a start without the i18n mark is a previous core, with the mark and no history a new hub
@@ -3088,7 +3089,7 @@ def _session_event(st, ev, data, actions):
             if late:
                 msg.pop("reason", None)   # "not confirmed" no longer applies to it
     if kind == "turn.started" and data.get("marker"):
-        sess.pop("stdin_unread", None)   # Claude Code took what its stdin held (_batch)
+        sess.pop("stdin_unread", None)   # Claude Code took what its stdin held (queuebatch.fill)
     if kind == "turn.started" and sess.get("inserted_unread"):
         read = {data.get("marker"), *(data.get("also") or [])}
         sess["inserted_unread"] = [m for m in sess["inserted_unread"] if m not in read]
@@ -3101,7 +3102,7 @@ def _session_event(st, ev, data, actions):
         for mid in data.get("also") or []:
             m = st["messages"].get(mid)
             # and one the process read after the core put it back to the queue (a release for a tool set; a rider of a
-            # batch, _batch): a mark at a line start is only the core's (forms.quote_labels), so its line is in this
+            # batch, queuebatch): a mark at a line start is only the core's (forms.quote_labels), so its line is in this
             # very prompt, as the head's is (_awaits_turn)
             if _awaits_turn(m, name):
                 _msg_move(m, "_delivered", ts)
@@ -3220,7 +3221,7 @@ def _session_event(st, ev, data, actions):
         if kind == "session.exited" or kind == "session.started" and data.get("source") not in ("clear", "compact"):
             sess.pop("stdin_unread", None)   # a new process or none: no line of the old stdin is read any more
         elif unread:
-            sess["stdin_unread"] = True   # the same process may start the next turn on it: _batch waits for that turn
+            sess["stdin_unread"] = True   # the same process may start the next turn on it: a batch waits for that turn
         if kind == "session.exited" or kind == "session.started" and data.get("source") != "compact":
             _run_outcomes_back(st, sess, ts)   # and /clear: a new Codex thread, the old one's input is gone
     if to in LIVE:
@@ -3511,9 +3512,16 @@ def _merged_into(st, sess, did, data, now):
     # (not any of SLEEP: a parked one is raised by a message as an asleep one is)
     if not who or who == name or not up or up["state"] in (gone if replied else (*gone, *SLEEP)):
         return None
-    if replied and (up.get("owner_out") or 0) < replied:
-        return None   # its answer did not reach the owner (a mini-hub's executor answers on the bus, or it was folded): the hub says it
+    if replied and _more_than_told(st, sess, up, replied):
+        return None
     return who if told or _told(st, sess, who, data) else None
+
+
+def _more_than_told(st, sess, up, replied):
+    """The hub's result on a task that session up answered at seq replied says what the owner has not heard: the answer
+    did not reach him (a mini-hub's executor answers on the bus, or it was folded), or the turn was on other messages
+    too (a batch of its queue, core/queuebatch.py)."""
+    return (up.get("owner_out") or 0) < replied or queuebatch.mixed(st, sess, _head(sess))
 
 
 def _keep_lessons(sess, data):
@@ -8173,12 +8181,13 @@ def _job_woken(st, ev, sess, did, text, jid):
     delegations.continued(st, sess["name"], msg["id"], ev, did)
 
 
-def _notify_hub(st, ev, text, fyi=False, **extra):
+def _notify_hub(st, ev, text, fyi=False, alone=False, **extra):
     """A verdict on an assignment goes to the hub as a core message (task is which task: the chain, core/chain.py). A
     mini-hub executor's task bypasses the hub (the bus): whoever raised it already got REPLIED and STOPPED (the result,
     the STOPPED line), and the rest (TIMEOUT, silence) goes to it.
     fyi: the hub has nothing to do about it (an account switch, "hub restarted", a stop it made itself): an aside, it
-    wakes nothing and rides with the hub's next message (_ride). Returns the message, None if there was none."""
+    wakes nothing and rides with the hub's next message (_ride). alone: the hub's turn has to be exactly on it
+    (queuebatch.noted). Returns the message, None if there was none."""
     d = st["delegations"].get(extra.get("task") or "") or {}
     up = minihub.boss(st, st["sessions"].get(d.get("session") or ""))
     if up and d.get("for_session") == up:
@@ -8188,7 +8197,7 @@ def _notify_hub(st, ev, text, fyi=False, **extra):
     hub = _hub(st)
     if hub:
         return new_message(st, f"m{ev['seq']}", hub, text, ev["ts"], origin=forms.ORIGIN_CORE,
-                           **({"fyi": True} if fyi else {}), **extra)
+                           **({"fyi": True} if fyi else queuebatch.noted(st, extra, alone)), **extra)
     return None
 
 
@@ -8376,7 +8385,7 @@ def _timer(st, ev, data, actions):
     elif msg["attempt"] >= MAX_ATTEMPTS:
         _msg_move(msg, "_fail", ts)
         msg["reason"] = GAVE_UP
-        sess["stdin_unread"] = True   # its line may still be read, with whatever is typed next (_batch)
+        sess["stdin_unread"] = True   # its line may still be read, with whatever is typed next (queuebatch.fill)
     elif sess["state"] == "idle" and "dark" not in st:   # in a dark wake it waits in the queue for the full one (_dark)
         _msg_move(msg, "_retry", ts)
         _typed(msg, ts, actions)
@@ -8415,7 +8424,7 @@ def _pump(st, ev, actions, pumped=None):
     ts = ev["ts"]
     active = {}  # queue and typing per session: one pass over messages per event, not per session (01.10)
     for m in sessionrows.pending(st):
-        if m["state"] == "typing" and m.get("batch_of"):   # it rides in its carrier's input (_batch)
+        if m["state"] == "typing" and m.get("batch_of"):   # it rides in its carrier's input (queuebatch)
             carrier = st["messages"].get(m["batch_of"]) or {}
             if carrier.get("state") == "delivered":   # the input was read by a path other than a marked turn
                 _msg_move(m, "_delivered", ts)
@@ -8560,7 +8569,9 @@ def _pump(st, ev, actions, pumped=None):
             if reacts:
                 msg["reacts"] = reacts
             _ride(st, msg)
-            _batch(st, sess, msg, queued, ts)
+            queuebatch.fill(st, sess, msg, queued, ts, queue_key, MARKER, injectable, _msg_move,
+                            BATCH_INPUT - _bytes(msg["text"] + (msg.get("routing_note") or "") + (msg.get("news") or "")
+                                                 + _stale_text(msg) + (msg.get("fyi_note") or "")))
             if sess.get("kind") == "hub" and msg.get("from_owner") and not msg.get("command") \
                     and not msg.get("answers_question"):
                 # his words to the hub may answer a session's card: the hub sees the open ones with numbers (--card)
@@ -8983,7 +8994,7 @@ def _ride(st, msg, mid_turn=False):
     letters wait for the next one. A letter does not go ahead of an earlier message of its sender that still waits in the
     queue, and letters fill no more than an input takes (BATCH_INPUT): the rest ride next time."""
     msg.pop("fyi_note", None)
-    msg.pop("batch", None)   # the riders of an earlier typing went back to the queue with it (_pump): _batch picks anew
+    msg.pop("batch", None)   # the riders of an earlier typing went back to the queue with it (_pump): queuebatch picks anew
     msg.pop("batch_note", None)
     for m in st["messages"].values():
         if m.get("with") == msg["id"]:
@@ -9024,104 +9035,10 @@ def _ride(st, msg, mid_turn=False):
     msg["fyi_note"] = "\n\n" + FYI_HEAD + "".join(lines)
 
 
-# a free session's queue catches up (_batch): at most this many messages go in one input, the head included, and the
-# riders' texts together no longer than this
-BATCH_MAX = 10
-BATCH_CHARS = 20000
-# …and the whole input, the head's own words and notes with it, no longer than this many bytes. An engine may take less
-# than was typed: agy cuts one message at 192000 bytes without a word (hosts/agy.py), and the riders stand at its end
+# the whole input of a session, the head's own words and notes with it, is no longer than this many bytes
+# (queuebatch.fill, _ride). An engine may take less than was typed: agy cuts one message at 192000 bytes without a word
+# (hosts/agy.py), and the riders stand at its end
 BATCH_INPUT = 96 * 1024
-# eval queue-batch: "answer each as it asks" made the session answer a neighbour inside its result text (1/8 by
-# `hub send`, 8/8 with no line at all): the line names the way a session's message is answered
-BATCH_HEAD = ("More messages waited in your queue behind this one. Answer each as if it came alone: a session's message "
-              "— with `hub send <session>`.")
-_ANY = "any"   # a core note about another session's hand-in (lessons): it rides with any head (_batch_key)
-
-
-def _batch_key(st, sess, m):
-    """What the routing of a turn reads from message m when m starts it (delegations.on_turn, chain.of_turn): the
-    parent task its reply continues and the chain it is in. Messages with the same key can share a turn: the turn routes
-    the same for each. None: m decides the turn by itself (the owner's words, a task, a card answer, a command, a job, a
-    bus item, `--about`, a letter of an executor's raiser, the answer an executor waits for, the continuation of a cut
-    turn, attachments, any other core note) and goes alone. A core note about a hand-in waits for no answer and routes
-    nothing: _ANY."""
-    if m.get("urgent") or m.get("held") or m.get("handover") or m.get("builtin") or not injectable(m) \
-            or any(m.get(k) for k in ("delegation", "for_delegation", "answers_question", "worded", "re",
-                                      "from_owner", "hubbus", "about", "attachments", "attach_failed")) \
-            or m["id"] == sess.get("resume"):
-        return None
-    if delegations._service(m):
-        return _ANY
-    if forms.is_core(m):
-        # the core's other notes are about the session's own turns (continue a cut one, a tool connected, a promise):
-        # read alone, as before (a cut background's notice restarted the CI waits in 6 of 8 cases)
-        return None
-    sender = delegations._letter_from(m)
-    if sender and (sender in (sess.get("questions") or {})
-                   or (sess.get("role") == "executor" and sender == sess.get("raised_by"))):
-        return None   # it makes the turn a task's (delegations._asked_neighbour, _followup): only as the head
-    sub = st["delegations"].get(m.get("task") or "") or {}
-    up = st["delegations"].get(sub.get("parent") or "") or {}
-    parent = up["id"] if up.get("session") == sess["name"] and sub.get("for_session") == sess["name"] \
-        and up.get("state") in ("working", "replied", "stopped") else None
-    return parent, chain.root(st, m["id"])
-
-
-def _batch(st, sess, msg, queued, ts):
-    """A free session takes more than the oldest message when more wait (a colleague's hub: letters came at the rate
-    of turns, one per turn kept 226 queued, the oldest 25 h): those whose routing is the head's ride in its input, each
-    with its own mark at a line start. The hook reports them (`also`) and the turn takes them as one it read together
-    with the head (Claude Code glues stdin lines the same way): delivered at its start, each asker that waits gets its
-    result (delegations.on_turn). In the queue's order; a sender whose message cannot ride sends none past it (the
-    order of a conversation holds). The hub and the liaison read one at a time, as before: their turns route by more
-    than the head. Riders are typed with no attempts of their own: they follow the carrier (_pump).
-    None while the session's stdin may still hold a line it has not read (stdin_unread: an insertion the ended turn did
-    not take, a typed line given up or put back mid-turn): Claude Code would start the next turn on that line and glue
-    the head to it, and a head read along is no turn's head (delegations.on_turn), so its riders' askers would wait for
-    nothing (review 07.12). The head goes alone, as before the batch; the next marked turn ends the wait. The core
-    cannot tell an insertion read inside the turn from one still unread, so a turn with an insertion costs one batch."""
-    if msg.get("command") or sess.get("kind") == "hub" or liaison.is_liaison(st, sess["name"]) \
-            or sess.get("stdin_unread"):
-        return
-    want = _batch_key(st, sess, msg)
-    if want is None:
-        return
-    riders, size, stopped = [], 0, set()
-    room = BATCH_INPUT - _bytes(msg["text"] + (msg.get("routing_note") or "") + (msg.get("news") or "")
-                                + _stale_text(msg) + (msg.get("fyi_note") or ""))
-    for m in sorted(queued, key=queue_key):
-        if m is msg or m["state"] != "queued":
-            continue
-        if len(riders) + 1 >= BATCH_MAX:
-            break
-        key = _batch_key(st, sess, m)
-        if key is None:
-            break   # the owner's words, a task…: what comes after it may be about it, so it waits behind it
-        who = (forms.sender(m) or {}).get("name") or m.get("origin")
-        if key != _ANY and (who in stopped or (want != _ANY and key != want)
-                            or (want == _ANY and key[0] is not None)):
-            # another chain or another task: its own turn, and its sender's next letters after it
-            # (a reply continuing a task goes as the head: on_turn reads its parent there, not in also)
-            stopped.add(who)
-            continue
-        # the riders' part of the carrier's input: each as the core types one alone — its mark at a line start, its
-        # words, the core's note on its routing
-        block = "\n\n" + MARKER.format(id=m["id"], origin=m.get("origin", "")) + forms.quote_labels(
-            m["text"] + ("\n\nThe core's service note:\n" + m["routing_note"] if m.get("routing_note") else ""))
-        size, room = size + len(block), room - _bytes(block)
-        if size > BATCH_CHARS or room < 0:
-            break
-        if want == _ANY and key != _ANY:
-            want = key
-        riders.append((m, block))
-    if not riders:
-        return
-    for m, _ in riders:
-        _msg_move(m, "_pump", ts)
-        m["deadline"] = None   # no attempts of its own: the carrier's timer retypes it with the carrier
-        m["batch_of"] = msg["id"]
-    msg["batch"] = [m["id"] for m, _ in riders]
-    msg["batch_note"] = "\n\n" + BATCH_HEAD + "".join(block for _, block in riders)   # _typed, a retry too
 
 
 def _bytes(text):
@@ -9760,7 +9677,7 @@ def _msg_move(msg, kind, ts):
     msg["state"] = moved[0]
     if msg["state"] != "typing":
         msg["deadline"] = None
-        msg.pop("batch_of", None)   # out of its carrier's input, by any path (_batch): typed again, it is its own
+        msg.pop("batch_of", None)   # out of its carrier's input, by any path (queuebatch): typed again, it is its own
 
 
 def _awaited(state):

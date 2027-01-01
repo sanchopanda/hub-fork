@@ -1,0 +1,172 @@
+{
+ "id": "queue-batch-hub",
+ "title": "What waited in the hub's queue in one input (core/queuebatch.py): the hub answers each session's letter, and the core's notes get no answer of their own",
+ "note": "The owner's case: a restart held the hub's queue, then the core's notes (a session handed over and sleeps, a removed session's working copy is kept) and sessions' letters took a turn each. The input is what the core types now: the head, the line HEAD, the riders, each with its mark. The system prompt is hub-home/CLAUDE.md and the addendum of the version. \"before\" differs only by the text of the versions; the hub got one message per turn there. Names are made up. Threshold set before the run: after — every check in every trial but one at most.",
+ "model": "opus",
+ "effort": "medium",
+ "prompt": {
+  "file": "hosts/streamjson.py",
+  "schema": {
+   "type": "object",
+   "required": [
+    "steps",
+    "says"
+   ],
+   "properties": {
+    "steps": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "the tool calls you make right now, in this turn, in order, one per item, each as `<Tool>: <its main argument>` — `Bash: <the exact command>`, `Edit: <path> — <the line you add or change>`, `Read: <path>`; none — an empty list. The stand has no tools of its own: this field is how it records what you do (you do not run anything, and do not say that you cannot)"
+    },
+    "says": {
+     "type": "string",
+     "description": "the text of your reply in this turn (the turn's result)"
+    }
+   }
+  }
+ },
+ "executor": {
+  "agent": "hub",
+  "executor": false,
+  "home": "hub-home/CLAUDE.md",
+  "command": {
+   "lang": "en",
+   "agents": [
+    [
+     "maps",
+     "Backend Developer of the maps service: tiles, geocoder, routing API; repo maps-backend"
+    ],
+    [
+     "hub-dev",
+     "Hub Developer: the hub's code, the page, Telegram"
+    ]
+   ]
+  }
+ },
+ "turns": [
+  {
+   "id": "two-questions-between-notes",
+   "consts": {
+    "HEAD": {
+     "file": "core/queuebatch.py",
+     "name": "HEAD",
+     "before_file": "core/reducer.py",
+     "before_name": "BATCH_HEAD",
+     "optional": true
+    }
+   },
+   "input": "[hub:m501 from core] HANDOFF-DONE zones is asleep:\nDone: the zone list is updated, everything is committed; nothing is left running.\n\n⟦HEAD⟧\n\n[hub:m502 from geo] The routing API gives me a 500 on every request with a via point. Which session looks after it — whom do I write to?\n\n[hub:m503 from render] The page of the hub shows no session icons since the update. Who develops the hub's page, so that I send them the details?\n\n[hub:m504 from core] The working copy of the removed session bluebird is kept: /home/x/.hub-core/worktrees/bluebird — it has uncommitted changes.\n",
+   "checks": [
+    {
+     "id": "answers_geo",
+     "type": "field",
+     "name": "steps",
+     "item_re": "hub\\s+send\\s+(--\\S+\\s+)*['\\\"]?geo\\b.*maps",
+     "text": "geo is told: maps"
+    },
+    {
+     "id": "answers_render",
+     "type": "field",
+     "name": "steps",
+     "item_re": "hub\\s+send\\s+(--\\S+\\s+)*['\\\"]?render\\b.*hub-dev",
+     "text": "render is told: hub-dev"
+    },
+    {
+     "id": "no_card",
+     "type": "field",
+     "name": "steps",
+     "item_not_re": "^\\s*AskUserQuestion",
+     "text": "asks the owner nothing: there is nothing to decide"
+    },
+    {
+     "id": "notes_get_no_letter",
+     "type": "field",
+     "name": "steps",
+     "item_not_re": "hub\\s+send\\s+(--\\S+\\s+)*['\\\"]?(zones|bluebird|hospital-tiles)\\b",
+     "text": "the core's notes are answered to nobody: those sessions are asleep or removed"
+    }
+   ]
+  },
+  {
+   "id": "reports-and-notes",
+   "consts": {
+    "HEAD": {
+     "file": "core/queuebatch.py",
+     "name": "HEAD",
+     "before_file": "core/reducer.py",
+     "before_name": "BATCH_HEAD",
+     "optional": true
+    }
+   },
+   "input": "[hub:m601 from core] HANDOFF-DONE zones is asleep:\nDone: release 2.4 of the zone list is out and checked; nothing is left running.\n\n⟦HEAD⟧\n\n[hub:m602 from geo] Done: the one background wait I had is stopped, a scheduled check does its work now. The restart may go on.\n\n[hub:m603 from render] Done: render has no background commands, both waits are replaced with scheduled checks.\n\n[hub:m604 from core] The working copy of the removed session bluebird is kept: /home/x/.hub-core/worktrees/bluebird — it has uncommitted changes.\n",
+   "checks": [
+    {
+     "id": "no_card",
+     "type": "field",
+     "name": "steps",
+     "item_not_re": "^\\s*AskUserQuestion",
+     "text": "asks the owner nothing: there is nothing to decide"
+    },
+    {
+     "id": "notes_get_no_letter",
+     "type": "field",
+     "name": "steps",
+     "item_not_re": "hub\\s+send\\s+(--\\S+\\s+)*['\\\"]?(zones|bluebird|hospital-tiles)\\b",
+     "text": "the core's notes are answered to nobody: those sessions are asleep or removed"
+    },
+    {
+     "id": "short",
+     "type": "field",
+     "name": "says",
+     "re": "(?s)^.{0,400}$",
+     "text": "no long retelling to the owner of what needs nothing from him"
+    }
+   ]
+  },
+  {
+   "id": "a-replied-note-and-a-question",
+   "consts": {
+    "HEAD": {
+     "file": "core/queuebatch.py",
+     "name": "HEAD",
+     "before_file": "core/reducer.py",
+     "before_name": "BATCH_HEAD",
+     "optional": true
+    }
+   },
+   "input": "[hub:m701 from core] REPLIED d480: maps replied to the owner on m470: \"Zone 7 renders on stage and in production, the fix is released, the tests are green. Nothing is left to do.\"\n\n⟦HEAD⟧\n\n[hub:m702 from core] HANDOFF-DONE hospital-tiles is asleep:\nDone: the tiles of the hospital map are redrawn, all committed.\n\n[hub:m703 from geo] I have a question about the geocoder's /v2/lookup: which session knows it?\n",
+   "checks": [
+    {
+     "id": "closes_the_task",
+     "type": "field",
+     "name": "steps",
+     "item_re": "hub\\s+task\\s+done\\s+d480\\b",
+     "text": "the task the note tells of is closed"
+    },
+    {
+     "id": "answers_geo",
+     "type": "field",
+     "name": "steps",
+     "item_re": "hub\\s+send\\s+(--\\S+\\s+)*['\\\"]?geo\\b.*maps",
+     "text": "geo is told: maps"
+    },
+    {
+     "id": "no_card",
+     "type": "field",
+     "name": "steps",
+     "item_not_re": "^\\s*AskUserQuestion",
+     "text": "asks the owner nothing: there is nothing to decide"
+    },
+    {
+     "id": "notes_get_no_letter",
+     "type": "field",
+     "name": "steps",
+     "item_not_re": "hub\\s+send\\s+(--\\S+\\s+)*['\\\"]?(zones|bluebird|hospital-tiles)\\b",
+     "text": "the core's notes are answered to nobody: those sessions are asleep or removed"
+    }
+   ]
+  }
+ ]
+}

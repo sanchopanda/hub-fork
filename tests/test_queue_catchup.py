@@ -8,7 +8,7 @@ import tests  # noqa: F401 — keeps the machine's settings out
 import json
 import unittest
 
-from core import executors, forms, reducer
+from core import executors, forms, queuebatch, reducer
 from hooks import hub_hook
 from hosts import agy
 
@@ -266,9 +266,9 @@ class Catchup(unittest.TestCase):
         self.assertNotIn(f"[hub:{c}", typed["text"])
 
     def test_a_long_queue_goes_in_parts(self):
-        sent = self.busy_with_backlog(reducer.BATCH_MAX + 5)
+        sent = self.busy_with_backlog(queuebatch.MAX + 5)
         self.turn()
-        self.assertEqual(sum(self.state(m) == "delivered" for m in sent), reducer.BATCH_MAX)
+        self.assertEqual(sum(self.state(m) == "delivered" for m in sent), queuebatch.MAX)
         self.turn()
         self.assertEqual([self.state(m) for m in sent], ["delivered"] * len(sent))
 

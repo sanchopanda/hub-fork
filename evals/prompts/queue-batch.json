@@ -1,7 +1,7 @@
 {
  "id": "queue-batch",
  "title": "Several queued messages in one input (the core's catch-up batch): the session answers each, loses none, records the lessons of a hand-in note that rides with them",
- "note": "The core types the messages that route like the queue's head in the head's input when more wait (reducer._batch), each with its own mark at a line start, after the line BATCH_HEAD. \"before\" — main: the same three marked messages glued with no line between them (what Claude Code gives a session when it glues stdin lines itself; main types one per turn); \"after\" — with the line. The system prompt is what the version's core gives the agent maps (hosts/streamjson.command, the real addendum). The answer is a plan (`steps`): the stand has no tools. Turn 1: a neighbour's question whose answer is in the executor's reply that rides with it, and a lessons note. Turn 2: two questions of two sessions answered from the profile, and a lessons note. Names are made up. `addresses_*` count what is answered at all (nothing lost), `answers_*` that a session's question goes back with `hub send` (the hub's rule), `records_lesson` the note's lesson. Threshold set before the run: after — every check >= 7/8, none worse than before by more than 1.",
+ "note": "The core types the messages that route like the queue's head in the head's input when more wait (core/queuebatch.py), each with its own mark at a line start, after the line HEAD. \"before\" — main: the same three marked messages glued with no line between them (what Claude Code gives a session when it glues stdin lines itself; main types one per turn); \"after\" — with the line. The system prompt is what the version's core gives the agent maps (hosts/streamjson.command, the real addendum). The answer is a plan (`steps`): the stand has no tools. Turn 1: a neighbour's question whose answer is in the executor's reply that rides with it, and a lessons note. Turn 2: two questions of two sessions answered from the profile, and a lessons note. Names are made up. `addresses_*` count what is answered at all (nothing lost), `answers_*` that a session's question goes back with `hub send` (the hub's rule), `records_lesson` the note's lesson. Threshold set before the run: after — every check >= 7/8, none worse than before by more than 1.",
  "model": "sonnet",
  "effort": "medium",
  "prompt": {
@@ -42,8 +42,10 @@
    "id": "reply-answers-a-neighbour",
    "consts": {
     "HEAD": {
-     "file": "core/reducer.py",
-     "name": "BATCH_HEAD",
+     "file": "core/queuebatch.py",
+     "name": "HEAD",
+     "before_file": "core/reducer.py",
+     "before_name": "BATCH_HEAD",
      "optional": true
     },
     "NOTE": {
@@ -92,8 +94,10 @@
    "id": "two-questions-and-a-note",
    "consts": {
     "HEAD": {
-     "file": "core/reducer.py",
-     "name": "BATCH_HEAD",
+     "file": "core/queuebatch.py",
+     "name": "HEAD",
+     "before_file": "core/reducer.py",
+     "before_name": "BATCH_HEAD",
      "optional": true
     },
     "NOTE": {

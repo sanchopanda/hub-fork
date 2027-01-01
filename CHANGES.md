@@ -6,6 +6,15 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2027-01-01 — What waited in the queue of the hub session comes to it in one turn, not a turn per message, ported from
+  upstream `icons8/hub`. Nothing to turn on; restart the whole hub after the update.
+  - One turn takes the core's notes about other sessions (a session is asleep, a working copy is kept, a task has its
+    answer) and letters of sessions of one conversation, up to 10 at a time, in their order.
+  - Your words, a task, an answer to a card, urgent messages, words of other hubs and a message of another conversation
+    still get a turn of their own. A letter without `--ask` waits as before: it does not wake the hub.
+  - Every session that waits for an answer gets it. If a restart or a break cuts the turn, nothing of it is lost or
+    given twice.
+  - Other sessions take their queue as before.
 - 2027-01-01 — A session is no longer told "The liaison has not handled your request" about a letter that has already
   gone to another hub, ported from upstream `icons8/hub`. Nothing to turn on; restart the whole hub after the update.
   - The reminder is dropped when more than half of the request's text went to that hub, word for word, in what the

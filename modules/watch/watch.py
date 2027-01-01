@@ -21,7 +21,7 @@ import time
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, REPO)
-from core import catalog, coretext, forms, journal, langdata, minihub, owner, parking, redact, reducer, spool  # noqa: E402
+from core import catalog, coretext, forms, journal, langdata, minihub, owner, parking, queuebatch, redact, reducer, spool  # noqa: E402
 from core import machines  # noqa: E402
 from core.coretext import T  # noqa: E402
 from core.daemon import SLEPT_MIN  # noqa: E402
@@ -883,8 +883,8 @@ class Watcher:
         d = head.get("data") or {}
         if _has(d.get("prompt_head"), SCHEDULE_MARKS + WAIT_MARKS):
             return False
-        msg = self.state["messages"].get(d.get("marker") or "") or {}
-        return not (forms.is_core(msg) or msg.get("schedule"))
+        began = [self.state["messages"].get(m or "") or {} for m in queuebatch.with_head(self.state, d.get("marker"))]
+        return not all(forms.is_core(m) or m.get("schedule") for m in began)
 
     def doubt_of(self, head):
         """The number of the owner's message with a doubt that the turn started from (or in the middle of) — otherwise None. Decided at the

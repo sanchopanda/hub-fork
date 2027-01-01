@@ -230,6 +230,35 @@ class StreamHubdTest(unittest.TestCase):
         self.until(lambda: self.delivered(mid))
         self.assertEqual([e["entity"] for e in self.events("session.started", source="resume")], ["b"])
 
+    def test_the_hubs_queue_comes_in_one_turn_and_a_restart_in_it_repeats_nothing(self):
+        """What waited while the hub was busy is one input for it (core/queuebatch.py), read by the real hook; the hub
+        restarted in the middle of that turn is told to continue, no message of the batch is lost or typed again."""
+        self.new_session("a")
+        self.hub.host.env["FAKE_TURN_S"] = "1"   # long enough to restart in the middle of the batch's turn
+        self.new_session("hub", kind="hub")
+        self.send("hub", "/slow")
+        self.until(lambda: self.sess("hub")["state"] == "busy")
+        waited = []
+        for sender in ("a", "b", "c"):   # --ask: a plain letter of a session would wait aside (hub.json letters)
+            before = set(self.hub.state["messages"])
+            self.cli("message.received", to="hub", text=f"done {sender}", channel="session", sender=sender, ask=True)
+            self.until(lambda: set(self.hub.state["messages"]) - before)
+            waited += set(self.hub.state["messages"]) - before
+        self.cli("session.interrupt_requested", "hub", channel="web", owner=True)
+        self.until(lambda: all(self.delivered(m) for m in waited))
+        turns = [e["data"] for e in self.events("turn.started") if e["entity"] == "hub"
+                 and e["data"].get("marker") in waited]
+        self.assertEqual([[t["marker"], *t.get("also", ())] for t in turns], [waited])
+        self.assertEqual(self.sess("hub")["state"], "busy")
+        self.hub.host.shutdown()
+        self.hub = self.new_hub()
+        self.hub.start()
+        self.until(lambda: self.sess("hub").get("state") in ("idle", "parked"))
+        after = self.send("hub", "are you there")
+        self.until(lambda: self.delivered(after))
+        read = [m for e in self.events("turn.started") for m in (e["data"].get("marker"), *(e["data"].get("also") or ()))]
+        self.assertEqual([read.count(m) for m in waited], [1, 1, 1])
+
     def test_restart_during_a_turn_leaves_no_second_process(self):
         """2026-09-30 18:08: a hub restart mid-turn — the old claude process kept living next to the new one, both led
         one conversation for three minutes and wrote the same files. When stopping, the core kills its processes; and

@@ -391,7 +391,7 @@ def queued_card(st, ev, ctx):
         return
     if (due.get("eta") or ev["ts"]) < ev["ts"]:   # the forecast of the entry is past by now
         due = {k: v for k, v in due.items() if k != "eta"}
-    msg = ctx["notify"](ev, card(st, due, st["owner"].get("tz") or "UTC"))
+    msg = ctx["notify"](ev, card(st, due, st["owner"].get("tz") or "UTC"), alone=True)   # card_of
     if msg:   # no hub - it goes when there is one
         del b["card_due"]
         if gate(st):   # its own id: another message of the same event took m<seq> (new_message)
@@ -478,7 +478,7 @@ def apply(st, ev, data, ctx):
             st["budget"]["card_due"] = fact
             return
         st["budget"].pop("card_due", None)
-        msg = ctx["notify"](ev, card(st, data, st["owner"].get("tz") or "UTC"))
+        msg = ctx["notify"](ev, card(st, data, st["owner"].get("tz") or "UTC"), alone=True)   # card_of
         if gate(st) and msg:
             st["budget"]["card"] = msg["id"]
     elif to == "normal" and not gate(st):   # there were no cards (or they were withdrawn when the gate was switched off) - just a line
