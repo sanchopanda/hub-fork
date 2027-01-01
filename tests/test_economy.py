@@ -763,7 +763,7 @@ class Card(Core):
         self.assertTrue(self.st["budget"]["card_due"])
         self.st.setdefault("runs", {})["notes-a"] = {"state": "queued", "by": "notes", "ts": 1,
                                                      **forms.why_fields(forms.Why("held", forms.ECONOMY))}
-        budget.queued_card(self.st, {"seq": 9, "ts": 2}, {"notify": lambda e, text: {"id": "m9x1", "text": text}})
+        budget.queued_card(self.st, {"seq": 9, "ts": 2}, {"notify": lambda e, text, **kw: {"id": "m9x1", "text": text}})
         self.assertEqual(self.st["budget"]["card"], "m9x1")
         self.assertNotIn("card_due", self.st["budget"])
 
