@@ -25,7 +25,7 @@ decision about trust — only in showing and in finding a contact by a person's 
 import re
 import unicodedata
 
-from core import coretext, forms, langdata, secretcard
+from core import bustext, coretext, forms, langdata, secretcard
 from core.coretext import T
 
 # version 2: the classes of a box (named in its signed head, known before decryption). A known contact's messages are
@@ -2096,16 +2096,31 @@ def _send_request(st, ev, data, actions):
                                                                       for k in answers or [basis]) else {}),
                        **({"root": root, **({"via_schedule": True} if sched else {})} if root else {}),
                        **({"in_owner_turn": True} if mine else {}),
-                       **({"answers": answers} if answers else {})}
+                       **({"answers": answers} if answers else {}),
+                       **_words_of(st, name, text, [basis, *answers], who if basis else None)}
     for req in [bus["requests"][k] for k in [basis] + answers if k in bus["requests"]]:
         if req.get("outcome") == "declined" and req.get("out") and _live_answer(bus, req) is None:
             # the core refused the earlier answer (not the liaison's decline): this one decides, its 30 minutes anew
-            for k in ("outcome", "why", "stale"):
+            for k in ("outcome", "why", "stale", "words_went"):
                 req.pop(k, None)
             req["since"] = ts
         req["out"] = oid
     actions.append({"do": "bus_send", "session": None, "out": oid, "of": ev["seq"]})
     return None
+
+
+def _words_of(st, name, text, answers, author):
+    """Where the words of the other requests to this hub stand in the words going out: {"words_of": {mN: place}}, or
+    nothing. The liaison's words after the owner's answer in a turn on several sessions' words answer none of the
+    requests (_asker_in), yet a request whose words they carry is not one nobody handled (_stale, _tell_askers). The
+    requests the words answer (answers) are closed by their fate and are not counted, and the same words of another
+    session — the author's, or one the words answer — are not this one's."""
+    msgs, reqs = st.get("messages") or {}, _bus(st)["requests"]
+    stands = bustext.places(text, {k: coretext.said(msgs[k]) for k, r in reqs.items() if k in msgs and
+                                   (k in answers or r.get("contact") == name and r.get("outcome") is None)})
+    whose_words = {author, *(reqs[k].get("session") for k in stands if k in answers)} - {None}
+    found = {k: at for k, at in stands.items() if k not in answers and whose_words <= {reqs[k].get("session")}}
+    return {"words_of": found} if found else {}
 
 
 def send_refusal(bus, oid, now):
@@ -2289,6 +2304,17 @@ def _route_lost(st, ev, o, code):
         deputyroute.not_sent(st, ev, o, code)
 
 
+def _tell_askers(st, ev, o, text):
+    """The sessions that hear an outgoing message was lost: the one it is for (whose), and those whose request's words
+    it carried and that were not told nobody had handled them for that reason (_stale): nothing else would reach them,
+    the request is not looked at again."""
+    bus = _bus(st)
+    late = [r["session"] for k in o.get("words_of") or () if o.get("signed") and (r := bus["requests"].get(k)) and r.get("stale")
+            and r.get("outcome") is None and (r.get("words_went") or bustext.went(bus["out"], k, o))]
+    for n, name in enumerate(dict.fromkeys([whose(o), *late])):
+        _say(st, ev, name, text, f"s{n or ''}")
+
+
 def _refused(st, ev, oid, code, data=None):
     from core import liaison
     bus = _bus(st)
@@ -2309,8 +2335,7 @@ def _refused(st, ev, oid, code, data=None):
                         basis=NOT_SENT_BASIS.format(id=o["basis"]) if o.get("basis") else ""),
         *((" ", REFUSED_HINT[code]) if code in REFUSED_HINT else ()),
         *((OWNER_ANSWERED.format(words=" ".join(str(words).split())[:300]),) if words else ()))
-    if whose(o):
-        _say(st, ev, whose(o), text, "s")
+    _tell_askers(st, ev, o, text)
     if code != "bus_off" and not o.get("direct"):   # the core sent it without the liaison: the session alone is told
         _say(st, ev, liaison.NAME if liaison.NAME in st["sessions"] else None, text, "l")
     return _last(bus, data or {}, code)
@@ -2338,8 +2363,7 @@ def _delivered(st, ev, data):
         if o.get("press"):   # the owner's own words: the page shows the refusal under them, no session is told
             return None
         _say(st, ev, liaison.NAME if liaison.NAME in st["sessions"] else None, text, "l")
-        if whose(o):
-            _say(st, ev, whose(o), text, "s")
+        _tell_askers(st, ev, o, text)
         return None
     o.update(status="delivered", done=ev["ts"])
     o.pop("envelope", None)
@@ -2374,8 +2398,7 @@ def _expired(st, ev, data):
     if o.get("press"):
         return None
     _say(st, ev, liaison.NAME if liaison.NAME in st["sessions"] else None, text, "l")
-    if whose(o):
-        _say(st, ev, whose(o), text, "s")
+    _tell_askers(st, ev, o, text)
     return None
 
 
@@ -2750,8 +2773,10 @@ def _stale(st, ev, data):
     item = bus["inbox"].get(key or "") or bus["requests"].get(key or "")
     if item is None or item.get("outcome") is not None or item.get("stale"):
         return T("core.busstate.nothing_to_mark", "nothing to mark")
-    item["stale"] = ev["ts"]
-    if key in bus["requests"]:
+    # its words have gone to its hub, whatever the core knows of whose they were: nothing to say; kept for a letter
+    # lost later (_tell_askers)
+    item.update(stale=ev["ts"], **({"words_went": True} if bustext.went(bus["out"], key) else {}))
+    if key in bus["requests"] and not item.get("words_went"):
         _say(st, ev, item.get("session"), T("core.busstate.stale_request", "The liaison has not handled your request "
                                                                            "{id} (contact {contact}) in 30 minutes. It "
                                                                            "waits for it; if urgent, tell the owner in "

@@ -6,6 +6,13 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2027-01-01 — A session is no longer told "The liaison has not handled your request" about a letter that has already
+  gone to another hub, ported from upstream `icons8/hub`. Nothing to turn on; restart the whole hub after the update.
+  - The reminder is dropped when more than half of the request's text went to that hub, word for word, in what the
+    liaison sent after it. Words the liaison retold in its own way do not count.
+  - A letter that was refused, that did not arrive, that went to another hub, or that went only in a small part is
+    reminded of as before. If it is lost after the half hour, the session that asked is told then.
+  - Who may send, by which route and in which words did not change — thanks: @eniwito
 - 2027-01-01 — macOS: an app a session opened with `open` stays open when the hub cleans up after the session, ported
   from upstream `icons8/hub`. Nothing to turn on; restart the whole hub after the update.
   - The cleanup happens when an executor hands in its work or is stopped, when a session is closed or deleted, and on
