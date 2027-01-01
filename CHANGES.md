@@ -18,8 +18,8 @@ attaches to each session's next message only what it has not seen yet; the page 
   message. Restart the whole hub after the update.
   - The held result is the last one with something in it; that is what goes out when the hold runs out or the
     `hub run` ends with only a "—".
-  - With nothing but a "—", nothing is sent: the task waits for the end of the run, and is not timed out while its run
-    still goes.
+  - With nothing but a "—", nothing is sent and nobody is woken. The task still counts as handed in, so the raiser's
+    next message continues it, and the real result, when it comes, arrives once and wakes.
 - 2027-01-01 — An executor's final result no longer gets lost on its way to whoever set the task. Restart the whole
   hub after the update.
   - While an executor's `hub run` is still going, its text is an interim one and does not wake the raiser; the turn that

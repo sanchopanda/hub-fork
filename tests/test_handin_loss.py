@@ -189,7 +189,7 @@ class RunHoldsTheTask(Handed):
         at = self.hold_ran_out()
         self.assertEqual(self.sent_to_the_raiser(), before)
         sub = self.st["delegations"][self.sub["id"]]
-        self.assertEqual((sub["state"], sub.get("bg_held")), ("working", None))
+        self.assertEqual((sub["state"], sub.get("bg_held")), ("replied", None))
         self.assertEqual([p for p in delegations.pending(self.st, now=at) if p[1] == sub["id"] and p[0] <= at], [])
         self.begin(self.end_run(rid, ts=at + 100))
         res = self.result(FINAL)
@@ -199,19 +199,21 @@ class RunHoldsTheTask(Handed):
         self.assertIsNone(self.retire())
         self.assertEqual(len(self.got()), 1)
 
-    def test_a_run_longer_than_the_deadline_does_not_time_the_task_out(self):
-        """Nothing to hand over and the run still goes: "no result in 90 minutes" would be the same empty wake."""
+    def test_the_raisers_word_after_a_silent_hold_continues_the_task(self):
+        """v2-both-sides, 01.01: only a dash was held; the raiser wrote later and the long answer reached nobody."""
         self.begin(self.sub["message"])
-        self.start_run()
+        rid = self.start_run()
         self.result("—")
-        self.hold_ran_out()
-        before = sorted(self.st["messages"])
-        d = self.st["delegations"][self.sub["id"]]
-        at = d["deadline"]
-        self.ev("timer.fired", self.sub["id"], ts=at, src="core", channel="core")
-        self.assertEqual(sorted(self.st["messages"]), before)
-        self.assertFalse(d["timed_out"])
-        self.assertGreater(self.st["delegations"][self.sub["id"]]["deadline"], at)
+        at = self.hold_ran_out()
+        self.begin(self.letter("where are you?", who="notes"))
+        res = self.result(FINAL)
+        (late,) = self.got()
+        self.assertEqual((late["text"], self.st["delegations"][self.sub["id"]]["replied_seq"]), (FINAL, res))
+        self.assertTrue(self.loud(late), late)
+        self.begin(self.end_run(rid, ts=at + 100))
+        self.result("—")
+        self.assertIsNone(self.retire())
+        self.assertEqual(len(self.got()), 1, self.got())
 
     def test_a_dash_at_the_end_of_the_run_hands_in_the_held_result(self):
         self.begin(self.sub["message"])

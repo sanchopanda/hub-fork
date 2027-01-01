@@ -1597,17 +1597,22 @@ def timeout(st, ev, ctx):
         # (a turn on other work that took the end of its background, bg_also, is not on it: its result may be no text,
         # which leaves the task as it was, so the held line goes out now and that turn's text, if any, follows it)
         on_it = sess.get("state") in ("busy", "dialog") and d["id"] in (sess.get("delegation"), *sess.get("also_tasks", []))
-        # only a bare dash was held: there is nothing to hand over and nobody to wake, the task stays in work
-        if d["state"] == "working" and not on_it and bg["reply"].strip() != "—":
+        if d["state"] == "working" and not on_it:
             # no turn on it (a stand left up, or the wake turn never came): the held result is the reply. A turn on it
             # is running (its background has just ended): that turn's result is the reply, not the older line
             d["reply"], d["replied_seq"] = bg["reply"], bg["seq"]
-            d["answered_at"] = d["quiet_mark"] = ev["ts"]   # it reaches whoever set it now: quiet counts from here
-            d["replies"] = d.get("replies", 0) + 1
-            trail(st, d["id"], d["session"], RESULT + d["reply"])
-            move(st, d, "_answered", ev, ctx)
-            if set(bg.get("bg") or ()) & set(hubrun.runs(st)):
-                d["released"] = True   # it left ahead of a `hub run` still going: what follows that wakes (move)
+            if bg["reply"].strip() != "—":
+                d["answered_at"] = d["quiet_mark"] = ev["ts"]   # it reaches whoever set it now: quiet counts from here
+                d["replies"] = d.get("replies", 0) + 1
+                trail(st, d["id"], d["session"], RESULT + d["reply"])
+                move(st, d, "_answered", ev, ctx)
+                if set(bg.get("bg") or ()) & set(hubrun.runs(st)):
+                    d["released"] = True   # it left ahead of a `hub run` still going: what follows that wakes (move)
+            elif decide(DELEGATION, d["state"], "_answered", checker(st, d))[0] == "replied":
+                # only a bare dash was held: nothing to hand over and nobody to wake. The task still counts as handed
+                # in, without a word to anyone, so what its setter writes next continues it (_followup); the real
+                # result is still ahead, and that one wakes (released)
+                d["state"], d["since"], d["released"] = "replied", ev["ts"], True
             return
         if d["state"] == "working":
             return
@@ -1627,10 +1632,8 @@ def timeout(st, ev, ctx):
     q = quiet(st, d, now=ev["ts"])
     if q and q[0] <= ev["ts"]:
         return poke(st, d, ev, ctx, *q[1:])
-    sess = st["sessions"].get(d["session"])
-    if d["deadline"] <= ev["ts"] and d["state"] in ("working", "waiting-owner") \
-            and (minihub.waiting_on(st, d) or sess and _runs_own(st, sess, d, ev["ts"])):
-        d["deadline"] = ev["ts"] + TIMEOUT_SECONDS   # it waits for its executors or its `hub run`: restart the deadline
+    if d["deadline"] <= ev["ts"] and d["state"] in ("working", "waiting-owner") and minihub.waiting_on(st, d):
+        d["deadline"] = ev["ts"] + TIMEOUT_SECONDS   # a mini-hub waits for its executors: restart the deadline
         return
     if d["deadline"] <= ev["ts"] and decide(DELEGATION, d["state"], "_timeout", checker(st, d))[0] is not None:
         move(st, d, "_timeout", ev, ctx)
