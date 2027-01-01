@@ -6,6 +6,14 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2027-01-01 — `hub session wake <name> --about` also takes the number of a message, and no longer loses a result,
+  ported from upstream `icons8/hub`. Nothing to turn on; restart the whole hub after the update.
+  - `--about m123` finds the task that message put, or the task your message was for, and says which one it is. The
+    result then goes to whoever set that task, as with `--about d45`.
+  - Before, anything but `d45` after `--about` went as text of the wake: the task's link was lost and its result could
+    reach nobody. Now it is refused at once, with the numbers that fit. A word that is not a number of a task is
+    refused too.
+  - By a message number, the hub and the owner may name another session's task only while it is open.
 - 2027-01-01 — An executor's final result no longer gets lost on its way to whoever set the task. Restart the whole
   hub after the update.
   - While an executor's `hub run` is still going, its text is an interim one and does not wake the raiser; the turn that
