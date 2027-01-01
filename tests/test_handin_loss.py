@@ -152,6 +152,79 @@ class RunHoldsTheTask(Handed):
         self.assertIsNone(self.retire())
         self.assertEqual(len(self.got()), 2)
 
+    # --- a bare dash while the run goes (release-11420, 01.01): the raiser was woken by "—", the result was lost -------
+
+    def hold_ran_out(self):
+        held = self.st["delegations"][self.sub["id"]]["bg_held"]
+        at = held["ts"] + delegations.BG_HOLD
+        self.ev("timer.fired", self.sub["id"], ts=at, src="core", channel="core")
+        return at
+
+    def sent_to_the_raiser(self):
+        """Every message the core put to the raiser: any of them may wake it."""
+        return sorted(m["id"] for m in self.st["messages"].values() if m["session"] == "notes")
+
+    def test_a_dash_does_not_replace_the_held_result(self):
+        self.begin(self.sub["message"])
+        rid = self.start_run()
+        interim = self.result("5 failures found and fixed, the full run is going")
+        self.begin()
+        self.result("—")
+        self.assertEqual(self.got(), [])
+        at = self.hold_ran_out()
+        self.assertEqual([m["text"] for m in self.got()], ["5 failures found and fixed, the full run is going"])
+        self.assertEqual(self.st["delegations"][self.sub["id"]]["replied_seq"], interim)
+        self.begin(self.end_run(rid, ts=at + 100))
+        self.result(FINAL)
+        (late,) = self.got(FINAL)
+        self.assertTrue(self.loud(late), late)
+        self.assertIsNone(self.retire())
+        self.assertEqual(len(self.got()), 2, self.got())                   # the held one and the final, once each
+
+    def test_a_dash_alone_is_not_handed_over_when_the_hold_runs_out(self):
+        self.begin(self.sub["message"])
+        rid = self.start_run()
+        self.result("—")
+        before = self.sent_to_the_raiser()
+        at = self.hold_ran_out()
+        self.assertEqual(self.sent_to_the_raiser(), before)
+        sub = self.st["delegations"][self.sub["id"]]
+        self.assertEqual((sub["state"], sub.get("bg_held")), ("working", None))
+        self.assertEqual([p for p in delegations.pending(self.st, now=at) if p[1] == sub["id"] and p[0] <= at], [])
+        self.begin(self.end_run(rid, ts=at + 100))
+        res = self.result(FINAL)
+        (late,) = self.got()
+        self.assertEqual((late["text"], self.st["delegations"][self.sub["id"]]["replied_seq"]), (FINAL, res))
+        self.assertTrue(self.loud(late), late)
+        self.assertIsNone(self.retire())
+        self.assertEqual(len(self.got()), 1)
+
+    def test_a_run_longer_than_the_deadline_does_not_time_the_task_out(self):
+        """Nothing to hand over and the run still goes: "no result in 90 minutes" would be the same empty wake."""
+        self.begin(self.sub["message"])
+        self.start_run()
+        self.result("—")
+        self.hold_ran_out()
+        before = sorted(self.st["messages"])
+        d = self.st["delegations"][self.sub["id"]]
+        at = d["deadline"]
+        self.ev("timer.fired", self.sub["id"], ts=at, src="core", channel="core")
+        self.assertEqual(sorted(self.st["messages"]), before)
+        self.assertFalse(d["timed_out"])
+        self.assertGreater(self.st["delegations"][self.sub["id"]]["deadline"], at)
+
+    def test_a_dash_at_the_end_of_the_run_hands_in_the_held_result(self):
+        self.begin(self.sub["message"])
+        rid = self.start_run()
+        interim = self.result("branch task/x is pushed, the full run only confirms it")
+        self.begin(self.end_run(rid))
+        self.result("—")
+        self.assertEqual([m["text"] for m in self.got()], ["branch task/x is pushed, the full run only confirms it"])
+        sub = self.st["delegations"][self.sub["id"]]
+        self.assertEqual((sub["state"], sub["replied_seq"]), ("replied", interim))
+        self.assertIsNone(self.retire())
+        self.assertEqual(len(self.got()), 1, self.got())
+
     def test_a_run_of_a_turn_outside_the_task_holds_nothing(self):
         self.begin(self.sub["message"])
         self.result(FINAL)

@@ -14,6 +14,12 @@ attaches to each session's next message only what it has not seen yet; the page 
     reach nobody. Now it is refused at once, with the numbers that fit. A word that is not a number of a task is
     refused too.
   - By a message number, the hub and the owner may name another session's task only while it is open.
+- 2027-01-01 — A bare "—" no longer takes the place of an executor's held result, so the raiser is not woken by an empty
+  message. Restart the whole hub after the update.
+  - The held result is the last one with something in it; that is what goes out when the hold runs out or the
+    `hub run` ends with only a "—".
+  - With nothing but a "—", nothing is sent: the task waits for the end of the run, and is not timed out while its run
+    still goes.
 - 2027-01-01 — An executor's final result no longer gets lost on its way to whoever set the task. Restart the whole
   hub after the update.
   - While an executor's `hub run` is still going, its text is an interim one and does not wake the raiser; the turn that
