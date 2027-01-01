@@ -6,6 +6,15 @@ The "### For sessions" subsection under a date is what changed for the sessions 
 attaches to each session's next message only what it has not seen yet; the page does not show it.
 
 ## Fork
+- 2027-01-01 — macOS: an app a session opened with `open` stays open when the hub cleans up after the session, ported
+  from upstream `icons8/hub`. Nothing to turn on; restart the whole hub after the update.
+  - The cleanup happens when an executor hands in its work or is stopped, when a session is closed or deleted, and on
+    `hub stop`. `open` gave the app the session's environment, so the cleanup closed it with forgotten servers.
+  - What the app started stays too, while it runs under the app or lies in its bundle.
+  - Closed as before: background commands and servers, an app's binary run directly, apps from temporary and build
+    folders, browsers with their own `--user-data-dir`, a service that left the app and lies outside its bundle.
+  - Also closed as before: helper apps of coding agents' tools, such as a computer-use service in a hidden folder.
+  - A command with a file name that is not UTF-8 no longer stops the cleanup — thanks: @visualpharm
 - 2027-01-01 — `hub session wake <name> --about` also takes the number of a message, and no longer loses a result,
   ported from upstream `icons8/hub`. Nothing to turn on; restart the whole hub after the update.
   - `--about m123` finds the task that message put, or the task your message was for, and says which one it is. The
